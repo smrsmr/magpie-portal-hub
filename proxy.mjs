@@ -145,10 +145,13 @@ async function handleRequest(req, res) {
     delete fwdHeaders["x-api-key"];
     delete fwdHeaders["x-goog-api-key"];
     delete fwdHeaders["authorization"];
-    // Cloudflare/反代会注入真实客户端 IP 头；Magpie 看到这些头会把请求当成
-    // 外部请求并额外要求网关 Key。Portal Hub 已完成鉴权，这里统一剥掉，
+    // Cloudflare/反代会注入真实客户端 IP 与代理链路头；Magpie 看到这些头会把
+    // 请求当成外部请求并额外要求网关 Key。Portal Hub 已完成鉴权，这里统一剥掉，
     // 让上游按本机回环处理（Portal Hub 自己的请求日志仍保留真实 ip）。
+    // 注意：除 IP 类头外，Cloudflare 还会注入 cf-ray / cdn-loop / x-forwarded-host / via，
+    // 任意其一都会触发 Magpie 的外部请求判定（实测均返回 401），必须一并剥离。
     for (const h of ["x-forwarded-for", "x-real-ip", "cf-connecting-ip",
+                     "cf-ray", "cdn-loop", "x-forwarded-host", "via",
                      "true-client-ip", "x-client-ip", "forwarded",
                      "cf-pseudo-ipv4"]) {
       delete fwdHeaders[h];
