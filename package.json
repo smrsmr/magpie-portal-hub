@@ -10,11 +10,11 @@
   "author": "likou123",
   "repository": {
     "type": "git",
-    "url": "https://github.com/likou123/magpie-portal-hub.git"
+    "url": "https://github.com/smrsmr/magpie-portal-hub.git"
   },
-  "homepage": "https://github.com/likou123/magpie-portal-hub#readme",
+  "homepage": "https://github.com/smrsmr/magpie-portal-hub#readme",
   "bugs": {
-    "url": "https://github.com/likou123/magpie-portal-hub/issues"
+    "url": "https://github.com/smrsmr/magpie-portal-hub/issues"
   },
   "magpie": {
     "maxConcurrency": 1,
@@ -23,6 +23,6 @@
       "zh": "把 Magpie 本地模型通过 Cloudflare 隧道安全对外中转，带固定密钥、模型白名单与请求日志。",
       "en": "Expose your local Magpie gateway over a secure Cloudflare tunnel with fixed keys, a model allowlist and request logs."
     },
-    "icon": "https://raw.githubusercontent.com/likou123/magpie-portal-hub/main/assets/portal-hub.png"
+    "icon": "https://raw.githubusercontent.com/smrsmr/magpie-portal-hub/main/assets/portal-hub.png"
   }
 }
