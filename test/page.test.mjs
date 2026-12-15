@@ -228,6 +228,7 @@ test("net probe samples health endpoint, persists samples and pauses when servic
     assert.equal(snap.net.source, base);
     assert.ok(snap.net.stats.samples >= 1);
     assert.ok(snap.net.stats.avg >= 0);
+    assert.equal(snap.tunnel.alive, true, "successful probe should sync tunnel alive state");
     assert.ok(existsSync(netStateFile), "net samples should be persisted");
 
     const before = snap.net.samples.length;

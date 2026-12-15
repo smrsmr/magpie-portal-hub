@@ -19,7 +19,7 @@ import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 
 import { loadConfig, saveConfig, scanModels } from "./models.mjs";
-import { tunnelState, log } from "./tunnel.mjs";
+import { tunnelState, saveTunnelState, log } from "./tunnel.mjs";
 import { getProxyStatus } from "./proxy.mjs";
 import { gradioStatus } from "./gradio.mjs";
 import { listKeys, createKey, regenerateKey, renameKey, deleteKey } from "./keys.mjs";
@@ -244,6 +244,13 @@ async function sampleNetOnce() {
     netSamples.push({ t: r.t, ms: r.ms, ok: r.ok, status: r.status });
     if (netSamples.length > NET_HISTORY_MAX) netSamples = netSamples.slice(-NET_HISTORY_MAX);
     saveNetSamples();
+    // 页面网络采样与隧道健康状态联动：探测成功时立即纠正启动阶段/60s 探测周期的离线误报
+    if (r.ok && (tunnelState.alive !== true || tunnelState.lastProbeOk !== true)) {
+      tunnelState.alive = true;
+      tunnelState.lastProbe = Date.now();
+      tunnelState.lastProbeOk = true;
+      try { saveTunnelState(); } catch {}
+    }
   } catch (e) {
     try { log(`[page] 网络采样异常: ${e?.message}`); } catch {}
   } finally {
