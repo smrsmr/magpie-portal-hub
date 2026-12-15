@@ -17,7 +17,7 @@ Portal Hub 是 Magpie 的一个**供应商类型插件**。它不提供模型，
 
 > 徽章说明：本项目尚无 CI workflow，因此**不提供构建状态徽章**；npm 徽章取自 registry，License 徽章指向仓库根目录的 `LICENSE`（MIT）。
 
-> **1.4.0 更新**：Magpie 组件页面升级为小米 HyperOS 风格（橙色主色、圆角卡片、Hero 连接环与分段页签），看板新增**隧道网络实时波动图表**与**cloudflared 服务启停控制**；详见 [CHANGELOG.md](CHANGELOG.md)。
+> **1.4.1 更新**：修复看板「快捷操作」磁贴标题与副标题行内粘连，改为分行显示并自动换行；其余同 1.4.0（小米 HyperOS 风格页面、隧道网络实时波动图表、看板服务启停）。详见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 打开控制面板（最便携）
 
