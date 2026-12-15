@@ -4,10 +4,12 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { createServer } from "node:http";
 
 const tempHome = mkdtempSync(join(tmpdir(), "portal-hub-page-test-"));
 const pageDataFile = join(tempHome, "page-data.js");
 const pageStateFile = join(tempHome, "page-state.json");
+const netStateFile = join(tempHome, "net-state.json");
 
 process.env.USERPROFILE = tempHome;
 process.env.HOME = tempHome;
@@ -18,6 +20,7 @@ process.env.PORTAL_HUB_CF_SERVICE = "portal-hub-test-nonexistent-service";
 process.env.PORTAL_HUB_CF_CONFIG = join(tempHome, ".cloudflared", "config.yml");
 process.env.PORTAL_HUB_PAGE_DATA = pageDataFile;
 process.env.PORTAL_HUB_PAGE_STATE = pageStateFile;
+process.env.PORTAL_HUB_NET_STATE = netStateFile;
 process.env.PORTAL_HUB_PAGE_SECRET_TTL = "50";
 
 mkdirSync(join(tempHome, ".cache", "magpie"), { recursive: true });
@@ -170,4 +173,78 @@ test("startPageBridge handles an incoming options request and writes snapshot", 
   assert.equal(receipt.ok, true);
   page.disposePageBridge();
   assert.ok(existsSync(pageDataFile));
+});
+
+test("summarizeNet computes current, average, peak, jitter and success rate", () => {
+  const stats = page.summarizeNet([
+    { t: 1, ms: 100, ok: true, status: 200 },
+    { t: 2, ms: 300, ok: true, status: 200 },
+    { t: 3, ms: 50, ok: false, status: 0 },
+  ]);
+  assert.equal(stats.current, 50);
+  assert.equal(stats.avg, 200);
+  assert.equal(stats.peak, 300);
+  assert.equal(stats.jitter, 200);
+  assert.equal(stats.success, 66.7);
+  assert.equal(stats.samples, 3);
+  assert.equal(stats.ok, 2);
+});
+
+test("net probe samples health endpoint, persists samples and pauses when service stopped", async () => {
+  const server = createServer((req, res) => {
+    if (req.url === "/portal-hub/health") {
+      res.writeHead(200, { "content-type": "text/plain" });
+      res.end("ok");
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = server.address().port;
+  const configFile = join(tempHome, ".cache", "magpie", "portal-hub-config.json");
+  const base = `http://127.0.0.1:${port}`;
+  writeFileSync(configFile, JSON.stringify({
+    permanentDomain: base,
+    tunnelMode: "auto",
+    allowedModels: [],
+    enforceWhitelist: true,
+    serviceDesired: "running",
+  }), "utf8");
+
+  try {
+    page.startNetProbe();
+    let snap = null;
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      snap = page.buildPageSnapshot();
+      if (snap.net && snap.net.samples.length > 0) break;
+    }
+    assert.ok(snap && snap.net, "snapshot should expose net state");
+    assert.ok(snap.net.samples.length >= 1, "probe should record a sample");
+    assert.equal(snap.net.samples[0].ok, true);
+    assert.equal(snap.net.samples[0].status, 200);
+    assert.equal(snap.net.paused, false);
+    assert.equal(snap.net.source, base);
+    assert.ok(snap.net.stats.samples >= 1);
+    assert.ok(snap.net.stats.avg >= 0);
+    assert.ok(existsSync(netStateFile), "net samples should be persisted");
+
+    const before = snap.net.samples.length;
+    writeFileSync(configFile, JSON.stringify({
+      permanentDomain: base,
+      tunnelMode: "auto",
+      allowedModels: [],
+      enforceWhitelist: true,
+      serviceDesired: "stopped",
+    }), "utf8");
+    page.startNetProbe();
+    await new Promise((r) => setTimeout(r, 120));
+    snap = page.buildPageSnapshot();
+    assert.equal(snap.net.paused, true);
+    assert.equal(snap.net.samples.length, before, "stopped service should pause new samples");
+  } finally {
+    page.stopNetProbe();
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

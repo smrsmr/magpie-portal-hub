@@ -17,7 +17,7 @@ Portal Hub 是 Magpie 的一个**供应商类型插件**。它不提供模型，
 
 > 徽章说明：本项目尚无 CI workflow，因此**不提供构建状态徽章**；npm 徽章取自 registry，License 徽章指向仓库根目录的 `LICENSE`（MIT）。
 
-> **1.3.1 更新**：Magpie 侧栏组件页面（`magpie.page`，看板 / 服务 / 密钥 / 模型 / 日志 / 局域网）；修复插件更新/重载时反代 `3486` 端口被旧宿主短暂占用后 15 秒放弃导致隧道 502；详见 [CHANGELOG.md](CHANGELOG.md)。
+> **1.4.0 更新**：Magpie 组件页面升级为小米 HyperOS 风格（橙色主色、圆角卡片、Hero 连接环与分段页签），看板新增**隧道网络实时波动图表**与**cloudflared 服务启停控制**；详见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 打开控制面板（最便携）
 
@@ -37,7 +37,7 @@ Portal Hub 是 Magpie 的一个**供应商类型插件**。它不提供模型，
 
 - **双模隧道** — 填永久域名即直接激活（不拉临时隧道）；留空则自动拉起 `cloudflared` 临时隧道并从日志轮询 `trycloudflare.com` 地址。临时隧道以 detached 模式运行，Magpie 热重载/重启不会杀掉它，下一任宿主按命令行收养，**临时地址保持稳定**。
 - **本地 cloudflared 服务管理** — 面板可查看 Windows 服务 `cloudflared` 状态、启动/停止/重启、一键修复/安装（UAC 提权），并在永久域名模式下自动维护隧道连接。
-- **Magpie 侧栏组件页面** — `magpie.page` 注册 Magpie 内置页面，无需打开浏览器：看板、服务控制、固定密钥、模型白名单、请求日志、局域网共享一页搞定；状态通过 `page/data.js` 快照刷新，操作通过 `magpie.options` 请求交接。
+- **Magpie 侧栏组件页面** — `magpie.page` 注册 Magpie 内置页面，无需打开浏览器：小米 HyperOS 风格看板、服务启停、固定密钥、模型白名单、请求日志、局域网共享一页搞定；状态通过 `page/data.js` 快照刷新，操作通过 `magpie.options` 请求交接。
 - **Gradio 实验隧道（可选）** — 面板可切到 Gradio 公共中继（`gradio.live`），地址随机、约1周失效，仅作临时备用；默认不启用。
 - **固定密钥（`ph-…`）** — 插件自签发，密钥固定不变，只有点「重新生成」才换，旧密钥立即失效。每个密钥=一个客户端身份，用于日志归属与调用计数。
 - **模型白名单** — 面板扫描 Magpie 已启用模型（带 免费 / 倍率 / 上下文 徽标），勾选哪些模型允许走隧道；反代对推理端点强制校验，未在白名单 → `403`。
@@ -107,7 +107,10 @@ magpie plugin add ./magpie-portal-hub
 ## Magpie 组件页面
 
 - **沙箱机制**：Magpie 注入 `_magpie/bridge.js`，页面 CSP 不允许访问网络（`connect-src 'none'`），所以不能直接 fetch 面板 API。插件每 5 秒把当前状态写成 `page/data.js`（`globalThis.PORTAL_HUB = {...}`），页面定时重载该快照；点击操作时通过 `magpie.options.set({ ...saved, request: { id, action, at, ... } })` 写入请求，Magpie 重载插件后由 `PortalHubPlugin` 处理并写回执。
-- **页签**：看板（隧道地址 / 永久域名 / Gradio 模式 / 摘要 / 最近请求）、服务（cloudflared 状态、启动/停止/重启/修复、自动维护）、密钥（签发 / 重命名 / 重新生成 / 删除）、模型（白名单勾选、筛选、强制开关、保存、刷新）、日志（最近 100 条、清空）、局域网（开关、地址/加入链接、掩码密钥、显示一次/重置）。
+- **界面风格**：采用小米 HyperOS / MIUI 视觉规范——橙色主色与渐变按钮、28px 圆角卡片、Hero 状态概览与边缘连接环（`n/4`）、4 个指标卡、分段胶囊页签与通知横幅；自动跟随 Magpie 的深浅主题 token。
+- **页签**：看板（隧道地址 / 永久域名 / Gradio 模式 / 指标卡 / 网络波动图 / 服务启停 / 摘要 / 最近请求）、服务（cloudflared 状态、启动/停止/重启/修复、自动维护）、密钥（签发 / 重命名 / 重新生成 / 删除）、模型（白名单勾选、筛选、强制开关、保存、刷新）、日志（最近 100 条、清空）、局域网（开关、地址/加入链接、掩码密钥、显示一次/重置）。
+- **隧道网络实时波动**：后台每 5 秒探测一次 `<隧道地址>/portal-hub/health`（成功以 HTTP 200 判定），记录延迟、状态与时间，保留最近 180 个样本并持久化到 `~/.cache/magpie/portal-hub-net.json`；快照 `net` 字段提供样本、采样间隔、来源、暂停状态与统计（当前 / 平均 / 峰值 / 抖动 / 成功率）。看板图表绘制延迟曲线、移动平均、渐变面积与失败点，支持 60 秒 / 5 分钟 / 15 分钟窗口和悬停提示；手动停止隧道服务后自动暂停采样。
+- **看板服务启停**：`cloudflared 服务` 指标卡内提供「启动 / 停止」按钮，快捷操作区提供通栏服务启停磁贴；沿用确认弹窗与 UAC 提权流程，服务页保留完整的启动 / 停止 / 重启 / 修复磁贴与自动维护开关。
 - **一次性明文**：创建/重新生成密钥、重置/查看 LAN 网关密钥的明文只保存在插件进程内存中，合并到快照里最多 60 秒，不写入 `portal-hub-page-state.json`；过期后自动消失。
 - **请求保护**：请求 `id` 去重、10 分钟有效期、处理中标记（中断后不自动重放）；同一时间只允许一个待确认请求，过期后可“解除锁定”。
 - **快照写入边界**：运行态中只有 `page/data.js` 是插件目录内文件（用于页面读取，已 `gitignore` 且 npm 打包排除）；其他配置/密钥/日志/服务结果仍在 `~/.cache/magpie` 与 `~/.config/magpie`。
@@ -243,6 +246,9 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 | `PORTAL_HUB_CF_SYSTEM_DIR` | `C:\Windows\System32\config\systemprofile\.cloudflared` | 修复服务时复制到的 SYSTEM 配置目录（高级/测试用） |
 | `PORTAL_HUB_PAGE_DATA` | `<插件目录>/page/data.js` | Magpie 页面快照输出路径（测试/高级用） |
 | `PORTAL_HUB_PAGE_STATE` | `~/.cache/magpie/portal-hub-page-state.json` | 页面请求回执与去重状态（测试/高级用） |
+| `PORTAL_HUB_NET_PROBE_MS` | `5000` | 页面网络波动采样间隔（ms，最小 1000，测试/高级用） |
+| `PORTAL_HUB_NET_STATE` | `~/.cache/magpie/portal-hub-net.json` | 网络波动样本持久化路径（测试/高级用） |
+| `PORTAL_HUB_NET_MAX` | `180` | 保留的网络样本上限（最小 10） |
 | `PORTAL_HUB_CF_PROXY` | `https://gh-proxy.org/` | 一键安装的 GitHub 加速前缀；设为空字符串则只直连 |
 | `PORTAL_HUB_CF_API` | GitHub API 最新 release | 一键安装的元数据地址（测试 / 高级用法） |
 | `PORTAL_HUB_FRPC_BIN` | — | Gradio 模式使用的 `frpc` 路径（默认自动查找 / 下载） |
@@ -268,6 +274,7 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 | `~/.cache/magpie/portal-hub-keys.json` | 固定密钥（**敏感**，含明文与 sha256 哈希） |
 | `~/.cache/magpie/portal-hub-requests.jsonl` | 请求日志（追加写） |
 | `~/.cache/magpie/portal-hub-state.json` | 隧道运行态（地址 / 存活 / 重启次数） |
+| `~/.cache/magpie/portal-hub-net.json` | 页面网络波动采样（时间 / 延迟 / 成败，最近 180 个） |
 | `~/.cache/magpie/portal-hub-tunnel.log` | cloudflared 日志（每次拉起前清空） |
 | `~/.config/magpie/settings.json` | LAN 开关 `lan` / 网关密钥 `lanKey`（面板读写） |
 | `~/.config/magpie/join.json` | 加入密码状态（面板只读） |
@@ -395,7 +402,7 @@ node --input-type=module -e "import('./index.mjs').then(m => console.log(Object.
 # 期望输出：[ 'PortalHubPlugin' ]
 ```
 
-> 仓库目前不含自动化测试脚本（无 `npm test`）。端到端验证需在真实 Magpie 宿主里进行：启用插件后确认 `[portal-hub]` 日志里出现「反代已启动」「面板已启动」，并在面板点「立即探测」看探测结果。
+> 仓库已包含自动化测试脚本（`npm test` / `node --test test/page.test.mjs test/proxy-retry.test.mjs`），测试使用隔离临时目录，不会触碰真实配置。端到端验证仍需在真实 Magpie 宿主里进行：启用插件后确认 `[portal-hub]` 日志里出现「反代已启动」「面板已启动」，并在面板点「立即探测」看探测结果。
 
 **改代码前请注意**（本插件与全机所有 Magpie 插件共用一个宿主进程）
 

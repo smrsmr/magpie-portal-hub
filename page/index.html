@@ -10,91 +10,148 @@
   <script src="app.js" defer></script>
 </head>
 <body>
-  <div class="ph-app" id="ph-app">
-    <header class="ph-header">
-      <div class="ph-brand">
-        <img class="ph-logo" src="icon.svg" alt="">
-        <div class="ph-brand-text">
-          <div class="ph-title-row">
-            <h1>Portal Hub · 鹊枢</h1>
-            <span class="ph-version" id="ph-version"></span>
-            <span class="ph-pill" id="ph-state-pill"><i class="ph-dot"></i><span id="ph-state-text">读取中…</span></span>
-          </div>
-          <p class="ph-sub" id="ph-sub">本地服务隧道枢纽</p>
-        </div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-logo" viewBox="0 0 32 32"><path d="M8 22V10.5A2.5 2.5 0 0 1 10.5 8h11A2.5 2.5 0 0 1 24 10.5V22M13 24v-5.5a3 3 0 0 1 6 0V24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="13" r="1.5" fill="currentColor"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="3"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/></symbol>
+  <symbol id="i-probe" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v4h-4"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/><path d="m9.5 12 1.8 1.8 3.4-3.6"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="2.5"/><rect x="4" y="13" width="16" height="7" rx="2.5"/><path d="M8 7.5h.01M8 16.5h.01"/></symbol>
+  <symbol id="i-chip" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.5"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3.5 9.5a13 13 0 0 1 17 0M6.5 13a8.5 8.5 0 0 1 11 0M9.5 16.5a4.5 4.5 0 0 1 5 0M12 20h.01"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5-10-6.5Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-restart" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v4h-4"/></symbol>
+  <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.5 6.5a4 4 0 0 0 5 5l-8 8a2.1 2.1 0 0 1-3-3l8-8Z"/><path d="M9.5 17.5 6 14"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l.8 12h9.4l.8-12M10 11v5M14 11v5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 6.8"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4l11-11a2.2 2.2 0 0 0-3.1-3.1L5 17v3Z"/><path d="m13.8 7.1 3.1 3.1"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7.5 18.5h10a4 4 0 0 0 .6-7.95A5.8 5.8 0 0 0 6.9 9.4 4.6 4.6 0 0 0 7.5 18.5Z"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></symbol>
+</svg>
+<div class="shell" id="ph-app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 22V10.5A2.5 2.5 0 0 1 10.5 8h11A2.5 2.5 0 0 1 24 10.5V22M13 24v-5.5a3 3 0 0 1 6 0V24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="13" r="1.5" fill="currentColor"/></svg>
       </div>
-      <div class="ph-header-actions">
-        <button type="button" class="ph-btn" id="ph-refresh">刷新</button>
-        <button type="button" class="ph-btn primary" id="ph-open-panel">打开独立面板</button>
+      <div>
+        <h1>Portal Hub</h1>
+        <p>鹊枢 · 本地服务隧道枢纽</p>
       </div>
-    </header>
+    </div>
+    <div class="top-actions">
+      <span class="pill ok" id="ph-state-pill"><i class="dot"></i><span id="ph-state-text">读取中…</span></span>
+      <button class="btn icon ghost" type="button" id="ph-refresh" aria-label="刷新快照" title="刷新快照">
+        <svg class="icon" aria-hidden="true"><use href="#i-restart"/></svg>
+      </button>
+      <button class="btn primary" type="button" id="ph-open-panel">
+        <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg> 打开独立面板
+      </button>
+    </div>
+  </header>
 
-    <nav class="ph-tabs" id="ph-tabs" role="tablist" aria-label="Portal Hub 页面">
-      <button type="button" class="ph-tab on" role="tab" aria-selected="true" data-tab="board">看板 <span class="ph-count" id="tab-count-board"></span></button>
-      <button type="button" class="ph-tab" role="tab" aria-selected="false" data-tab="service">服务 <span class="ph-count" id="tab-count-service"></span></button>
-      <button type="button" class="ph-tab" role="tab" aria-selected="false" data-tab="keys">密钥 <span class="ph-count" id="tab-count-keys"></span></button>
-      <button type="button" class="ph-tab" role="tab" aria-selected="false" data-tab="models">模型 <span class="ph-count" id="tab-count-models"></span></button>
-      <button type="button" class="ph-tab" role="tab" aria-selected="false" data-tab="logs">日志 <span class="ph-count" id="tab-count-logs"></span></button>
-      <button type="button" class="ph-tab" role="tab" aria-selected="false" data-tab="lan">局域网</button>
+  <section class="hero">
+    <div>
+      <h2 id="ph-hero-title">正在读取网关状态…</h2>
+      <p class="hero-sub">本地 Magpie 网关经 Cloudflare 命名隧道安全对外中转，密钥、模型白名单与请求日志由 Portal Hub 统一管理。</p>
+      <div class="url-row">
+        <span class="url-box" id="ph-hero-url">—</span>
+        <button class="btn tonal" type="button" id="ph-hero-copy">
+          <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> 复制
+        </button>
+        <button class="btn primary" type="button" id="ph-hero-probe">
+          <svg class="icon" aria-hidden="true"><use href="#i-probe"/></svg> 立即探测
+        </button>
+      </div>
+      <div class="meta-row" id="ph-hero-meta"></div>
+    </div>
+    <div class="ring-card">
+      <div class="ring" id="ph-ring-wrap" aria-label="边缘连接">
+        <svg viewBox="0 0 112 112" aria-hidden="true">
+          <circle class="track" cx="56" cy="56" r="42"/>
+          <circle class="bar" id="ph-ring-bar" cx="56" cy="56" r="42"/>
+        </svg>
+        <div class="ring-text"><b id="ph-ring-value">—</b><span>边缘连接</span></div>
+      </div>
+      <div class="pill-row">
+        <span class="pill" id="ph-ring-pill">服务检测中</span>
+        <span class="pill" id="ph-ring-sub">—</span>
+      </div>
+    </div>
+  </section>
+
+  <div class="tabs-wrap">
+    <nav class="tabs" id="ph-tabs" role="tablist" aria-label="Portal Hub 页面">
+      <button class="tab on" type="button" role="tab" aria-selected="true" data-tab="board">看板</button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="service">服务 <span class="count" id="ph-tab-service"></span></button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="keys">密钥 <span class="count" id="ph-tab-keys"></span></button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="models">模型 <span class="count" id="ph-tab-models"></span></button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="logs">日志 <span class="count" id="ph-tab-logs"></span></button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="lan">局域网</button>
     </nav>
-
-    <div class="ph-notice" id="ph-notice" role="status" hidden></div>
-
-    <div class="ph-pending" id="ph-pending" hidden>
-      <span class="ph-pending-text" id="ph-pending-text"></span>
-      <span class="ph-pending-actions">
-        <button type="button" class="ph-btn small" id="ph-pending-check">检查状态</button>
-        <button type="button" class="ph-btn small" id="ph-pending-dismiss" hidden>解除锁定</button>
-      </span>
-    </div>
-
-    <main class="ph-main">
-      <section class="ph-panel" id="panel-board" data-panel="board" role="tabpanel"></section>
-      <section class="ph-panel" id="panel-service" data-panel="service" role="tabpanel" hidden></section>
-      <section class="ph-panel" id="panel-keys" data-panel="keys" role="tabpanel" hidden></section>
-      <section class="ph-panel" id="panel-models" data-panel="models" role="tabpanel" hidden></section>
-      <section class="ph-panel" id="panel-logs" data-panel="logs" role="tabpanel" hidden></section>
-      <section class="ph-panel" id="panel-lan" data-panel="lan" role="tabpanel" hidden></section>
-    </main>
-
-    <footer class="ph-footer">Portal Hub · 鹊枢 — Magpie 组件页面</footer>
   </div>
 
-  <div class="ph-modal-backdrop" id="ph-confirm-modal" hidden>
-    <div class="ph-modal" role="dialog" aria-modal="true" aria-labelledby="ph-confirm-title">
-      <h3 id="ph-confirm-title">确认</h3>
-      <p class="ph-muted" id="ph-confirm-body"></p>
-      <div class="ph-modal-actions">
-        <button type="button" class="ph-btn" id="ph-confirm-cancel">取消</button>
-        <button type="button" class="ph-btn primary" id="ph-confirm-ok">确认</button>
-      </div>
-    </div>
+  <div class="banner" id="ph-notice" role="status" hidden></div>
+  <div class="banner" id="ph-pending" hidden>
+    <span id="ph-pending-text"></span>
+    <span class="banner-actions">
+      <button class="btn sm" type="button" id="ph-pending-check">检查状态</button>
+      <button class="btn sm ghost" type="button" id="ph-pending-dismiss" hidden>解除锁定</button>
+    </span>
   </div>
 
-  <div class="ph-modal-backdrop" id="ph-input-modal" hidden>
-    <div class="ph-modal" role="dialog" aria-modal="true" aria-labelledby="ph-input-title">
-      <h3 id="ph-input-title">输入</h3>
-      <input type="text" class="ph-input" id="ph-input-value" autocomplete="off">
-      <div class="ph-modal-actions">
-        <button type="button" class="ph-btn" id="ph-input-cancel">取消</button>
-        <button type="button" class="ph-btn primary" id="ph-input-ok">确认</button>
-      </div>
+  <main>
+    <section class="panel" data-panel="board" role="tabpanel"></section>
+    <section class="panel" data-panel="service" role="tabpanel" hidden></section>
+    <section class="panel" data-panel="keys" role="tabpanel" hidden></section>
+    <section class="panel" data-panel="models" role="tabpanel" hidden></section>
+    <section class="panel" data-panel="logs" role="tabpanel" hidden></section>
+    <section class="panel" data-panel="lan" role="tabpanel" hidden></section>
+  </main>
+</div>
+
+<div class="modal-backdrop" id="ph-confirm-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ph-confirm-title">
+    <h3 id="ph-confirm-title">确认</h3>
+    <p id="ph-confirm-body"></p>
+    <div class="modal-actions">
+      <button class="btn ghost" type="button" id="ph-confirm-cancel">取消</button>
+      <button class="btn primary" type="button" id="ph-confirm-ok">确认</button>
     </div>
   </div>
+</div>
 
-  <div class="ph-modal-backdrop" id="ph-secret-modal" hidden>
-    <div class="ph-modal" role="dialog" aria-modal="true" aria-labelledby="ph-secret-title">
-      <h3 id="ph-secret-title">一次性明文</h3>
-      <p class="ph-muted">该明文仅显示一次，请立即复制保存；关闭或过期后无法再次查看。</p>
-      <div class="ph-secret-box" id="ph-secret-value"></div>
-      <p class="ph-muted" id="ph-secret-note"></p>
-      <div class="ph-modal-actions">
-        <button type="button" class="ph-btn" id="ph-secret-close">关闭</button>
-        <button type="button" class="ph-btn primary" id="ph-secret-copy">复制明文</button>
-      </div>
+<div class="modal-backdrop" id="ph-input-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ph-input-title">
+    <h3 id="ph-input-title">输入</h3>
+    <input class="input" id="ph-input-value" type="text" autocomplete="off">
+    <div class="modal-actions">
+      <button class="btn ghost" type="button" id="ph-input-cancel">取消</button>
+      <button class="btn primary" type="button" id="ph-input-ok">确认</button>
     </div>
   </div>
+</div>
 
-  <div class="ph-toast" id="ph-toast" role="status" aria-live="polite"></div>
+<div class="modal-backdrop" id="ph-secret-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ph-secret-title">
+    <h3 id="ph-secret-title">一次性明文</h3>
+    <p>该明文仅显示一次，请立即复制保存；关闭或过期后无法再次查看。</p>
+    <div class="secret-box" id="ph-secret-value"></div>
+    <p id="ph-secret-note"></p>
+    <div class="modal-actions">
+      <button class="btn ghost" type="button" id="ph-secret-close">关闭</button>
+      <button class="btn primary" type="button" id="ph-secret-copy">复制明文</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="ph-toast" role="status" aria-live="polite"></div>
 </body>
 </html>

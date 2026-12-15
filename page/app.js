@@ -1,5 +1,5 @@
-// Portal Hub · 鹊枢 — Magpie 组件页面脚本
-// 页面运行在 Magpie 无网络沙箱中：只读取 page/data.js 快照，操作通过 magpie.options 提交。
+// Portal Hub · 鹊枢 — Magpie 页面脚本（小米 HyperOS 风格）
+// 沙箱页面：读取 page/data.js 快照，操作通过 magpie.options 请求桥接提交。
 (function () {
   "use strict";
 
@@ -7,7 +7,9 @@
   const bridge = globalThis.magpie;
   if (!bridge || !globalThis.PHRequests) {
     const app = $("ph-app");
-    if (app) app.textContent = "Magpie 桥接不可用，无法加载 Portal Hub 页面。";
+    if (app) {
+      app.textContent = "Magpie 桥接不可用，无法加载 Portal Hub 页面。";
+    }
     return;
   }
 
@@ -49,6 +51,16 @@
   };
 
   const TAB_NAMES = ["board", "service", "keys", "models", "logs", "lan"];
+  const THEME = {
+    serviceStates: {
+      running: "运行中",
+      stopped: "已停止",
+      starting: "启动中",
+      stopping: "停止中",
+      paused: "已暂停",
+      not_installed: "未安装",
+    },
+  };
 
   const state = {
     snapshot: null,
@@ -60,9 +72,10 @@
     secretModal: null,
     secretCopied: false,
     renderNeeded: false,
+    netRange: 60,
   };
 
-  // ---------- DOM 小工具 ----------
+  // ---------- DOM / 通用 ----------
 
   function el(tag, cls, text) {
     const node = document.createElement(tag);
@@ -85,28 +98,46 @@
     return node;
   }
 
-  function btn(label, cls, onClick) {
-    const b = el("button", "ph-btn" + (cls ? " " + cls : ""), label);
+  function icon(name, cls) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "icon" + (cls ? " " + cls : ""));
+    svg.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    use.setAttribute("href", "#i-" + name);
+    svg.append(use);
+    return svg;
+  }
+
+  function rawBtn(label, cls, onClick, iconName) {
+    const b = document.createElement("button");
     b.type = "button";
+    b.className = cls || "";
+    if (iconName) b.append(icon(iconName));
+    if (label) b.append(document.createTextNode(String(label)));
     if (onClick) b.addEventListener("click", onClick);
     return b;
   }
 
-  function tag(text, cls) {
-    return el("span", "ph-tag" + (cls ? " " + cls : ""), text);
+  function btn(label, cls, onClick, iconName) {
+    return rawBtn(label, "btn" + (cls ? " " + cls : ""), onClick, iconName);
   }
 
-  function kvList(pairs) {
-    const dl = el("dl", "ph-kv");
-    for (const [k, v] of pairs) {
-      if (v == null) continue;
-      dl.append(el("dt", null, k));
-      const dd = el("dd");
-      if (v && v.nodeType) dd.append(v);
-      else dd.textContent = String(v);
-      dl.append(dd);
-    }
-    return dl;
+  function pill(text, cls, dot) {
+    const p = el("span", "pill" + (cls ? " " + cls : ""));
+    if (dot) p.append(el("i", "dot" + (dot === "pulse" ? " pulse" : "")));
+    p.append(document.createTextNode(String(text)));
+    return p;
+  }
+
+  function switchEl(on, onToggle, label, disabled) {
+    const b = el("button", "switch" + (on ? " on" : ""));
+    b.type = "button";
+    b.setAttribute("role", "switch");
+    b.setAttribute("aria-checked", on ? "true" : "false");
+    if (label) b.setAttribute("aria-label", label);
+    if (disabled) b.disabled = true;
+    if (onToggle) b.addEventListener("click", onToggle);
+    return b;
   }
 
   function fmtTime(t) {
@@ -126,18 +157,28 @@
     return Math.round(s / 86400) + " 天前";
   }
 
+  function fmtMs(ms) {
+    const n = Number(ms);
+    if (!Number.isFinite(n) || n < 0) return "—";
+    if (n >= 1000) return (n / 1000).toFixed(n >= 10000 ? 0 : 2) + "s";
+    return Math.round(n) + "ms";
+  }
+
   function toast(msg) {
     const t = $("ph-toast");
     if (!t) return;
     t.textContent = String(msg || "");
     t.classList.add("show");
     clearTimeout(toast._timer);
-    toast._timer = setTimeout(() => { t.classList.remove("show"); }, 2600);
+    toast._timer = setTimeout(() => t.classList.remove("show"), 2600);
   }
 
   async function copyText(text, okLabel) {
     const value = String(text == null ? "" : text);
-    if (!value) return false;
+    if (!value) {
+      toast("没有可复制的内容");
+      return false;
+    }
     try {
       if (typeof bridge.copy === "function" && bridge.visible !== false) {
         const r = await bridge.copy(value);
@@ -169,7 +210,7 @@
       $("ph-confirm-body").textContent = o.body || "";
       const ok = $("ph-confirm-ok");
       ok.textContent = o.okLabel || "确认";
-      ok.className = "ph-btn " + (o.danger ? "danger" : "primary");
+      ok.className = "btn " + (o.danger ? "danger" : "primary");
       $("ph-confirm-modal").hidden = false;
     });
   }
@@ -203,6 +244,18 @@
     fn(value);
   }
 
+  function updateSecretNote() {
+    if (!state.secretModal) return;
+    if (state.secretCopied) {
+      $("ph-secret-note").textContent = "已复制。关闭后将无法再次查看。";
+      return;
+    }
+    const left = Math.max(0, Math.round((state.secretModal.until - Date.now()) / 1000));
+    $("ph-secret-note").textContent = left > 0
+      ? "明文仅显示一次，约 " + left + " 秒后自动从快照移除。"
+      : "一次性明文已过期，请重新操作生成。";
+  }
+
   function showSecretModal(receipt) {
     if (!receipt || !receipt.secret) return;
     state.secretModal = {
@@ -218,18 +271,6 @@
     $("ph-secret-copy").textContent = "复制明文";
     updateSecretNote();
     $("ph-secret-modal").hidden = false;
-  }
-
-  function updateSecretNote() {
-    if (!state.secretModal) return;
-    if (state.secretCopied) {
-      $("ph-secret-note").textContent = "已复制。关闭后将无法再次查看。";
-      return;
-    }
-    const left = Math.max(0, Math.round((state.secretModal.until - Date.now()) / 1000));
-    $("ph-secret-note").textContent = left > 0
-      ? "明文仅显示一次，约 " + left + " 秒后自动从快照移除。"
-      : "一次性明文已过期，请重新操作生成。";
   }
 
   function closeSecretModal() {
@@ -266,17 +307,14 @@
     updateSecretNote();
   }
 
-  async function handleResolvedReceipt(receipt) {
-    if (!receipt) return;
-    if (receipt.action === "whitelist" && receipt.ok) {
-      state.modelsDraft = null;
-      state.modelsDraftDirty = false;
-    }
-    toast(receipt.ok ? (receipt.message || "操作完成") : (receipt.message || "操作失败"));
-    maybeShowSecret(receipt);
+  function closeTopModal() {
+    if (!$("ph-secret-modal").hidden) { closeSecretModal(); return true; }
+    if (!$("ph-input-modal").hidden) { finishInput(null); return true; }
+    if (!$("ph-confirm-modal").hidden) { finishConfirm(false); return true; }
+    return false;
   }
 
-  // ---------- 请求提交与快照轮询 ----------
+  // ---------- 请求提交 / 快照轮询 ----------
 
   async function submitAction(action, payload) {
     try {
@@ -289,27 +327,32 @@
     }
   }
 
-  function actionButton(label, cls, action, payload, confirmOpts) {
-    const b = btn(label, "small " + (cls || ""), async () => {
-      if (requests.status().locked) {
-        toast("请先确认上一次请求的状态");
-        return;
+  async function confirmAndSubmit(action, payload, confirmSpec) {
+    if (requests.status().locked) {
+      toast("请先确认上一次请求的状态");
+      return;
+    }
+    if (confirmSpec) {
+      const o = typeof confirmSpec === "function" ? confirmSpec() : confirmSpec;
+      if (o) {
+        const ok = await confirmDialog(o);
+        if (!ok) return;
       }
-      if (confirmOpts) {
-        const o = typeof confirmOpts === "function" ? confirmOpts() : confirmOpts;
-        if (o) {
-          const ok = await confirmDialog(o);
-          if (!ok) return;
-        }
-      }
-      await submitAction(action, typeof payload === "function" ? payload() : payload);
-    });
+    }
+    await submitAction(action, typeof payload === "function" ? payload() : payload);
+  }
+
+  function actionButton(label, cls, action, payload, confirmSpec, iconName, size = "sm") {
+    const b = btn(label, (size ? size + " " : "") + (cls || ""), async () => {
+      await confirmAndSubmit(action, payload, confirmSpec);
+    }, iconName);
     if (requests.status().locked) b.disabled = true;
     return b;
   }
 
   let snapshotLoading = false;
   let pollTimer = null;
+  let resizeTimer = null;
 
   function schedulePoll(delay) {
     if (pollTimer) clearTimeout(pollTimer);
@@ -363,14 +406,49 @@
     render();
   }
 
-  // ---------- 渲染：头部 / 页签 / 提示 ----------
+  async function handleResolvedReceipt(receipt) {
+    if (!receipt) return;
+    if (receipt.action === "whitelist" && receipt.ok) {
+      state.modelsDraft = null;
+      state.modelsDraftDirty = false;
+    }
+    toast(receipt.ok ? (receipt.message || "操作完成") : (receipt.message || "操作失败"));
+    maybeShowSecret(receipt);
+  }
+
+  // ---------- 状态文案 ----------
+
+  function serviceStateLabel(svc) {
+    if (!svc || !svc.supported) return "当前平台不支持";
+    if (!svc.installed) return "未安装";
+    if (svc.state === "running") return "运行中";
+    if (svc.state === "stopped") return "已停止";
+    return svc.state || "未知";
+  }
+
+  function serviceStatePillClass(svc) {
+    if (!svc || !svc.supported || !svc.installed) return "";
+    if (svc.state === "running") return "ok";
+    if (svc.state === "stopped") return "warn";
+    return "warn";
+  }
+
+  function statusClass(status) {
+    const n = Number(status) || 0;
+    if (n >= 500) return "danger";
+    if (n >= 400) return "warn";
+    if (n >= 300) return "warn";
+    return "ok";
+  }
 
   function isTypingInMain() {
     const a = document.activeElement;
-    if (!a || !a.closest || !a.closest(".ph-main")) return false;
+    if (!a || !a.closest || !a.closest("main")) return false;
     if (a.tagName !== "INPUT") return false;
     return !["checkbox", "radio", "button", "file"].includes(a.type);
   }
+
+  // ---------- 渲染入口 ----------
 
   function render() {
     if (isTypingInMain()) {
@@ -380,59 +458,134 @@
     }
     state.renderNeeded = false;
     renderPending();
-    renderHeader();
-    renderTabs();
+    renderChrome();
     renderNotice();
     renderActiveTab();
   }
 
-  function renderHeader() {
+  function renderChrome() {
     const s = state.snapshot;
-    if (!s) return;
-    $("ph-version").textContent = s.version ? "v" + s.version : "";
-    const pill = $("ph-state-pill");
-    const text = $("ph-state-text");
-    const svc = s.service || {};
-    let cls = "ph-pill";
-    let label = "未在线";
-    if (s.tunnel && s.tunnel.alive) { cls += " ok"; label = "隧道在线"; }
-    else if (s.tunnel && s.tunnel.permanent && svc.installed && svc.state === "stopped") { cls += " warn"; label = "服务已停止"; }
-    else if (s.tunnel && s.tunnel.url) { cls += " warn"; label = "未在线"; }
-    pill.className = cls;
-    text.textContent = label;
-    const proxy = s.proxy || {};
-    const sub = $("ph-sub");
-    sub.textContent = "隧道 " + ((s.tunnel && s.tunnel.url) || "未就绪") +
-      " · 反代 " + (proxy.running ? "运行中 :" + proxy.port : "未运行") +
-      " · 密钥 " + ((s.keys && s.keys.length) || 0) + " 个";
-  }
-
-  function renderTabs() {
-    const s = state.snapshot;
-    for (const b of document.querySelectorAll(".ph-tab")) {
-      const on = b.dataset.tab === state.tab;
-      b.classList.toggle("on", on);
-      b.setAttribute("aria-selected", on ? "true" : "false");
+    const statePill = $("ph-state-pill");
+    const stateText = $("ph-state-text");
+    if (!s) {
+      statePill.className = "pill";
+      const dot = statePill.querySelector(".dot");
+      if (dot) dot.className = "dot";
+      stateText.textContent = "读取中…";
+      $("ph-hero-title").textContent = "正在读取网关状态…";
+      $("ph-hero-url").textContent = "—";
+      clearNode($("ph-hero-meta"));
+      $("ph-ring-value").textContent = "—";
+      $("ph-ring-bar").style.strokeDashoffset = "264";
+      $("ph-ring-pill").className = "pill";
+      $("ph-ring-pill").textContent = "服务检测中";
+      $("ph-ring-sub").textContent = "—";
+      return;
     }
-    if (!s) return;
     const svc = s.service || {};
-    $("tab-count-service").textContent = !svc.supported ? "不支持" : !svc.installed ? "未安装" : svc.state === "running" ? "运行中" : svc.state === "stopped" ? "已停止" : "";
-    $("tab-count-keys").textContent = String((s.keys && s.keys.length) || 0);
-    $("tab-count-models").textContent = String((s.config && s.config.allowedModels && s.config.allowedModels.length) || 0);
-    $("tab-count-logs").textContent = String((s.stats && s.stats.recent) || 0);
+    const cfg = s.config || {};
+    const tunnel = s.tunnel || {};
+    const proxy = s.proxy || {};
+    const perms = cfg.permanentDomain || tunnel.permanent;
+    const isGradio = cfg.tunnelMode === "gradio";
+    const running = !!(svc.installed && svc.state === "running");
+    const stopped = !!(svc.installed && svc.state === "stopped");
+
+    let pillCls = "pill";
+    let pillText = "未在线";
+    let pulse = false;
+    if (tunnel.alive) {
+      pillCls = "pill ok";
+      pillText = "隧道在线";
+      pulse = true;
+    } else if (perms && stopped) {
+      pillCls = "pill warn";
+      pillText = "隧道已停止";
+    } else if (tunnel.url) {
+      pillCls = "pill warn";
+      pillText = "未在线";
+    }
+    statePill.className = pillCls;
+    const dot = statePill.querySelector(".dot");
+    if (dot) dot.className = "dot" + (pulse ? " pulse" : "");
+    stateText.textContent = pillText;
+
+    const title = $("ph-hero-title");
+    if (tunnel.alive) title.innerHTML = "网关已上线，<span>服务运行中</span>";
+    else if (perms && stopped) title.innerHTML = "隧道服务已停止，<span>等待启动</span>";
+    else if (tunnel.url) title.innerHTML = "隧道未在线，<span>正在检查</span>";
+    else title.textContent = "等待隧道地址…";
+    $("ph-hero-url").textContent = tunnel.url ? tunnel.url.replace(/\/+$/, "") + "/v1" : "—";
+
+    const meta = clearNode($("ph-hero-meta"));
+    const metaItems = [
+      perms ? "永久域名" : isGradio ? "Gradio 隧道" : "临时隧道",
+      "反代 3486 " + (proxy.running ? "运行中" : "停止"),
+      "密钥 " + ((s.keys && s.keys.length) || 0),
+      "已选模型 " + ((cfg.allowedModels && cfg.allowedModels.length) || 0),
+    ];
+    metaItems.forEach((text, i) => {
+      if (i > 0) meta.append(el("span", null, "·"));
+      const span = el("span", null, text);
+      meta.append(span);
+    });
+
+    const ringWrap = $("ph-ring-wrap");
+    const ringValue = $("ph-ring-value");
+    const ringBar = $("ph-ring-bar");
+    const ringPill = $("ph-ring-pill");
+    const ringSub = $("ph-ring-sub");
+    ringPill.className = "pill";
+    ringPill.textContent = "";
+    if (!svc.supported) {
+      ringValue.textContent = "—";
+      ringBar.style.strokeDashoffset = "264";
+      ringWrap.setAttribute("aria-label", "当前平台不支持服务管理");
+      ringPill.className = "pill";
+      ringPill.textContent = "当前平台不支持";
+      ringSub.textContent = "—";
+    } else if (running) {
+      const conns = Number.isFinite(Number(svc.connections)) ? Math.max(0, Number(svc.connections)) : 0;
+      ringValue.textContent = conns + "/4";
+      ringBar.style.strokeDashoffset = String(264 * (1 - Math.min(1, conns / 4)));
+      ringWrap.setAttribute("aria-label", "边缘连接 " + conns + "/4");
+      ringPill.className = "pill ok";
+      append(ringPill, el("i", "dot pulse"), " cloudflared 运行中");
+      ringSub.textContent = svc.startType === "auto" ? "自动启动" : (svc.startType || "—");
+    } else if (stopped) {
+      ringValue.textContent = "0/4";
+      ringBar.style.strokeDashoffset = "264";
+      ringWrap.setAttribute("aria-label", "边缘连接 0/4");
+      ringPill.className = "pill warn";
+      append(ringPill, el("i", "dot"), " cloudflared 已停止");
+      ringSub.textContent = svc.startType === "auto" ? "自动启动" : (svc.startType || "—");
+    } else {
+      ringValue.textContent = "—";
+      ringBar.style.strokeDashoffset = "264";
+      ringWrap.setAttribute("aria-label", "边缘连接未知");
+      ringPill.className = "pill warn";
+      ringPill.textContent = svc.installed ? serviceStateLabel(svc) : "未安装 cloudflared";
+      ringSub.textContent = svc.startType === "auto" ? "自动启动" : (svc.startType || "—");
+    }
+
+    $("ph-tab-service").textContent = !svc.supported ? "不支持" : !svc.installed ? "未安装" : running ? "运行中" : stopped ? "已停止" : "";
+    $("ph-tab-keys").textContent = String((s.keys && s.keys.length) || 0);
+    $("ph-tab-models").textContent = String((cfg.allowedModels && cfg.allowedModels.length) || 0);
+    $("ph-tab-logs").textContent = String((s.stats && s.stats.recent) || 0);
   }
 
   function renderNotice() {
     const n = $("ph-notice");
     const s = state.snapshot;
     if (!s) {
-      n.hidden = false;
-      n.textContent = "正在读取后台快照…";
+      n.hidden = true;
+      n.textContent = "";
       return;
     }
     const age = Date.now() - Number(s.generated || 0);
     if (age > 60_000) {
       n.hidden = false;
+      n.className = "banner warn";
       n.textContent = "后台快照已 " + Math.round(age / 1000) + " 秒未更新，请确认 Magpie 中的 Portal Hub 插件仍在运行。";
     } else {
       n.hidden = true;
@@ -451,6 +604,7 @@
       return;
     }
     box.hidden = false;
+    box.className = "banner" + (st.pending.expired ? " warn" : "");
     const name = ACTION_NAMES[st.pending.action] || st.pending.action;
     if (st.sending) txt.textContent = "正在提交：" + name + " …";
     else if (st.pending.expired) txt.textContent = "已提交「" + name + "」，等待超过 10 分钟仍无回执，状态待确认；请检查当前状态后再操作。";
@@ -465,16 +619,26 @@
     render();
   }
 
+  function syncTabs() {
+    for (const b of document.querySelectorAll(".tab")) {
+      const active = b.dataset.tab === state.tab;
+      b.classList.toggle("on", active);
+      b.setAttribute("aria-selected", active ? "true" : "false");
+      b.tabIndex = active ? 0 : -1;
+    }
+  }
+
   function renderActiveTab() {
-    for (const panel of document.querySelectorAll(".ph-panel")) {
+    syncTabs();
+    for (const panel of document.querySelectorAll(".panel")) {
       panel.hidden = panel.dataset.panel !== state.tab;
     }
-    const panel = document.querySelector('.ph-panel[data-panel="' + state.tab + '"]');
+    const panel = document.querySelector('.panel[data-panel="' + state.tab + '"]');
     if (!panel) return;
     clearNode(panel);
     const s = state.snapshot;
     if (!s) {
-      append(panel, el("div", "ph-card ph-empty", "正在读取后台快照…"));
+      append(panel, el("div", "card empty", "正在读取后台快照…"));
       return;
     }
     try {
@@ -485,328 +649,734 @@
       else if (state.tab === "logs") renderLogs(panel, s);
       else if (state.tab === "lan") renderLan(panel, s);
     } catch (e) {
-      append(panel, el("div", "ph-card ph-empty", "页面渲染失败：" + String((e && e.message) || e)));
+      append(panel, el("div", "card empty", "页面渲染失败：" + String((e && e.message) || e)));
     }
   }
 
   // ---------- 看板 ----------
 
-  function serviceStateLabel(svc) {
-    if (!svc || !svc.supported) return "当前平台不支持";
-    if (!svc.installed) return "未安装";
-    if (svc.state === "running") return "运行中";
-    if (svc.state === "stopped") return "已停止";
-    return svc.state || "未知";
+  function metricCard(label, value, sub, tone, iconName, valueCls) {
+    const m = el("article", "metric");
+    const ic = el("div", "metric-icon " + tone);
+    ic.append(icon(iconName));
+    const d = el("div");
+    append(d,
+      el("div", "metric-label", label),
+      el("div", "metric-value" + (valueCls ? " " + valueCls : ""), value),
+      el("div", "metric-sub", sub)
+    );
+    m.append(ic, d);
+    return m;
   }
 
-  function serviceStateClass(svc) {
-    if (!svc || !svc.supported || !svc.installed) return "warn";
-    if (svc.state === "running") return "ok";
-    if (svc.state === "stopped") return "urgent";
-    return "warn";
+  function quickTile(iconName, tone, title, sub, onClick) {
+    const b = el("button", "quick");
+    b.type = "button";
+    const qi = el("span", "quick-icon " + tone);
+    qi.append(icon(iconName));
+    const body = el("span");
+    append(body, el("span", "quick-title", title), el("span", "quick-sub", sub));
+    b.append(qi, body);
+    b.addEventListener("click", onClick);
+    return b;
   }
 
-  function summaryCard(title, value, sub, tone, tabName) {
-    const card = el("div", "ph-card compact");
-    card.append(el("p", "ph-card-label", title));
-    card.append(el("div", "ph-card-value" + (tone ? " " + tone : ""), value));
-    if (sub) card.append(el("div", "ph-card-sub", sub));
-    if (tabName) {
-      card.style.cursor = "pointer";
-      card.addEventListener("click", () => setTab(tabName));
+  function summarizeSeries(list) {
+    const samples = Array.isArray(list) ? list : [];
+    const okList = samples.filter((x) => x && x.ok);
+    const lat = okList.map((x) => Number(x.ms) || 0);
+    const current = samples.length ? Math.round(Number(samples[samples.length - 1].ms) || 0) : null;
+    const avg = lat.length ? Math.round(lat.reduce((a, b) => a + b, 0) / lat.length) : null;
+    const peak = lat.length ? Math.max(...lat) : null;
+    let jitter = 0;
+    if (lat.length > 1) {
+      let sum = 0;
+      for (let i = 1; i < lat.length; i++) sum += Math.abs(lat[i] - lat[i - 1]);
+      jitter = Math.round(sum / (lat.length - 1));
     }
+    const success = samples.length ? Math.round((okList.length / samples.length) * 1000) / 10 : 100;
+    return { current, avg, peak, jitter, success, total: samples.length, ok: okList.length };
+  }
+
+  function smoothPath(points) {
+    if (!points.length) return "";
+    let d = "M " + points[0].x.toFixed(1) + " " + points[0].y.toFixed(1);
+    for (let i = 0; i < points.length - 1; i++) {
+      const p0 = points[i - 1] || points[i];
+      const p1 = points[i];
+      const p2 = points[i + 1];
+      const p3 = points[i + 2] || p2;
+      const c1x = p1.x + (p2.x - p0.x) / 6;
+      const c1y = p1.y + (p2.y - p0.y) / 6;
+      const c2x = p2.x - (p3.x - p1.x) / 6;
+      const c2y = p2.y - (p3.y - p1.y) / 6;
+      d += " C " + c1x.toFixed(1) + " " + c1y.toFixed(1) + ", " + c2x.toFixed(1) + " " + c2y.toFixed(1) + ", " + p2.x.toFixed(1) + " " + p2.y.toFixed(1);
+    }
+    return d;
+  }
+
+  function rangeLabel(sec) {
+    return sec === 300 ? "5 分钟窗口" : sec === 900 ? "15 分钟窗口" : "60 秒窗口";
+  }
+
+  function buildNetCard(s) {
+    const net = s.net || {};
+    const all = Array.isArray(net.samples) ? net.samples : [];
+    const cutoff = Date.now() - state.netRange * 1000;
+    const list = all.filter((x) => x && Number(x.t) >= cutoff);
+    const intervalSec = Math.max(1, Math.round(Number(net.intervalMs || 5000) / 1000));
+    const paused = !!net.paused || !!(s.config && s.config.serviceDesired === "stopped");
+    const src = net.source || (s.tunnel && s.tunnel.url) || "";
+    let srcHost = "";
+    try { srcHost = src ? new URL(src).host : ""; } catch { srcHost = ""; }
+
+    const card = el("section", "card net-card");
+    const head = el("div", "card-head");
+    const headLeft = el("div");
+    const title = el("h2", "card-title");
+    append(title, icon("activity"), " 隧道网络 · 实时波动");
+    append(headLeft, title, el("p", "card-sub", "每 " + intervalSec + " 秒采样 · " + rangeLabel(state.netRange) + (srcHost ? " · " + srcHost : "")));
+    const headRight = el("div", "net-head-right");
+    const livePill = paused ? pill("已暂停", "") : (list.length ? pill("实时", "ok", "pulse") : pill("等待采样", ""));
+    const seg = el("div", "seg-mini");
+    seg.setAttribute("role", "group");
+    seg.setAttribute("aria-label", "图表时间范围");
+    for (const r of [60, 300, 900]) {
+      const b = el("button", "seg-chip" + (state.netRange === r ? " on" : ""), r === 60 ? "60s" : r === 300 ? "5m" : "15m");
+      b.type = "button";
+      b.addEventListener("click", () => { state.netRange = r; render(); });
+      seg.append(b);
+    }
+    headRight.append(livePill, seg);
+    head.append(headLeft, headRight);
+    card.append(head);
+
+    if (!list.length) {
+      card.append(el("div", "net-empty", paused ? "隧道服务已停止，等待重新启动后继续采样。" : (all.length ? "当前时间范围内暂无采样数据。" : "暂无网络采样数据，等待隧道探测…")));
+      return card;
+    }
+
+    const stats = summarizeSeries(list);
+    const last = list[list.length - 1];
+    const prev = list.length > 1 ? list[list.length - 2] : null;
+    const delta = prev ? Math.round((Number(last.ms) || 0) - (Number(prev.ms) || 0)) : null;
+
+    const summary = el("div", "net-summary");
+    const nowBox = el("div", "net-now");
+    nowBox.append(el("span", "net-now-label", "当前延迟"));
+    const nowVal = el("b");
+    append(nowVal, (stats.current != null ? stats.current.toLocaleString() : "—"), el("small", null, "ms"));
+    const deltaEl = el("span", "pill " + (last.ok ? (delta != null && delta > 120 ? "warn" : "ok") : "danger"));
+    deltaEl.textContent = !last.ok ? "探测失败" : delta == null ? "—" : (delta >= 0 ? "+" : "") + delta + " ms";
+    nowBox.append(nowVal, deltaEl);
+
+    const metrics = el("div", "net-metrics");
+    const addMetric = (label, val) => {
+      const d = el("div");
+      append(d, el("span", null, label), el("b", null, val));
+      metrics.append(d);
+    };
+    addMetric("平均", stats.avg != null ? stats.avg.toLocaleString() + " ms" : "—");
+    addMetric("峰值", stats.peak != null ? stats.peak.toLocaleString() + " ms" : "—");
+    addMetric("抖动", stats.jitter + " ms");
+    addMetric("成功率", stats.success + "%");
+
+    const legend = el("div", "net-legend");
+    legend.append(
+      el("span", "lg"), el("span", "net-updated", "最近采样 " + agoText(last.t))
+    );
+    legend.firstChild.append(el("i"), "延迟 ms");
+    const lg2 = el("span", "lg blue");
+    lg2.append(el("i"), "移动平均");
+    legend.insertBefore(lg2, legend.children[1]);
+
+    summary.append(nowBox, metrics, legend);
+    card.append(summary);
+
+    const wrap = el("div", "net-chart-wrap");
+    if (paused) wrap.style.opacity = ".55";
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("id", "ph-net-chart");
+    svg.setAttribute("class", "net-chart");
+    svg.setAttribute("viewBox", "0 0 900 214");
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "隧道网络延迟实时波动图");
+    svg.innerHTML = '<defs><linearGradient id="netFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" class="stop-a"/><stop offset="100%" class="stop-b"/></linearGradient></defs>' +
+      '<g id="ph-net-grid"></g>' +
+      '<path id="ph-net-area" class="net-area" fill="url(#netFill)"></path>' +
+      '<path id="ph-net-avg" class="net-avg"></path>' +
+      '<path id="ph-net-line" class="net-line"></path>' +
+      '<g id="ph-net-fails"></g>' +
+      '<line id="ph-net-cursor" class="net-cursor" x1="0" x2="0" y1="0" y2="0" style="opacity:0"></line>' +
+      '<circle id="ph-net-dot-halo" class="net-dot-halo" cx="0" cy="0" r="9"></circle>' +
+      '<circle id="ph-net-dot" class="net-dot" cx="0" cy="0" r="4.5"></circle>';
+    wrap.append(svg);
+    const axis = el("div", "net-axis-x");
+    const axisLabels = state.netRange === 300
+      ? ["5 分钟前", "2.5 分钟前", "现在"]
+      : state.netRange === 900
+        ? ["15 分钟前", "7.5 分钟前", "现在"]
+        : ["60 秒前", "30 秒前", "现在"];
+    axis.append(el("span", null, axisLabels[0]), el("span", null, axisLabels[1]), el("span", null, axisLabels[2]));
+    const tip = el("div", "net-tooltip");
+    tip.hidden = true;
+    wrap.append(axis, tip);
+    card.append(wrap);
+
+    card._netData = { list, stats, paused, intervalMs: Number(net.intervalMs || 5000) };
     return card;
+  }
+
+  function drawNetChart(card) {
+    const data = card && card._netData;
+    if (!data) return;
+    const { list } = data;
+    const svg = card.querySelector("#ph-net-chart");
+    if (!svg || !list.length) return;
+    const rect = svg.getBoundingClientRect();
+    const W = Math.max(320, Math.round(rect.width || 900));
+    const H = Math.max(160, Math.round(rect.height || 214));
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    const L = 44, R = 12, T = 14, B = 18;
+    const maxVal = Math.max(...list.map((x) => Number(x.ms) || 0));
+    const tickStep = maxVal > 2400 ? 1000 : maxVal > 1000 ? 500 : 250;
+    const yMax = Math.max(tickStep, Math.ceil((Math.max(maxVal, 200) * 1.14) / tickStep) * tickStep);
+    const plotW = Math.max(1, W - L - R);
+    const plotH = Math.max(1, H - T - B);
+    const coords = list.map((sample, i) => ({
+      x: L + (list.length === 1 ? plotW / 2 : (i / (list.length - 1)) * plotW),
+      y: T + (1 - Math.min(Number(sample.ms) || 0, yMax) / yMax) * plotH,
+      ms: Math.round(Number(sample.ms) || 0),
+      t: sample.t,
+      ok: sample.ok !== false,
+    }));
+
+    let grid = "";
+    for (let v = 0; v <= yMax; v += tickStep) {
+      const y = T + (1 - v / yMax) * plotH;
+      grid += '<line class="net-grid-line" x1="' + L + '" y1="' + y.toFixed(1) + '" x2="' + (W - R) + '" y2="' + y.toFixed(1) + '"/>';
+      grid += '<text class="net-grid-label" x="' + (L - 8) + '" y="' + (y + 3.5).toFixed(1) + '" text-anchor="end">' + v + '</text>';
+    }
+    const gridEl = svg.querySelector("#ph-net-grid");
+    if (gridEl) gridEl.innerHTML = grid;
+
+    const lineD = smoothPath(coords);
+    const lineEl = svg.querySelector("#ph-net-line");
+    if (lineEl) lineEl.setAttribute("d", lineD);
+    const areaEl = svg.querySelector("#ph-net-area");
+    if (areaEl) {
+      areaEl.setAttribute("d", lineD +
+        " L " + coords[coords.length - 1].x.toFixed(1) + " " + (H - B) +
+        " L " + coords[0].x.toFixed(1) + " " + (H - B) + " Z");
+    }
+
+    const avgCoords = coords.map((p, i) => {
+      const from = Math.max(0, i - 7);
+      const slice = list.slice(from, i + 1).filter((x) => x && x.ok !== false);
+      const src = slice.length ? slice : [list[i]];
+      const ms = Math.round(src.reduce((a, x) => a + (Number(x.ms) || 0), 0) / src.length);
+      return { x: p.x, y: T + (1 - Math.min(ms, yMax) / yMax) * plotH, ms };
+    });
+    const avgEl = svg.querySelector("#ph-net-avg");
+    if (avgEl) avgEl.setAttribute("d", smoothPath(avgCoords));
+
+    const failsEl = svg.querySelector("#ph-net-fails");
+    if (failsEl) {
+      failsEl.innerHTML = coords.map((p) => p.ok ? "" :
+        '<circle class="net-fail-dot" cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="3.4"></circle>'
+      ).join("");
+    }
+
+    const dot = svg.querySelector("#ph-net-dot");
+    const halo = svg.querySelector("#ph-net-dot-halo");
+    const cursor = svg.querySelector("#ph-net-cursor");
+    const tip = card.querySelector(".net-tooltip");
+    const wrap = card.querySelector(".net-chart-wrap");
+
+    function setDot(p) {
+      if (halo) { halo.setAttribute("cx", p.x.toFixed(1)); halo.setAttribute("cy", p.y.toFixed(1)); }
+      if (dot) { dot.setAttribute("cx", p.x.toFixed(1)); dot.setAttribute("cy", p.y.toFixed(1)); }
+    }
+
+    function showTip(p, avgMs, idx) {
+      if (!cursor || !tip || !wrap) return;
+      cursor.setAttribute("x1", p.x.toFixed(1)); cursor.setAttribute("x2", p.x.toFixed(1));
+      cursor.setAttribute("y1", T); cursor.setAttribute("y2", H - B);
+      cursor.style.opacity = "1";
+      const ageSec = Math.max(0, Math.round((Date.now() - Number(p.t)) / 1000));
+      tip.innerHTML = "<b>" + p.ms.toLocaleString() + " ms</b> 延迟 · 均线 " + Math.round(avgMs).toLocaleString() + " ms" +
+        (p.ok ? "" : " · 探测失败") + " · " + (ageSec > 0 ? ageSec + " 秒前" : "刚刚");
+      tip.hidden = false;
+      const sr = svg.getBoundingClientRect();
+      const wr = wrap.getBoundingClientRect();
+      const px = sr.left - wr.left + (p.x / W) * sr.width;
+      const py = sr.top - wr.top + (p.y / H) * sr.height;
+      tip.style.left = Math.max(80, Math.min(wr.width - 80, px)) + "px";
+      tip.style.top = Math.max(30, py) + "px";
+    }
+
+    function resetDot() {
+      setDot(coords[coords.length - 1]);
+      if (cursor) cursor.style.opacity = "0";
+      if (tip) tip.hidden = true;
+    }
+    resetDot();
+
+    svg.addEventListener("mousemove", (e) => {
+      const sr = svg.getBoundingClientRect();
+      const x = ((e.clientX - sr.left) / Math.max(1, sr.width)) * W;
+      const ratio = Math.max(0, Math.min(1, (x - L) / Math.max(1, W - L - R)));
+      const idx = list.length === 1 ? 0 : Math.round(ratio * (list.length - 1));
+      setDot(coords[idx]);
+      showTip(coords[idx], avgCoords[idx].ms, idx);
+    });
+    svg.addEventListener("mouseleave", resetDot);
+  }
+
+  function requestRows(s, limit) {
+    const rows = (s.requests || []).slice(0, limit || 5);
+    const list = el("div", "list");
+    if (!rows.length) {
+      list.append(el("div", "empty", "暂无请求记录"));
+      return list;
+    }
+    rows.forEach((r, idx) => {
+      const row = el("div", "list-row");
+      const iconCls = ["grad-orange", "grad-blue", "grad-purple"][idx % 3];
+      row.append(el("div", "row-icon " + iconCls, (r.keyName || "?").slice(0, 1)));
+      const main = el("div", "row-main");
+      const title = el("div", "row-title");
+      append(title, r.keyName || "未命名密钥 ", pill(String(r.status || 0), statusClass(r.status)));
+      append(main, title, el("div", "row-sub", (r.model || "—") + " · " + (r.path || "—") + " · " + (r.ip || "—")));
+      const side = el("div", "row-side");
+      append(side, el("span", "num", fmtMs(r.ms)), el("span", "time", agoText(r.t)));
+      row.append(main, side);
+      list.append(row);
+    });
+    return list;
   }
 
   function renderBoard(panel, s) {
     const svc = s.service || {};
-    const grid = el("div", "ph-grid");
-    grid.append(
-      summaryCard(
-        "隧道状态",
-        s.tunnel.alive ? "在线" : (s.tunnel.url ? "未在线" : "未就绪"),
-        (s.tunnel.url || "等待地址") + (s.tunnel.permanent ? " · 永久域名" : " · 临时隧道"),
-        s.tunnel.alive ? "ok" : "warn",
-        "service"
-      ),
-      summaryCard(
-        "cloudflared 服务",
-        serviceStateLabel(svc),
-        (svc.installed ? (svc.startType === "auto" ? "自动启动" : "启动类型 " + (svc.startType || "未知")) : "可一键修复") +
-          (svc.tunnelName ? " · 隧道 " + svc.tunnelName : "") +
-          (svc.connections != null ? " · 连接 " + svc.connections : ""),
-        serviceStateClass(svc),
-        "service"
-      ),
-      summaryCard(
-        "对外模型",
-        s.config.enforceWhitelist ? s.config.allowedModels.length + " 个白名单" : "不限制",
-        "已扫描 " + ((s.models && s.models.list && s.models.list.length) || 0) + " 个模型" + (s.models && s.models.scanning ? "（刷新中）" : ""),
-        "",
-        "models"
-      ),
-      summaryCard(
-        "最近请求",
-        String((s.stats && s.stats.recent) || 0),
-        "被拒 " + ((s.stats && s.stats.rejected) || 0) + " · 平均 " + ((s.stats && s.stats.avgMs) || 0) + " ms",
-        s.stats && s.stats.rejected > 0 ? "warn" : "",
-        "logs"
-      )
+    const cfg = s.config || {};
+    const tunnel = s.tunnel || {};
+    const stats = s.stats || {};
+    const models = s.models || {};
+    const locked = requests.status().locked;
+    const running = !!(svc.installed && svc.state === "running");
+    const stopped = !!(svc.installed && svc.state === "stopped");
+    const allowed = (cfg.allowedModels && cfg.allowedModels.length) || 0;
+    const enforced = cfg.enforceWhitelist !== false;
+    const totalModels = (models.list && models.list.length) || 0;
+
+    const grid = el("div", "stats-grid");
+    const m1Tone = tunnel.alive ? "tone-orange" : "tone-red";
+    const m1 = metricCard(
+      "隧道状态",
+      tunnel.alive ? "在线" : (tunnel.url ? "未在线" : "未就绪"),
+      (tunnel.url || "等待地址") + (tunnel.permanent ? " · 永久" : " · 临时"),
+      m1Tone,
+      "cloud",
+      tunnel.alive ? "ok" : "orange"
     );
-    append(panel, grid);
+    grid.append(m1);
 
-    // 隧道控制
-    const tunnelCard = el("div", "ph-card");
-    const modeLabel = s.config.tunnelMode === "gradio" ? "Gradio 隧道" : (s.tunnel.permanent ? "永久隧道" : "临时隧道");
-    const head = el("div", "ph-card-head");
-    head.append(el("h2", "ph-card-title", "隧道地址"));
-    head.append(tag(modeLabel, s.config.tunnelMode === "gradio" || s.tunnel.permanent ? "accent" : ""));
-    tunnelCard.append(head);
-
-    const urlRow = el("div", "ph-row");
-    urlRow.style.marginBottom = "10px";
-    const urlBox = el("span", "ph-url-box", s.tunnel.url || "等待地址（临时隧道启动中或未配置永久域名）");
-    const activeUrl = s.tunnel.url || "";
-    urlRow.append(
-      urlBox,
-      btn("复制调用地址", "small", () => copyText(activeUrl ? activeUrl.replace(/\/+$/, "") + "/v1" : "", "已复制调用地址")),
-      actionButton("立即探测", "", "probe", {})
+    const m2 = el("article", "metric svc-metric");
+    const m2Top = el("div", "metric-top");
+    const m2Icon = el("div", "metric-icon " + (running ? "tone-green" : svc.installed ? "tone-red" : "tone-orange"));
+    m2Icon.append(icon("server"));
+    const m2Body = el("div");
+    append(m2Body,
+      el("div", "metric-label", "cloudflared 服务"),
+      el("div", "metric-value " + (running ? "ok" : "orange"), serviceStateLabel(svc)),
+      el("div", "metric-sub", running
+        ? "自动启动 · " + (svc.connections != null ? svc.connections : "—") + " 连接"
+        : stopped ? "手动停止 · 0 连接" : svc.installed ? "服务" + (svc.state || "未知") : "可点击修复服务安装")
     );
-    tunnelCard.append(urlRow);
+    m2Top.append(m2Icon, m2Body);
+    const m2Actions = el("div", "metric-actions");
+    const mStart = rawBtn("启动", "mini-btn primary", async () => confirmAndSubmit("service-start", {}), "play");
+    mStart.disabled = locked || !svc.installed || running || !!svc.busy;
+    const mStop = rawBtn("停止", "mini-btn danger", async () => confirmAndSubmit("service-stop", {}, {
+      title: "停止隧道服务？",
+      body: "将停止本机 cloudflared 服务；若需要管理员权限会弹出 UAC 授权，期间公网隧道不可用。",
+      okLabel: "停止",
+      danger: true,
+    }), "stop");
+    mStop.disabled = locked || !svc.installed || stopped || !!svc.busy;
+    m2Actions.append(mStart, mStop);
+    m2.append(m2Top, m2Actions);
+    grid.append(m2);
 
-    const pdLabel = el("p", "ph-card-label", "永久域名（留空则用临时隧道）");
-    const domainInput = el("input", "ph-input");
-    domainInput.type = "text";
-    domainInput.placeholder = "https://your-domain.com";
-    domainInput.value = s.config.permanentDomain || "";
-    const pdRow = el("div", "ph-row");
-    pdRow.style.marginBottom = "8px";
-    pdRow.append(
-      domainInput,
-      actionButton("启用永久隧道", "primary", "permanent-domain", () => ({ domain: domainInput.value })),
-      actionButton("改用临时隧道", "", "permanent-domain", { domain: "" }, () => {
-        if (!s.config.permanentDomain) return null;
-        return { title: "改用临时隧道？", body: "将清空永久域名配置，并尝试停止本机 cloudflared 服务、重新拉起临时隧道。", okLabel: "改用临时隧道", danger: true };
-      })
+    const allowedValue = enforced ? String(allowed) : "不限制";
+    const m3 = metricCard(
+      "对外模型",
+      allowedValue,
+      "已扫描 " + totalModels + " 个模型" + (models.scanning ? "（刷新中）" : ""),
+      "tone-blue",
+      "chip",
+      ""
     );
-    tunnelCard.append(pdLabel, pdRow);
-    tunnelCard.append(el("p", "ph-hint", "启用永久域名后会尝试启动本机 cloudflared 服务；若需要管理员权限，请到「服务」页点击启动并确认 UAC。"));
-
-    // 实验隧道
-    const expRow = el("div", "ph-row");
-    expRow.style.marginTop = "12px";
-    expRow.append(el("p", "ph-hint", "实验隧道：经 Gradio 公共中继（gradio.live），地址随机、约 1 周失效，仅作临时备用。"));
-    expRow.append(el("span", "ph-spacer"));
-    if (s.config.tunnelMode === "gradio") {
-      expRow.append(actionButton("切回自动隧道", "", "tunnel-auto", {}));
-    } else {
-      expRow.append(actionButton("启用 Gradio 隧道", "", "gradio-enable", {}, {
-        title: "启用 Gradio 实验隧道？",
-        body: "地址随机、约 1 周失效，并经 Gradio/Hugging Face 第三方公共中继转发；仅建议临时测试使用。",
-        okLabel: "仍要启用",
-        danger: true,
-      }));
+    if (enforced) {
+      const mv = m3.querySelector(".metric-value");
+      if (mv) {
+        clearNode(mv);
+        append(mv, allowed + " ", el("small", null, "白名单"));
+        mv.querySelector("small").style.cssText = "font-size:13px;font-weight:600;color:var(--muted)";
+      }
     }
-    tunnelCard.append(expRow);
-    append(panel, tunnelCard);
+    grid.append(m3);
 
-    // 最近请求预览
-    const logsCard = el("div", "ph-card");
-    const lh = el("div", "ph-card-head");
-    lh.append(el("h2", "ph-card-title", "最近请求"));
-    lh.append(btn("查看全部日志", "small", () => setTab("logs")));
-    logsCard.append(lh);
-    renderLogList(logsCard, (s.requests || []).slice(0, 5));
-    append(panel, logsCard);
+    const avgMs = Number(stats.avgMs) || 0;
+    const m4 = metricCard(
+      "最近请求",
+      String(stats.recent || 0),
+      "被拒 " + (stats.rejected || 0) + " · 平均 " + fmtMs(avgMs),
+      "tone-purple",
+      "list",
+      stats.rejected > 0 ? "orange" : ""
+    );
+    grid.append(m4);
+    panel.append(grid);
+
+    const netCard = buildNetCard(s);
+    panel.append(netCard);
+
+    const grid2 = el("div", "grid-2");
+
+    // 隧道与访问
+    const tunnelCard = el("section", "card");
+    const tHead = el("div", "card-head");
+    const tTitle = el("h2", "card-title");
+    append(tTitle, icon("cloud"), " 隧道与访问");
+    tHead.append(tTitle);
+    const modeText = cfg.tunnelMode === "gradio" ? "Gradio 隧道" : (tunnel.permanent || cfg.permanentDomain ? "永久隧道" : "临时隧道");
+    tHead.append(pill(modeText, cfg.tunnelMode === "gradio" || tunnel.permanent || cfg.permanentDomain ? "accent" : ""));
+    tunnelCard.append(tHead);
+
+    const field = el("div", "field");
+    field.append(el("span", "field-label", "永久域名（留空则用临时隧道）"));
+    const row = el("div", "row");
+    const input = el("input", "input mono");
+    input.type = "text";
+    input.value = cfg.permanentDomain || "";
+    input.placeholder = "https://your-domain.com";
+    input.setAttribute("aria-label", "永久域名");
+    row.append(
+      input,
+      actionButton("启用永久隧道", "primary", "permanent-domain", () => ({ domain: input.value }), null, null, ""),
+      actionButton("改用临时隧道", "", "permanent-domain", { domain: "" }, () => {
+        if (!cfg.permanentDomain) return null;
+        return {
+          title: "改用临时隧道？",
+          body: "将清空永久域名配置，并尝试停止本机 cloudflared 服务、重新拉起临时隧道。",
+          okLabel: "改用临时隧道",
+          danger: true,
+        };
+      }, null, "")
+    );
+    field.append(row);
+    tunnelCard.append(field);
+    tunnelCard.append(el("p", "hint", "启用永久域名后会尝试启动本机 cloudflared 服务；若需要管理员权限，请到「服务」页启动并确认 UAC。"));
+
+    const gRow = el("div", "switch-row");
+    gRow.style.marginTop = "12px";
+    const gInfo = el("div");
+    append(gInfo, el("b", null, "Gradio 实验隧道"), el("span", null, "经公共中继（gradio.live），地址随机、约 1 周失效，仅作临时备用。"));
+    const gradioOn = cfg.tunnelMode === "gradio";
+    const gSwitch = switchEl(gradioOn, async () => {
+      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+      if (gradioOn) {
+        await submitAction("tunnel-auto", {});
+      } else {
+        const ok = await confirmDialog({
+          title: "启用 Gradio 实验隧道？",
+          body: "地址随机、约 1 周失效，并经 Gradio / Hugging Face 第三方公共中继转发；仅建议临时测试使用。",
+          okLabel: "仍要启用",
+          danger: true,
+        });
+        if (ok) await submitAction("gradio-enable", {});
+      }
+    }, "Gradio 实验隧道", locked);
+    gRow.append(gInfo, gSwitch);
+    tunnelCard.append(gRow);
+    grid2.append(tunnelCard);
+
+    // 快捷操作
+    const quickCard = el("section", "card");
+    const qHead = el("div", "card-head");
+    const qTitle = el("h2", "card-title");
+    append(qTitle, icon("probe"), " 快捷操作");
+    qHead.append(qTitle);
+    quickCard.append(qHead);
+    const quickGrid = el("div", "quick-grid");
+    quickGrid.append(
+      quickTile("probe", "tone-orange", "立即探测", "检查隧道连通性", () => { if (!requests.status().locked) confirmAndSubmit("probe", {}); }),
+      quickTile("copy", "tone-blue", "复制调用地址", "OpenAI 兼容 /v1", () => copyText(tunnel.url ? tunnel.url.replace(/\/+$/, "") + "/v1" : "", "已复制调用地址")),
+      quickTile("chip", "tone-purple", "刷新模型", "重新扫描可用模型", () => { if (!requests.status().locked) confirmAndSubmit("models-refresh", {}); }),
+      quickTile("external", "tone-green", "打开独立面板", "二维码 / 图标上传", () => { if (!requests.status().locked) confirmAndSubmit("open-panel", {}); })
+    );
+
+    // 通栏服务启停磁贴
+    const qSvc = el("button", "quick wide");
+    qSvc.type = "button";
+    let qsIcon = "stop", qsTone = "tone-red", qsTitle = "停止隧道服务", qsSub = "停止 cloudflared（需 UAC 授权）";
+    let qsClick = async () => confirmAndSubmit("service-stop", {}, {
+      title: "停止隧道服务？",
+      body: "将停止本机 cloudflared 服务；若需要管理员权限会弹出 UAC 授权，期间公网隧道不可用。",
+      okLabel: "停止",
+      danger: true,
+    });
+    if (!svc.installed) {
+      qsIcon = "wrench"; qsTone = "tone-orange"; qsTitle = "安装 cloudflared 服务"; qsSub = "修复并配置本机服务（需 UAC 授权）";
+      qsClick = async () => confirmAndSubmit("service-repair", {});
+    } else if (!running) {
+      qsIcon = "play"; qsTone = "tone-green"; qsTitle = "启动隧道服务"; qsSub = "启动 cloudflared 并连接边缘";
+      qsClick = async () => confirmAndSubmit("service-start", {});
+    }
+    const qsIconEl = el("span", "quick-icon " + qsTone);
+    qsIconEl.append(icon(qsIcon));
+    const qsBody = el("span");
+    append(qsBody, el("span", "quick-title", qsTitle), el("span", "quick-sub", qsSub));
+    qSvc.append(qsIconEl, qsBody);
+    qSvc.disabled = locked || !svc.supported || !!svc.busy;
+    qSvc.addEventListener("click", qsClick);
+    quickGrid.append(qSvc);
+    quickCard.append(quickGrid);
+
+    const autoRow = el("div", "switch-row");
+    autoRow.style.marginTop = "14px";
+    const autoInfo = el("div");
+    append(autoInfo, el("b", null, "服务自动维护"), el("span", null, "异常时尝试无提权拉起/重启服务，不自动弹 UAC。"));
+    const autoSwitch = switchEl(cfg.serviceAutoMaintain !== false, () => {
+      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+      submitAction("service-auto", { on: !(cfg.serviceAutoMaintain !== false) });
+    }, "服务自动维护", locked || !svc.supported);
+    autoRow.append(autoInfo, autoSwitch);
+    quickCard.append(autoRow);
+    grid2.append(quickCard);
+    panel.append(grid2);
+
+    const recentCard = el("section", "card");
+    const rHead = el("div", "card-head");
+    const rTitle = el("h2", "card-title");
+    append(rTitle, icon("list"), " 最近请求");
+    rHead.append(rTitle, btn("查看全部", "sm tonal", () => setTab("logs")));
+    recentCard.append(rHead, requestRows(s, 5));
+    panel.append(recentCard);
+
+    // 图表需在挂载 DOM 后测量宽度
+    drawNetChart(netCard);
   }
 
   // ---------- 服务 ----------
 
   function renderService(panel, s) {
     const svc = s.service || {};
-    const card = el("div", "ph-card");
-    const head = el("div", "ph-card-head");
-    head.append(el("h2", "ph-card-title", "本地 cloudflared 服务"));
-    const stateTag = tag(serviceStateLabel(svc), serviceStateClass(svc));
-    head.append(stateTag);
-    card.append(head);
-
-    const summaryRow = el("div", "ph-row");
-    summaryRow.style.marginBottom = "10px";
-    summaryRow.append(
-      el("span", "ph-url-box", !svc.supported
-        ? "当前平台不支持 Windows 服务管理"
-        : !svc.installed
-          ? "未安装 cloudflared 服务（点击“安装服务”修复配置）"
-          : "服务 " + (svc.name || "cloudflared") + " · " + serviceStateLabel(svc) +
-            (svc.startType === "auto" ? " · 自动启动" : "") +
-            (svc.tunnelName ? " · 隧道 " + svc.tunnelName : "") +
-            (svc.connections != null && svc.state === "running" ? " · 连接 " + svc.connections : ""))
-    );
-    card.append(summaryRow);
-
-    const acts = el("div", "ph-actions");
-    const running = svc.installed && svc.state === "running";
-    const stopped = svc.installed && svc.state === "stopped";
     const locked = requests.status().locked;
-    const startBtn = actionButton("启动", "", "service-start", {});
-    if (!svc.installed || running) startBtn.disabled = true;
-    const stopBtn = actionButton("停止", "", "service-stop", {});
-    if (!stopped) stopBtn.disabled = true;
-    const restartBtn = actionButton("重启", "", "service-restart", {});
-    if (!svc.installed) restartBtn.disabled = true;
-    const repairBtn = actionButton(svc.installed ? "修复服务" : "安装服务", "primary", "service-repair", {}, {
-      title: svc.installed ? "修复 cloudflared 服务？" : "安装 cloudflared 服务？",
-      body: "将通过管理员权限（UAC）同步配置与凭据到 SYSTEM 配置目录，重写服务启动参数并重启服务。",
-      okLabel: "继续（弹出 UAC）",
-      danger: true,
-    });
-    if (!svc.supported) {
-      startBtn.disabled = true; stopBtn.disabled = true; restartBtn.disabled = true; repairBtn.disabled = true;
-    }
-    acts.append(startBtn, stopBtn, restartBtn, repairBtn);
-    if (locked) acts.append(el("span", "ph-hint", "有请求处理中…"));
-    card.append(acts);
+    const running = !!(svc.installed && svc.state === "running");
+    const stopped = !!(svc.installed && svc.state === "stopped");
+    const card = el("section", "card");
 
-    const autoLabel = el("label", "ph-check-label");
-    autoLabel.style.marginTop = "10px";
-    const autoBox = el("input");
-    autoBox.type = "checkbox";
-    autoBox.checked = s.config.serviceAutoMaintain !== false;
-    autoBox.disabled = locked || !svc.supported;
-    autoBox.addEventListener("change", () => {
-      submitAction("service-auto", { on: !!autoBox.checked });
-    });
-    autoLabel.append(autoBox, "自动维护（异常时无提权尝试拉起/重启服务，不自动弹 UAC；手动停止后不再自动拉起）");
-    card.append(autoLabel);
-    card.append(el("p", "ph-hint", "启动 / 停止 / 重启 / 修复需要管理员权限时会弹出 UAC 授权窗口。"));
+    const hero = el("div", "service-hero");
+    const heroLeft = el("div", "service-hero-left");
+    const badge = el("div", "service-badge");
+    badge.append(icon("server"));
+    const heroText = el("div");
+    append(heroText,
+      el("h3", null, "本地 cloudflared 服务"),
+      el("p", null,
+        (svc.name || "cloudflared") + " · " + (svc.startType === "auto" ? "自动启动" : (svc.startType || "启动类型未知")) +
+        (svc.tunnelName ? " · 隧道 " + svc.tunnelName : "") +
+        (svc.connections != null && running ? " · 连接 " + svc.connections : "")
+      )
+    );
+    heroLeft.append(badge, heroText);
+    hero.append(heroLeft, pill(serviceStateLabel(svc), serviceStatePillClass(svc), running ? "pulse" : false));
+    card.append(hero);
 
-    const pairs = [
-      ["服务名", svc.name || "cloudflared"],
-      ["状态", serviceStateLabel(svc) + (svc.busy ? "（处理中）" : "")],
-      ["启动类型", svc.startType || "—"],
-      ["隧道名", svc.tunnelName || "—"],
-      ["活跃连接", svc.connections == null ? (svc.tunnelInfoError || "—") : String(svc.connections) + (svc.connectorVersion ? " · " + svc.connectorVersion : "")],
-      ["配置文件", (svc.configPath || "—") + (svc.configExists ? "（已找到）" : "（缺失）")],
-      ["凭据文件", svc.credentialsFile ? svc.credentialsFile + (svc.credentialsExists ? "（已找到）" : "（缺失）") : "—"],
-      ["入口域名", svc.hostname || "—"],
-      ["入口服务", svc.ingressService || "—"],
-      ["ImagePath", svc.imagePath || "—"],
-      ["上次检查", svc.lastCheck ? fmtTime(svc.lastCheck) + "（" + agoText(svc.lastCheck) + "）" : "—"],
-      ["上次操作", svc.lastAction ? (svc.lastAction.ok ? "成功：" : "失败：") + (svc.lastAction.message || "") : "—"],
-      ["错误", svc.tunnelInfoError || svc.lastError || null],
-    ];
-    card.append(kvList(pairs));
-    if (svc.needsRepair) card.append(el("p", "ph-hint ph-warn-text", "服务启动参数或配置不完整，建议点击「修复服务」重新同步配置。"));
-    if (svc.needsElevation) card.append(el("p", "ph-hint ph-warn-text", "服务未运行或需要提权重启，请点击上方按钮并确认 UAC。"));
-    append(panel, card);
+    const actionGrid = el("div", "action-grid");
+    const mkTile = (iconName, title, sub, cls, action, confirmSpec, disabled) => {
+      const b = el("button", "action-tile" + (cls ? " " + cls : ""));
+      b.type = "button";
+      append(b, icon(iconName), el("b", null, title), el("span", null, sub));
+      b.disabled = !!disabled || locked;
+      b.addEventListener("click", () => confirmAndSubmit(action, {}, confirmSpec));
+      return b;
+    };
+    actionGrid.append(
+      mkTile("play", "启动", running ? "已在运行" : "启动服务", "primary", "service-start", null, !svc.installed || running || !!svc.busy),
+      mkTile("stop", "停止", "暂停隧道", "danger", "service-stop", {
+        title: "停止隧道服务？",
+        body: "将停止本机 cloudflared 服务；若需要管理员权限会弹出 UAC 授权，期间公网隧道不可用。",
+        okLabel: "停止",
+        danger: true,
+      }, !svc.installed || stopped || !!svc.busy),
+      mkTile("restart", "重启", "重新连接边缘", "", "service-restart", null, !svc.installed || !!svc.busy),
+      mkTile("wrench", svc.installed ? "修复服务" : "安装服务", "同步配置并启动", "", "service-repair", {
+        title: svc.installed ? "修复 cloudflared 服务？" : "安装 cloudflared 服务？",
+        body: "将通过管理员权限（UAC）同步配置与凭据到 SYSTEM 配置目录，重写服务启动参数并重启服务。",
+        okLabel: "继续（弹出 UAC）",
+        danger: true,
+      }, !svc.supported || !!svc.busy)
+    );
+    card.append(actionGrid);
+
+    const autoRow = el("div", "switch-row");
+    autoRow.style.marginTop = "12px";
+    const autoInfo = el("div");
+    append(autoInfo, el("b", null, "自动维护"), el("span", null, "异常时尝试无提权拉起 / 重启服务，不自动弹 UAC；手动停止后不再自动拉起。"));
+    const autoSwitch = switchEl(s.config.serviceAutoMaintain !== false, () => {
+      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+      submitAction("service-auto", { on: !(s.config.serviceAutoMaintain !== false) });
+    }, "自动维护", locked || !svc.supported);
+    autoRow.append(autoInfo, autoSwitch);
+    card.append(autoRow);
+    card.append(el("p", "hint", "启动 / 停止 / 重启 / 修复需要管理员权限时会弹出 UAC 授权窗口。"));
+    panel.append(card);
+
+    const detailCard = el("section", "card");
+    const dHead = el("div", "card-head");
+    const dTitle = el("h2", "card-title");
+    append(dTitle, icon("server"), " 服务详情");
+    dHead.append(dTitle, pill(svc.lastCheck ? "上次检查 " + agoText(svc.lastCheck) : "等待检查", ""));
+    detailCard.append(dHead);
+    const dGrid = el("div", "detail-grid");
+    const addDetail = (label, value, full) => {
+      const item = el("div", "detail-item" + (full ? " full" : ""));
+      item.append(el("span", null, label));
+      const b = el("b", null, value == null || value === "" ? "—" : String(value));
+      if (label === "ImagePath" || label === "配置文件" || label === "入口服务") b.classList.add("mono");
+      item.append(b);
+      dGrid.append(item);
+    };
+    addDetail("服务名", svc.name || "cloudflared");
+    addDetail("状态", serviceStateLabel(svc) + (svc.busy ? "（处理中）" : ""));
+    addDetail("启动类型", svc.startType || "—");
+    addDetail("隧道名", svc.tunnelName || "—");
+    addDetail("活跃连接", svc.connections == null ? (svc.tunnelInfoError || "—") : String(svc.connections) + (svc.connectorVersion ? " · " + svc.connectorVersion : ""));
+    addDetail("入口域名", svc.hostname || "—");
+    addDetail("入口服务", svc.ingressService || "—");
+    addDetail("配置文件", (svc.configPath || "—") + (svc.configExists ? "" : "（缺失）"));
+    addDetail("凭据文件", svc.credentialsFile ? (svc.credentialsFile + (svc.credentialsExists ? "" : "（缺失）")) : "—", true);
+    addDetail("ImagePath", svc.imagePath || "—", true);
+    addDetail("上次操作", svc.lastAction ? (svc.lastAction.ok ? "成功：" : "失败：") + (svc.lastAction.message || "") : "—", true);
+    if (svc.tunnelInfoError || svc.lastError) addDetail("错误", svc.tunnelInfoError || svc.lastError, true);
+    detailCard.append(dGrid);
+    if (svc.needsRepair && svc.installed) detailCard.append(el("p", "hint", "服务启动参数或配置不完整，建议点击「修复服务」重新同步配置。"));
+    if (svc.needsElevation) detailCard.append(el("p", "hint", "服务未运行或需要提权重启，请点击上方按钮并确认 UAC。"));
+    if (!svc.supported) detailCard.append(el("p", "hint", "当前平台不支持 Windows 服务管理。"));
+    panel.append(detailCard);
   }
 
   // ---------- 密钥 ----------
 
   function renderKeys(panel, s) {
     const locked = requests.status().locked;
-    const createCard = el("div", "ph-card");
-    const head = el("div", "ph-card-head");
-    head.append(el("h2", "ph-card-title", "签发新密钥"));
-    head.append(el("span", "ph-hint", "每个密钥 = 一个客户端身份"));
-    createCard.append(head);
+    const card = el("section", "card");
+    const head = el("div", "card-head");
+    const headLeft = el("div");
+    const title = el("h2", "card-title");
+    append(title, icon("shield"), " 固定密钥");
+    headLeft.append(title, el("p", "card-sub", "每个密钥 = 一个客户端身份；明文只在创建 / 重新生成时显示一次。"));
+    head.append(headLeft, pill(((s.keys && s.keys.length) || 0) + " 个客户端", "ok"));
+    card.append(head);
 
-    const nameInput = el("input", "ph-input");
+    const row = el("div", "row");
+    row.style.marginBottom = "12px";
+    const nameInput = el("input", "input");
     nameInput.type = "text";
     nameInput.placeholder = "新客户端名称（如 手机 / LoopForge）";
-    const createBtn = actionButton("签发新密钥", "primary", "key-create", () => ({ name: nameInput.value.trim() }));
-    const row = el("div", "ph-row");
+    nameInput.setAttribute("aria-label", "新客户端名称");
+    const createBtn = btn("签发新密钥", "primary", async () => {
+      await confirmAndSubmit("key-create", { name: nameInput.value.trim() });
+    }, "plus");
+    createBtn.disabled = locked;
     row.append(nameInput, createBtn);
-    createCard.append(row);
-    createCard.append(el("p", "ph-hint", "明文只在生成/重新生成时显示一次，列表只显示头尾掩码；重新生成会使旧密钥立即失效。"));
-    append(panel, createCard);
+    card.append(row);
 
-    const tableCard = el("div", "ph-card");
-    const tableHead = el("div", "ph-card-head");
-    tableHead.append(el("h2", "ph-card-title", "固定密钥"));
-    tableHead.append(el("span", "ph-hint", "共 " + s.keys.length + " 个"));
-    tableCard.append(tableHead);
+    const list = el("div", "list");
+    if (!s.keys || !s.keys.length) {
+      list.append(el("div", "empty", "暂无密钥，点击上方「签发新密钥」创建。"));
+    } else {
+      s.keys.forEach((k, idx) => {
+        const rowEl = el("div", "list-row");
+        if (k.icon) {
+          const img = el("img", "row-icon");
+          img.src = k.icon;
+          img.alt = "";
+          img.style.objectFit = "cover";
+          rowEl.append(img);
+        } else {
+          const grad = ["grad-orange", "grad-blue", "grad-purple"][idx % 3];
+          rowEl.append(el("div", "row-icon " + grad, (k.name || "?").slice(0, 1)));
+        }
+        const main = el("div", "row-main");
+        const titleRow = el("div", "row-title");
+        const nameBtn = el("button", "row-name-link", k.name || "未命名");
+        nameBtn.type = "button";
+        nameBtn.addEventListener("click", async () => {
+          if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+          const name = await inputDialog("重命名客户端", k.name || "", "客户端名称");
+          if (name == null) return;
+          const trimmed = name.trim();
+          if (!trimmed || trimmed === k.name) return;
+          await confirmAndSubmit("key-rename", { id: k.id, name: trimmed });
+        });
+        append(titleRow, nameBtn, " ", pill(((k.callCount || 0)) + " 次调用", ""));
+        const sub = el("div", "row-sub key-mask-row");
+        const mask = el("span", "mask-chip", k.masked || "****");
+        sub.append(mask);
+        if (k.lastUsed) sub.append(document.createTextNode(" · 最近使用 " + agoText(k.lastUsed)));
+        main.append(titleRow, sub);
 
-    const wrap = el("div", "ph-table-wrap");
-    const table = el("table", "ph-table");
-    const thead = el("thead");
-    const hr = el("tr");
-    for (const h of ["图标", "名称", "密钥", "调用", "操作"]) hr.append(el("th", null, h));
-    thead.append(hr);
-    table.append(thead);
-    const tbody = el("tbody");
-    if (!s.keys.length) {
-      const tr = el("tr");
-      const td = el("td", "ph-hint", "暂无密钥，点击上方「签发新密钥」创建。");
-      td.colSpan = 5;
-      tr.append(td);
-      tbody.append(tr);
-    }
-    for (const k of s.keys) {
-      const tr = el("tr");
-      const iconTd = el("td");
-      if (k.icon) {
-        const img = el("img", "ph-key-icon");
-        img.src = k.icon;
-        img.alt = "";
-        iconTd.append(img);
-      } else {
-        iconTd.append(el("span", "ph-key-icon", (k.name || "?").slice(0, 1)));
-      }
-      tr.append(iconTd);
-
-      const nameTd = el("td");
-      const nameBtn = el("button", "ph-key-name", k.name || "未命名");
-      nameBtn.type = "button";
-      nameBtn.addEventListener("click", async () => {
-        if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
-        const name = await inputDialog("重命名客户端", k.name || "", "客户端名称");
-        if (name == null) return;
-        const trimmed = name.trim();
-        if (!trimmed || trimmed === k.name) return;
-        submitAction("key-rename", { id: k.id, name: trimmed });
+        const side = el("div", "ph-actions-inline");
+        const renameBtn = btn("", "sm ghost", async () => {
+          if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+          const name = await inputDialog("重命名客户端", k.name || "", "客户端名称");
+          if (name == null) return;
+          const trimmed = name.trim();
+          if (!trimmed || trimmed === k.name) return;
+          await confirmAndSubmit("key-rename", { id: k.id, name: trimmed });
+        }, "edit");
+        renameBtn.setAttribute("aria-label", "重命名");
+        renameBtn.title = "重命名";
+        renameBtn.disabled = locked;
+        const regenBtn = btn("重新生成", "sm", async () => {
+          await confirmAndSubmit("key-regenerate", { id: k.id }, {
+            title: "重新生成密钥？",
+            body: "旧密钥将立即失效，正在使用它的客户端需要更新配置。",
+            okLabel: "重新生成",
+            danger: true,
+          });
+        });
+        regenBtn.disabled = locked;
+        const delBtn = btn("", "sm danger", async () => {
+          await confirmAndSubmit("key-delete", { id: k.id }, {
+            title: "删除密钥？",
+            body: "「" + (k.name || k.id) + "」将立即失效，此操作不可撤销。",
+            okLabel: "删除",
+            danger: true,
+          });
+        }, "trash");
+        delBtn.setAttribute("aria-label", "删除");
+        delBtn.title = "删除";
+        delBtn.disabled = locked;
+        side.append(renameBtn, regenBtn, delBtn);
+        rowEl.append(main, side);
+        list.append(rowEl);
       });
-      nameTd.append(nameBtn);
-      if (k.lastUsed) nameTd.append(el("div", "ph-hint", "最近使用 " + agoText(k.lastUsed)));
-      tr.append(nameTd);
-
-      const maskTd = el("td");
-      maskTd.append(el("span", "ph-mono", k.masked || "****"));
-      tr.append(maskTd);
-      tr.append(el("td", "num", String(k.callCount || 0)));
-
-      const actTd = el("td");
-      const acts = el("div", "ph-actions");
-      acts.append(
-        actionButton("重新生成", "", "key-regenerate", { id: k.id }, {
-          title: "重新生成密钥？",
-          body: "旧密钥将立即失效，正在使用它的客户端需要更新配置。",
-          okLabel: "重新生成",
-          danger: true,
-        }),
-        actionButton("删除", "danger", "key-delete", { id: k.id }, {
-          title: "删除密钥？",
-          body: "「" + (k.name || k.id) + "」将立即失效，此操作不可撤销。",
-          okLabel: "删除",
-          danger: true,
-        })
-      );
-      actTd.append(acts);
-      tr.append(actTd);
-      tbody.append(tr);
     }
-    table.append(tbody);
-    wrap.append(table);
-    tableCard.append(wrap);
-    append(panel, tableCard);
+    card.append(list);
+    panel.append(card);
   }
 
   // ---------- 模型 ----------
 
   function ensureModelDraft(s) {
-    const allowed = s.config.allowedModels || [];
-    const enforce = s.config.enforceWhitelist !== false;
+    const allowed = (s.config && s.config.allowedModels) || [];
+    const enforce = !s.config || s.config.enforceWhitelist !== false;
     const key = JSON.stringify(allowed) + "|" + enforce;
     if (!state.modelsDraft || (!state.modelsDraftDirty && state.modelsDraft.key !== key)) {
       state.modelsDraft = { allowed: new Set(allowed), enforce, key };
@@ -819,22 +1389,61 @@
     const draft = ensureModelDraft(s);
     const models = (s.models && s.models.list) || [];
     const locked = requests.status().locked;
+    const card = el("section", "card");
+    const head = el("div", "card-head");
+    const headLeft = el("div");
+    const title = el("h2", "card-title");
+    append(title, icon("chip"), " 模型白名单");
+    headLeft.append(title, el("p", "card-sub", "已选 " + draft.allowed.size + " / " + models.length + " 个模型 · 强制白名单" + (draft.enforce ? "开启" : "关闭")));
+    const saveBtn = btn("保存白名单", "tonal", async () => {
+      await confirmAndSubmit("whitelist", {
+        allowed: Array.from(draft.allowed),
+        enforceWhitelist: !!draft.enforce,
+      });
+    });
+    saveBtn.disabled = locked;
+    head.append(headLeft, saveBtn);
+    card.append(head);
 
-    const toolbarCard = el("div", "ph-card compact");
-    const toolbar = el("div", "ph-toolbar");
-    const setAll = (fn) => {
-      for (const m of models) fn(m, draft);
+    const toolbar = el("div", "toolbar");
+    const addFilter = (label, onClick, on) => {
+      const b = el("button", "chip-btn" + (on ? " on" : ""), label);
+      b.type = "button";
+      b.disabled = locked && label !== "仅所选";
+      b.addEventListener("click", onClick);
+      toolbar.append(b);
+      return b;
+    };
+    addFilter("全选", () => {
+      for (const m of models) draft.allowed.add(m.id);
       state.modelsDraftDirty = true;
       render();
-    };
-    toolbar.append(
-      btn("全选", "small", () => setAll((m, d) => d.allowed.add(m.id))),
-      btn("全不选", "small", () => setAll((m, d) => d.allowed.delete(m.id))),
-      btn("只选免费", "small", () => setAll((m, d) => { if (m.free) d.allowed.add(m.id); else d.allowed.delete(m.id); })),
-      btn(state.filterOnlySelected ? "显示全部" : "仅所选", "small", () => { state.filterOnlySelected = !state.filterOnlySelected; render(); }),
-      actionButton("刷新模型", "small", "models-refresh", {})
-    );
+    });
+    addFilter("全不选", () => {
+      for (const m of models) draft.allowed.delete(m.id);
+      state.modelsDraftDirty = true;
+      render();
+    });
+    addFilter("只选免费", () => {
+      for (const m of models) {
+        if (m.free) draft.allowed.add(m.id);
+        else draft.allowed.delete(m.id);
+      }
+      state.modelsDraftDirty = true;
+      render();
+    });
+    addFilter("仅所选", () => {
+      state.filterOnlySelected = !state.filterOnlySelected;
+      render();
+    }, state.filterOnlySelected);
+
+    const spacer = el("span", "toolbar-spacer");
+    toolbar.append(spacer);
+    const refreshBtn = actionButton("刷新模型", "", "models-refresh", {}, null, "restart", "sm ghost");
+    toolbar.append(refreshBtn);
+
     const enforceLabel = el("label", "ph-check-label");
+    enforceLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;cursor:pointer;";
     const enforceBox = el("input");
     enforceBox.type = "checkbox";
     enforceBox.checked = !!draft.enforce;
@@ -844,34 +1453,20 @@
       state.modelsDraftDirty = true;
       render();
     });
-    enforceLabel.append(enforceBox, "强制白名单");
-    toolbar.append(enforceLabel, el("span", "ph-spacer"));
-    if (state.modelsDraftDirty) toolbar.append(tag("有未保存改动", "warn"));
-    toolbar.append(actionButton("保存", "primary", "whitelist", () => ({
-      allowed: Array.from(draft.allowed),
-      enforceWhitelist: !!draft.enforce,
-    })));
-    toolbarCard.append(toolbar);
-    const countHint = "已选 " + draft.allowed.size + " / " + models.length + " 个模型" +
-      (s.models && s.models.scanning ? " · 正在刷新模型列表…" : "") +
-      (s.models && s.models.at ? " · 更新于 " + agoText(s.models.at) : "");
-    toolbarCard.append(el("p", "ph-hint", countHint));
-    append(panel, toolbarCard);
+    enforceLabel.append(enforceBox, document.createTextNode("强制白名单"));
+    toolbar.append(enforceLabel);
+    card.append(toolbar);
 
-    const listCard = el("div", "ph-card");
-    const filtered = models.filter((m) => {
-      if (state.filterOnlySelected && !draft.allowed.has(m.id)) return false;
-      return true;
-    });
+    const grid = el("div", "models");
+    const filtered = models.filter((m) => !state.filterOnlySelected || draft.allowed.has(m.id));
     if (!models.length) {
-      listCard.append(el("div", "ph-empty", s.models && s.models.scanning ? "正在读取模型列表…" : "暂无可用模型（请确认 Magpie 网关与供应商已启用）。"));
+      grid.append(el("div", "empty", s.models && s.models.scanning ? "正在读取模型列表…" : "暂无可用模型（请确认 Magpie 网关与供应商已启用）。"));
     } else if (!filtered.length) {
-      listCard.append(el("div", "ph-empty", "没有匹配的模型。"));
+      grid.append(el("div", "empty", "当前筛选下没有模型。"));
     } else {
-      const grid = el("div", "ph-models");
       for (const m of filtered) {
         const on = draft.allowed.has(m.id);
-        const card = el("label", "ph-model" + (on ? " on" : ""));
+        const item = el("label", "model" + (on ? " selected" : ""));
         const cb = el("input");
         cb.type = "checkbox";
         cb.checked = on;
@@ -882,157 +1477,162 @@
           state.modelsDraftDirty = true;
           render();
         });
-        const body = el("div", "ph-model-body");
-        body.append(el("div", "ph-model-id", m.id));
-        if (m.name && m.name !== m.id) body.append(el("div", "ph-model-name", m.name));
-        if (Array.isArray(m.badges) && m.badges.length) {
-          const badges = el("div", "ph-badges");
-          for (const b of m.badges) {
-            const cls = b === "免费" ? "free" : "";
-            badges.append(el("span", "ph-badge" + (cls ? " " + cls : ""), b));
-          }
-          body.append(badges);
+        const check = el("span", "check-circle");
+        check.append(icon("check"));
+        const body = el("span", "model-body");
+        append(body, el("div", "model-id", m.id));
+        if (m.name && m.name !== m.id) body.append(el("div", "model-name", m.name));
+        const badges = el("div", "badges");
+        const list = Array.isArray(m.badges) && m.badges.length
+          ? m.badges
+          : [m.free ? "免费" : null, m.rate && m.rate !== 1 ? m.rate + "×" : null, m.context ? fmtContext(m.context) : null].filter(Boolean);
+        for (const b of list) {
+          const cls = b === "免费" ? "free" : /^[0-9.]+M$|^[0-9]+K$/i.test(b) ? "blue" : "accent";
+          badges.append(el("span", "badge" + (cls ? " " + cls : ""), b));
         }
-        const copyBtn = btn("复制 ID", "small ghost", (e) => {
+        body.append(badges);
+        const copyBtn = btn("复制 ID", "sm ghost", (e) => {
           if (e) { e.preventDefault(); e.stopPropagation(); }
           copyText(m.id, "已复制模型 ID");
         });
         copyBtn.style.marginTop = "6px";
+        copyBtn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); });
         body.append(copyBtn);
-        card.append(cb, body);
-        grid.append(card);
+        item.append(cb, check, body);
+        grid.append(item);
       }
-      listCard.append(grid);
     }
-    append(panel, listCard);
+    card.append(grid);
+    if (state.modelsDraftDirty) card.append(el("p", "hint", "有未保存的白名单改动，点击「保存白名单」生效。"));
+    panel.append(card);
+  }
+
+  function fmtContext(n) {
+    const v = Number(n);
+    if (!Number.isFinite(v) || v <= 0) return "";
+    if (v >= 1_000_000) return Math.round(v / 1_000_000) + "M";
+    if (v >= 1000) return Math.round(v / 1000) + "K";
+    return String(v);
   }
 
   // ---------- 日志 ----------
 
-  function statusClass(status) {
-    if (status >= 400) return "urgent";
-    if (status >= 300) return "warn";
-    return "ok";
-  }
-
-  function renderLogList(parent, rows) {
-    const list = el("div", "ph-log-list");
-    if (!rows || !rows.length) {
-      list.append(el("div", "ph-log-empty", "暂无请求记录"));
+  function renderLogs(panel, s) {
+    const card = el("section", "card");
+    const stats = s.stats || {};
+    const head = el("div", "card-head");
+    const headLeft = el("div");
+    const title = el("h2", "card-title");
+    append(title, icon("list"), " 最近请求");
+    headLeft.append(title, el("p", "card-sub", "最近 " + (stats.recent || 0) + " 条 · 被拒 " + (stats.rejected || 0) + " · 平均 " + fmtMs(stats.avgMs || 0)));
+    const clearBtn = btn("清空日志", "sm danger", async () => {
+      await confirmAndSubmit("logs-clear", {}, {
+        title: "清空调用日志？",
+        body: "仅清空 Portal Hub 的请求记录（最近 100 条历史），不影响 Magpie 自身的用量日志。",
+        okLabel: "清空",
+        danger: true,
+      });
+    }, "trash");
+    clearBtn.disabled = requests.status().locked;
+    head.append(headLeft, clearBtn);
+    card.append(head);
+    const scroll = el("div", "log-scroll");
+    const rows = s.requests || [];
+    if (!rows.length) {
+      scroll.append(el("div", "empty", "暂无请求记录"));
     } else {
       for (const r of rows) {
-        const row = el("div", "ph-log-row");
-        const main = el("div", "ph-log-main");
-        main.append(
-          el("span", "ph-mono", fmtTime(r.t)),
-          tag(String(r.status || 0), statusClass(Number(r.status) || 0)),
-          el("span", null, r.keyName || "未命名密钥"),
-          el("span", "ph-mono", r.model || "—"),
-          el("span", "ph-muted", String(r.ms || 0) + " ms")
+        const item = el("div", "log-card");
+        const top = el("div", "log-top");
+        const model = el("b", "mono", r.model || "—");
+        append(top,
+          pill(String(r.status || 0), statusClass(r.status)),
+          model,
+          pill(r.keyName || "未命名密钥", ""),
+          el("span", "log-time", fmtMs(r.ms) + " · " + fmtTime(r.t))
         );
-        const meta = el("div", "ph-log-meta",
-          (r.ip || "—") + " · " + (r.path || "—") + (r.ua ? " · " + r.ua : ""));
-        row.append(main, meta);
-        list.append(row);
+        const meta = el("div", "log-meta", (r.ip || "—") + " · " + (r.path || "—") + (r.ua ? " · " + r.ua : ""));
+        item.append(top, meta);
+        scroll.append(item);
       }
     }
-    parent.append(list);
-  }
-
-  function renderLogs(panel, s) {
-    const card = el("div", "ph-card");
-    const stats = el("div", "ph-stats");
-    const mkStat = (value, label) => {
-      const d = el("div", "ph-stat");
-      d.append(el("b", null, value), el("span", null, label));
-      return d;
-    };
-    stats.append(
-      mkStat(String(s.stats.recent || 0), "最近请求"),
-      mkStat(String(s.stats.rejected || 0), "被拒绝"),
-      mkStat((s.stats.avgMs || 0) + " ms", "平均耗时")
-    );
-    const head = el("div", "ph-card-head");
-    head.append(el("h2", "ph-card-title", "最近请求"));
-    head.append(actionButton("清空日志", "danger", "logs-clear", {}, {
-      title: "清空调用日志？",
-      body: "仅清空 Portal Hub 的请求记录（最近 100 条历史），不影响 Magpie 自身的用量日志。",
-      okLabel: "清空",
-      danger: true,
-    }));
-    card.append(stats, head);
-    card.append(el("p", "ph-hint", "最多显示最近 100 条请求；窗口内可滚动。"));
-    renderLogList(card, s.requests || []);
-    append(panel, card);
+    card.append(scroll);
+    panel.append(card);
   }
 
   // ---------- 局域网 ----------
 
   function renderLan(panel, s) {
     const lan = s.lan || {};
-    const card = el("div", "ph-card");
-    const head = el("div", "ph-card-head");
-    head.append(el("h2", "ph-card-title", "局域网共享"));
-    head.append(tag(lan.lanOn ? "已开启" : "已关闭", lan.lanOn ? "ok" : ""));
-    card.append(head);
+    const locked = requests.status().locked;
+    const card = el("section", "card");
+    const banner = el("div", "lan-banner");
+    const info = el("div");
+    append(info, el("b", null, "局域网共享"), el("span", null, "同一 Wi-Fi 下的设备可直接访问 Magpie 网关。"));
+    const right = el("div", "row");
+    right.append(pill(lan.lanOn ? "已开启" : "已关闭", lan.lanOn ? "ok" : "", lan.lanOn ? "pulse" : false));
+    const lanSwitch = switchEl(!!lan.lanOn, () => {
+      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+      submitAction("lan-enable", { on: !lan.lanOn });
+    }, "局域网共享", locked);
+    right.append(lanSwitch);
+    banner.append(info, right);
+    card.append(banner);
 
-    const row = el("div", "ph-row");
-    row.style.marginBottom = "10px";
-    row.append(
-      actionButton("开启", lan.lanOn ? "" : "primary", "lan-enable", { on: true }),
-      actionButton("关闭", lan.lanOn ? "primary" : "", "lan-enable", { on: false }),
-      el("span", "ph-hint", "开关与密钥写入 Magpie 配置；若局域网仍连不上，请重启 Magpie 使监听地址生效。")
-    );
-    card.append(row);
-
-    const urlRow = el("div", "ph-row");
-    urlRow.style.marginBottom = "8px";
+    const urlField = el("div", "field");
+    urlField.append(el("span", "field-label", "LAN 地址（OpenAI 兼容）"));
+    const urlRow = el("div", "row");
     urlRow.append(
-      el("span", "ph-url-box", lan.lanUrl || "—"),
-      btn("复制地址", "small", () => copyText(lan.lanUrl || "", "已复制 LAN 地址"))
+      el("span", "url-box", lan.lanUrl || "—"),
+      btn("复制", "tonal", () => copyText(lan.lanUrl || "", "已复制 LAN 地址"), "copy")
     );
-    const joinRow = el("div", "ph-row");
-    joinRow.style.marginBottom = "8px";
+    urlField.append(urlRow);
+    card.append(urlField);
+
+    const joinField = el("div", "field");
+    joinField.append(el("span", "field-label", "加入链接"));
+    const joinRow = el("div", "row");
     joinRow.append(
-      el("span", "ph-url-box", lan.joinUrl || "—"),
-      btn("复制加入链接", "small", () => copyText(lan.joinUrl || "", "已复制加入链接"))
+      el("span", "url-box", lan.joinUrl || "—"),
+      btn("复制", "", () => copyText(lan.joinUrl || "", "已复制加入链接"), "copy")
     );
-    card.append(urlRow, joinRow);
+    joinField.append(joinRow);
+    card.append(joinField);
 
-    const keyRow = el("div", "ph-row");
-    keyRow.style.marginBottom = "8px";
-    keyRow.append(
-      el("span", "ph-url-box", lan.lanKeyMasked || "未设置网关密钥"),
-      actionButton("显示一次", "", "lan-key-reveal", {}),
-      actionButton("重置密钥", "danger", "lan-key-reset", {}, {
-        title: "重置 LAN 网关密钥？",
-        body: "将生成新的随机网关密钥并显示一次；旧密钥立即失效。",
-        okLabel: "重置",
-        danger: true,
-      })
-    );
-    card.append(keyRow);
+    const keyField = el("div", "field");
+    keyField.append(el("span", "field-label", "网关密钥"));
+    const keyRow = el("div", "row");
+    const revealBtn = actionButton("显示一次", "", "lan-key-reveal", {}, null, null, "");
+    const resetBtn = actionButton("重置密钥", "danger", "lan-key-reset", {}, {
+      title: "重置 LAN 网关密钥？",
+      body: "将生成新的随机网关密钥并显示一次；旧密钥立即失效。",
+      okLabel: "重置",
+      danger: true,
+    }, null, "");
+    keyRow.append(el("span", "url-box", lan.lanKeyMasked || "未设置网关密钥"), revealBtn, resetBtn);
+    keyField.append(keyRow);
+    card.append(keyField);
 
-    card.append(kvList([
-      ["加入密码", lan.joinPasswordSet ? "已设置" + (lan.joinPasswordSetAt ? "（" + fmtTime(lan.joinPasswordSetAt) + "）" : "") : "未设置（建议在 Magpie 主设置中配置）"],
-      ["端口", String(lan.port || 3425)],
-      ["允许地址 (CIDR)", (lan.allowedAddresses && lan.allowedAddresses.length ? lan.allowedAddresses.join(", ") : "—") + "（" + (lan.allowedAddressesNote || "需在 Magpie 主设置维护") + "）"],
-    ]));
-    card.append(el("p", "ph-hint", "复制现有网关明文密钥可点击「显示一次」，或打开独立面板使用只读输入框与复制按钮。"));
-    append(panel, card);
+    const detail = el("div", "detail-grid");
+    const add = (label, val) => {
+      const item = el("div", "detail-item");
+      item.append(el("span", null, label), el("b", null, val));
+      detail.append(item);
+    };
+    add("加入密码", lan.joinPasswordSet ? "已设置" + (lan.joinPasswordSetAt ? "（" + fmtTime(lan.joinPasswordSetAt) + "）" : "") : "未设置");
+    add("端口", String(lan.port || 3425));
+    const cidr = el("div", "detail-item full");
+    cidr.append(el("span", null, "允许地址 (CIDR)"), el("b", null, (lan.allowedAddresses && lan.allowedAddresses.length ? lan.allowedAddresses.join(", ") : "—")));
+    detail.append(cidr);
+    card.append(detail);
+    card.append(el("p", "hint", "开关与密钥写入 Magpie 配置；若局域网仍连不上，请重启 Magpie 使监听地址生效。" + (lan.allowedAddressesNote ? " " + lan.allowedAddressesNote : "")));
+    panel.append(card);
   }
 
-  // ---------- 静态事件绑定与启动 ----------
-
-  function closeTopModal() {
-    if (!$("ph-secret-modal").hidden) { closeSecretModal(); return true; }
-    if (!$("ph-input-modal").hidden) { finishInput(null); return true; }
-    if (!$("ph-confirm-modal").hidden) { finishConfirm(false); return true; }
-    return false;
-  }
+  // ---------- 静态事件与启动 ----------
 
   function bindStaticHandlers() {
-    for (const b of document.querySelectorAll(".ph-tab")) {
+    for (const b of document.querySelectorAll(".tab")) {
       b.addEventListener("click", () => setTab(b.dataset.tab));
     }
     $("ph-refresh").addEventListener("click", async () => {
@@ -1040,8 +1640,15 @@
       toast("已刷新快照");
     });
     $("ph-open-panel").addEventListener("click", async () => {
-      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
-      await submitAction("open-panel", {});
+      await confirmAndSubmit("open-panel", {});
+    });
+    $("ph-hero-copy").addEventListener("click", () => {
+      const s = state.snapshot;
+      const url = s && s.tunnel && s.tunnel.url;
+      copyText(url ? url.replace(/\/+$/, "") + "/v1" : "", "已复制调用地址");
+    });
+    $("ph-hero-probe").addEventListener("click", async () => {
+      await confirmAndSubmit("probe", {});
     });
     $("ph-pending-check").addEventListener("click", async () => {
       await loadSnapshot();
@@ -1068,7 +1675,10 @@
       if (e.target === $("ph-input-modal")) finishInput(null);
     });
     $("ph-input-value").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") { e.preventDefault(); finishInput($("ph-input-value").value); }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        finishInput($("ph-input-value").value);
+      }
     });
 
     $("ph-secret-close").addEventListener("click", closeSecretModal);
@@ -1096,6 +1706,13 @@
       else state.renderNeeded = true;
       schedulePoll();
     });
+
+    window.addEventListener("resize", () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        if (state.tab === "board" && !isTypingInMain()) render();
+      }, 120);
+    });
   }
 
   async function init() {
@@ -1111,7 +1728,7 @@
   init().catch((e) => {
     const app = $("ph-app");
     if (app) {
-      const note = el("div", "ph-notice", "Portal Hub 页面初始化失败：" + String((e && e.message) || e));
+      const note = el("div", "banner error", "Portal Hub 页面初始化失败：" + String((e && e.message) || e));
       app.prepend(note);
     }
   });

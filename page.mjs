@@ -15,6 +15,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, rmSync 
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import os from "node:os";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 
 import { loadConfig, saveConfig, scanModels } from "./models.mjs";
 import { tunnelState, log } from "./tunnel.mjs";
@@ -35,6 +37,10 @@ const PAGE_DIR = join(ROOT, "page");
 const PAGE_DATA = process.env.PORTAL_HUB_PAGE_DATA || join(PAGE_DIR, "data.js");
 const PAGE_STATE = process.env.PORTAL_HUB_PAGE_STATE
   || join(MAGPIE_CACHE, "portal-hub-page-state.json");
+const NET_STATE = process.env.PORTAL_HUB_NET_STATE || join(MAGPIE_CACHE, "portal-hub-net.json");
+const NET_PROBE_MS = Math.max(1000, Number(process.env.PORTAL_HUB_NET_PROBE_MS) || 5000);
+const NET_HISTORY_MAX = Math.max(10, Number(process.env.PORTAL_HUB_NET_MAX) || 180);
+const NET_PROBE_TIMEOUT = 5000;
 
 export const PAGE_REQUEST_MAX_AGE = 10 * 60_000;
 const SECRET_TTL = Number(process.env.PORTAL_HUB_PAGE_SECRET_TTL || 60_000);
@@ -125,6 +131,138 @@ function stashSecret(id, secret) {
 function pruneSecrets(now = Date.now()) {
   for (const [id, e] of ephemeralSecrets) {
     if (!e || !e.secret || e.until <= now) ephemeralSecrets.delete(id);
+  }
+}
+
+// ---------- 隧道网络采样（延迟 / 成功率） ----------
+
+let netSamples = [];
+let netTimer = null;
+let netProbing = false;
+let netSource = null;
+
+function loadNetSamples() {
+  try {
+    const j = JSON.parse(readFileSync(NET_STATE, "utf8"));
+    const arr = Array.isArray(j?.samples) ? j.samples : (Array.isArray(j) ? j : []);
+    netSamples = arr
+      .filter((s) => s && Number.isFinite(Number(s.t)) && Number.isFinite(Number(s.ms)))
+      .map((s) => ({
+        t: Number(s.t),
+        ms: Math.max(0, Math.round(Number(s.ms))),
+        ok: s.ok !== false,
+        status: Number(s.status) || 0,
+      }))
+      .slice(-NET_HISTORY_MAX);
+  } catch {
+    netSamples = [];
+  }
+}
+
+function saveNetSamples() {
+  try {
+    mkdirSync(dirname(NET_STATE), { recursive: true });
+    const tmp = NET_STATE + ".tmp";
+    writeFileSync(tmp, JSON.stringify({ intervalMs: NET_PROBE_MS, samples: netSamples }), "utf8");
+    renameSync(tmp, NET_STATE);
+  } catch (e) {
+    try { log(`[page] 写网络采样失败: ${e?.message}`); } catch {}
+  }
+}
+
+export function summarizeNet(samples) {
+  const list = Array.isArray(samples) ? samples : [];
+  const okList = list.filter((s) => s && s.ok);
+  const latencies = okList.map((s) => Number(s.ms) || 0);
+  const current = list.length ? Math.round(Number(list[list.length - 1].ms) || 0) : null;
+  const avg = latencies.length
+    ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length)
+    : null;
+  const peak = latencies.length ? Math.max(...latencies) : null;
+  let jitter = 0;
+  if (latencies.length > 1) {
+    let sum = 0;
+    for (let i = 1; i < latencies.length; i++) sum += Math.abs(latencies[i] - latencies[i - 1]);
+    jitter = Math.round(sum / (latencies.length - 1));
+  }
+  const success = list.length ? Math.round((okList.length / list.length) * 1000) / 10 : 100;
+  return { current, avg, peak, jitter, success, samples: list.length, ok: okList.length };
+}
+
+function probeHealth(baseUrl) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    let settled = false;
+    const done = (ok, status = 0, error = null) => {
+      if (settled) return;
+      settled = true;
+      resolve({
+        t: started,
+        ms: Math.max(0, Date.now() - started),
+        ok: !!ok,
+        status: Number(status) || 0,
+        error: error ? String(error).slice(0, 120) : null,
+      });
+    };
+    try {
+      const u = new URL(String(baseUrl).replace(/\/+$/, "") + "/portal-hub/health");
+      const mod = u.protocol === "https:" ? httpsRequest : httpRequest;
+      const req = mod(u, { method: "GET", timeout: NET_PROBE_TIMEOUT }, (res) => {
+        res.resume();
+        res.on("end", () => done(res.statusCode === 200, res.statusCode));
+      });
+      req.on("timeout", () => req.destroy(new Error("探测超时")));
+      req.on("error", (e) => done(false, 0, e?.message || e));
+      req.end();
+    } catch (e) {
+      done(false, 0, e?.message || e);
+    }
+  });
+}
+
+function currentNetBaseUrl() {
+  try {
+    const cfg = loadConfig();
+    if (cfg.tunnelMode === "gradio") return gradioStatus().url || null;
+    return tunnelState.permanent || cfg.permanentDomain || tunnelState.url || null;
+  } catch {
+    return null;
+  }
+}
+
+async function sampleNetOnce() {
+  if (netProbing) return;
+  let cfg = {};
+  try { cfg = loadConfig(); } catch {}
+  if (cfg.serviceDesired === "stopped") return;
+  const base = currentNetBaseUrl();
+  if (!base) return;
+  netSource = base;
+  netProbing = true;
+  try {
+    const r = await probeHealth(base);
+    netSamples.push({ t: r.t, ms: r.ms, ok: r.ok, status: r.status });
+    if (netSamples.length > NET_HISTORY_MAX) netSamples = netSamples.slice(-NET_HISTORY_MAX);
+    saveNetSamples();
+  } catch (e) {
+    try { log(`[page] 网络采样异常: ${e?.message}`); } catch {}
+  } finally {
+    netProbing = false;
+  }
+}
+
+export function startNetProbe() {
+  loadNetSamples();
+  stopNetProbe();
+  sampleNetOnce().catch(() => {});
+  netTimer = setInterval(() => { sampleNetOnce().catch(() => {}); }, NET_PROBE_MS);
+  try { if (netTimer.unref) netTimer.unref(); } catch {}
+}
+
+export function stopNetProbe() {
+  if (netTimer) {
+    try { clearInterval(netTimer); } catch {}
+    netTimer = null;
   }
 }
 
@@ -490,6 +628,13 @@ export function buildPageSnapshot() {
       rejected,
       avgMs: requests.length ? Math.round(totalMs / requests.length) : 0,
     },
+    net: {
+      samples: netSamples.slice(),
+      intervalMs: NET_PROBE_MS,
+      source: netSource || tunnelState.url || cfg.permanentDomain || null,
+      paused: cfg.serviceDesired === "stopped",
+      stats: summarizeNet(netSamples),
+    },
     pendingRequest,
     receipt: latest,
     receipts,
@@ -574,6 +719,7 @@ export function startPageBridge(opts = {}) {
   disposePageBridge();
   const request = opts && opts.request && typeof opts.request === "object" ? opts.request : null;
   activeRequest = request;
+  startNetProbe();
   scheduleSnapshot(true).catch(() => {});
   writeTimer = setInterval(() => {
     scheduleSnapshot().catch(() => {});
@@ -589,6 +735,7 @@ export function startPageBridge(opts = {}) {
 }
 
 export function disposePageBridge() {
+  stopNetProbe();
   if (writeTimer) {
     try { clearInterval(writeTimer); } catch {}
     writeTimer = null;
