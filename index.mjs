@@ -23,6 +23,7 @@ import { loadConfig, saveConfig, scanModels, setOptionsSource } from "./models.m
 import { ensureDefaultKey, createKey, listKeys } from "./keys.mjs";
 import { getLanStatus } from "./lan.mjs";
 import { startServiceWatch, disposeServiceWatch, serviceStatus } from "./cfservice.mjs";
+import { startPageBridge, disposePageBridge } from "./page.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const ICON_SRC = join(ROOT, "assets", "portal-hub.png");
@@ -139,7 +140,7 @@ function safe(label, fn) {
   catch (e) { try { log(`[portal-hub][${label}] ${String(e?.stack || e).slice(0, 400)}`); } catch {} return false; }
 }
 
-export async function PortalHubPlugin(input = {}, _options = {}) {
+export async function PortalHubPlugin(input = {}, options = {}) {
   let degraded = false;
   let tunnelMode = "auto";
   try {
@@ -170,6 +171,7 @@ export async function PortalHubPlugin(input = {}, _options = {}) {
     }
     if (!safe("startServiceWatch", () => startServiceWatch(client))) degraded = true;
     if (!safe("startPanel", () => startPanel(client))) degraded = true;
+    if (!safe("startPageBridge", () => startPageBridge({ request: options?.request, client }))) degraded = true;
 
     return {
       degraded,
@@ -186,6 +188,7 @@ export async function PortalHubPlugin(input = {}, _options = {}) {
         try { disposeTunnel(); } catch {}
         try { disposeGradio(); } catch {}
         try { disposeServiceWatch(); } catch {}
+        try { disposePageBridge(); } catch {}
         try { stopProxy(); } catch {}
       },
       auth: {

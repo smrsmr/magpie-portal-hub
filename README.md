@@ -17,11 +17,13 @@ Portal Hub 是 Magpie 的一个**供应商类型插件**。它不提供模型，
 
 > 徽章说明：本项目尚无 CI workflow，因此**不提供构建状态徽章**；npm 徽章取自 registry，License 徽章指向仓库根目录的 `LICENSE`（MIT）。
 
-> **1.2.0 更新**：新增本地 `cloudflared` 服务管理（状态检测、启动/停止/重启、修复安装、自动维护）；详见 [CHANGELOG.md](CHANGELOG.md)。
+> **1.3.0 更新**：新增 Magpie 侧栏组件页面（`magpie.page`，看板 / 服务 / 密钥 / 模型 / 日志 / 局域网）；详见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 打开控制面板（最便携）
 
 不用记端口、不用找 URL：打开 Magpie 的 **用量** 页，在 **Portal Hub 卡片** 右下角点 **「打开控制面板」**。
+
+**Magpie 组件页面（侧栏）**：安装并启用插件后，Magpie 侧栏/顶部导航会出现 **Portal Hub · 鹊枢** 页面（由 `package.json` 的 `magpie.page` 注册，入口文件 `page/index.html`）。页面在 Magpie 无网络沙箱中运行：读取插件生成的 `page/data.js` 快照，并通过 `magpie.options` 提交操作请求；提供看板 / 服务 / 密钥 / 模型 / 日志 / 局域网六个页签，见下方「Magpie 组件页面」说明。
 
 <p align="center">
   <img src="assets/usage-card.png" width="560" alt="Magpie 用量页卡片：右下角「打开控制面板」">
@@ -35,6 +37,7 @@ Portal Hub 是 Magpie 的一个**供应商类型插件**。它不提供模型，
 
 - **双模隧道** — 填永久域名即直接激活（不拉临时隧道）；留空则自动拉起 `cloudflared` 临时隧道并从日志轮询 `trycloudflare.com` 地址。临时隧道以 detached 模式运行，Magpie 热重载/重启不会杀掉它，下一任宿主按命令行收养，**临时地址保持稳定**。
 - **本地 cloudflared 服务管理** — 面板可查看 Windows 服务 `cloudflared` 状态、启动/停止/重启、一键修复/安装（UAC 提权），并在永久域名模式下自动维护隧道连接。
+- **Magpie 侧栏组件页面** — `magpie.page` 注册 Magpie 内置页面，无需打开浏览器：看板、服务控制、固定密钥、模型白名单、请求日志、局域网共享一页搞定；状态通过 `page/data.js` 快照刷新，操作通过 `magpie.options` 请求交接。
 - **Gradio 实验隧道（可选）** — 面板可切到 Gradio 公共中继（`gradio.live`），地址随机、约1周失效，仅作临时备用；默认不启用。
 - **固定密钥（`ph-…`）** — 插件自签发，密钥固定不变，只有点「重新生成」才换，旧密钥立即失效。每个密钥=一个客户端身份，用于日志归属与调用计数。
 - **模型白名单** — 面板扫描 Magpie 已启用模型（带 免费 / 倍率 / 上下文 徽标），勾选哪些模型允许走隧道；反代对推理端点强制校验，未在白名单 → `403`。
@@ -95,10 +98,20 @@ magpie plugin add ./magpie-portal-hub
 
 | 入口 | 位置 |
 |---|---|
+| **Magpie 组件页面** | Magpie 侧栏/顶部导航 **Portal Hub · 鹊枢**（无需浏览器，推荐） |
 | 卡片动作「打开控制面板」（需 Magpie ≥ 0.1.5169） | Magpie **用量页账号卡片** / **菜单栏面板**（用本机默认浏览器打开） |
 | 直接访问 | `http://127.0.0.1:3455`（3455 被占用时插件自动回退 `3456`） |
 
 > 「打开控制面板」**不会出现在供应商详情页**；插件也**不会自动弹浏览器**——Magpie 会频繁热重载宿主，自动打开会反复弹窗。卡片动作只返回面板 URL。
+
+## Magpie 组件页面
+
+- **沙箱机制**：Magpie 注入 `_magpie/bridge.js`，页面 CSP 不允许访问网络（`connect-src 'none'`），所以不能直接 fetch 面板 API。插件每 5 秒把当前状态写成 `page/data.js`（`globalThis.PORTAL_HUB = {...}`），页面定时重载该快照；点击操作时通过 `magpie.options.set({ ...saved, request: { id, action, at, ... } })` 写入请求，Magpie 重载插件后由 `PortalHubPlugin` 处理并写回执。
+- **页签**：看板（隧道地址 / 永久域名 / Gradio 模式 / 摘要 / 最近请求）、服务（cloudflared 状态、启动/停止/重启/修复、自动维护）、密钥（签发 / 重命名 / 重新生成 / 删除）、模型（白名单勾选、筛选、强制开关、保存、刷新）、日志（最近 100 条、清空）、局域网（开关、地址/加入链接、掩码密钥、显示一次/重置）。
+- **一次性明文**：创建/重新生成密钥、重置/查看 LAN 网关密钥的明文只保存在插件进程内存中，合并到快照里最多 60 秒，不写入 `portal-hub-page-state.json`；过期后自动消失。
+- **请求保护**：请求 `id` 去重、10 分钟有效期、处理中标记（中断后不自动重放）；同一时间只允许一个待确认请求，过期后可“解除锁定”。
+- **快照写入边界**：运行态中只有 `page/data.js` 是插件目录内文件（用于页面读取，已 `gitignore` 且 npm 打包排除）；其他配置/密钥/日志/服务结果仍在 `~/.cache/magpie` 与 `~/.config/magpie`。
+- **高级入口**：页面顶部「打开独立面板」可打开浏览器面板 `127.0.0.1:3455`，用于二维码、密钥图标上传、复制现有 LAN 网关密钥等；面板与页面共用 `control.mjs` 中的控制逻辑。
 
 ## 面板说明
 
@@ -227,6 +240,8 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 | `PORTAL_HUB_CF_SERVICE` | `cloudflared` | 管理的 Windows 服务名 |
 | `PORTAL_HUB_CF_CONFIG` | `~/.cloudflared/config.yml` | 命名隧道配置文件路径 |
 | `PORTAL_HUB_CF_SYSTEM_DIR` | `C:\Windows\System32\config\systemprofile\.cloudflared` | 修复服务时复制到的 SYSTEM 配置目录（高级/测试用） |
+| `PORTAL_HUB_PAGE_DATA` | `<插件目录>/page/data.js` | Magpie 页面快照输出路径（测试/高级用） |
+| `PORTAL_HUB_PAGE_STATE` | `~/.cache/magpie/portal-hub-page-state.json` | 页面请求回执与去重状态（测试/高级用） |
 | `PORTAL_HUB_CF_PROXY` | `https://gh-proxy.org/` | 一键安装的 GitHub 加速前缀；设为空字符串则只直连 |
 | `PORTAL_HUB_CF_API` | GitHub API 最新 release | 一键安装的元数据地址（测试 / 高级用法） |
 | `PORTAL_HUB_FRPC_BIN` | — | Gradio 模式使用的 `frpc` 路径（默认自动查找 / 下载） |
@@ -294,6 +309,9 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 - **图标 / Agent 分类接口**（`/api/agent/icon`、`/api/agent/rename`）已实现但面板未接线，当前只能通过 API 调用。
 - 目前只在 **Windows** 宿主上验证；进程探测依赖 `wmic`，非 Windows 平台的临时隧道收养逻辑可能不可用（永久域名 / 纯 LAN 模式不受影响）。
 - 本地 `cloudflared` 服务管理仅支持 Windows；其他平台面板会显示「当前平台不支持服务管理」。
+- **Magpie 页面没有网络权限**：不能加载外部资源或直接访问本地面板 API；动态数据只能通过插件写出的 `page/data.js` 快照获得，操作只能通过 `magpie.options` 请求交接。
+- **Magpie 页面不自动写回选项清理请求**：历史 `request` 会留在 `plugins.json` 的插件 options 中；插件按 `id` 去重并拒绝 10 分钟前的请求，不会重复执行。
+- 密钥图标上传、二维码、复制当前 LAN 网关密钥需要打开独立面板（页面提供「打开独立面板」按钮）。
 - 一键安装支持 Windows（x64）与 Linux（x64 / arm64）；**Windows ARM64 与 macOS 暂不支持一键安装**，请手动安装 cloudflared。
 - **Gradio 实验隧道**：地址随机、约1周失效、依赖 Gradio/HF 公共中继，可能被限流（HTTP 503）；首次使用会尝试从 Gradio CDN 下载 `frpc`（可用 `PORTAL_HUB_FRPC_BIN` 指定已有文件）。
 
@@ -321,13 +339,17 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 index.mjs      插件入口：启动序列、卡片状态行、卡片动作、Plugin options
 tunnel.mjs     隧道看护：双模启动、进程收养、健康探测、退避重排
 cfservice.mjs  本地 cloudflared Windows 服务管理：状态、启停、修复、自动维护
+control.mjs    共享控制编排：永久域名 / 隧道模式 / 立即探测
+page.mjs       Magpie 页面控制器：page/data.js 快照 + options 请求处理
 proxy.mjs      反代：密钥校验、模型白名单、剥头转发、流式 pipe、请求记录
 keys.mjs       固定密钥：签发 / 重新生成 / 掩码 / 校验
 models.mjs     模型扫描（带徽标）+ 白名单校验 + 原生开关叠加
 requests.mjs   请求日志 JSONL + Agent 图标 / 重命名
 lan.mjs        局域网共享读写
 panel.mjs      本地 Web 面板（页面 + /api/* 路由）
+page/          Magpie 组件页面（index.html / style.css / requests.js / app.js / icon.svg）
 assets/        portal-hub.png（图标）、qrcode.js（MIT，二维码生成）
+test/          node:test 自动化测试（页面请求 / 快照脱敏等）
 ```
 
 **语法检查**（提交前必做；注意：`node --check` 只查语法，**查不出未定义标识符**）
@@ -341,6 +363,16 @@ node --check models.mjs
 node --check requests.mjs
 node --check lan.mjs
 node --check panel.mjs
+node --check control.mjs
+node --check page.mjs
+node --check page/app.js
+node --check page/requests.js
+```
+
+**自动化测试**（隔离临时目录，不触碰真实配置）
+
+```bash
+node --test test/page.test.mjs
 ```
 
 **标识符双向核对**（本项目历史上两次宿主级崩溃都源于「调用了从未定义的函数」）

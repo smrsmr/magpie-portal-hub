@@ -19,14 +19,15 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import os from "node:os";
 
-import { tunnelState, saveTunnelState, rawProbe, PROXY_PORT, stopTunnel, startTunnel, cfStatus, CF_INSTALL_PATH, CF_PROXY } from "./tunnel.mjs";
-import { startGradioTunnel, startGradioProbe, stopGradioTunnel, gradioStatus } from "./gradio.mjs";
+import { tunnelState, PROXY_PORT, cfStatus, CF_INSTALL_PATH, CF_PROXY } from "./tunnel.mjs";
+import { gradioStatus } from "./gradio.mjs";
 import { getProxyStatus } from "./proxy.mjs";
 import { loadConfig, saveConfig, scanModels, ctxLabel } from "./models.mjs";
 import { listKeys, createKey, regenerateKey, renameKey, deleteKey, setKeyIcon } from "./keys.mjs";
 import { recentCalls, clearRequests, installIcon, setAgentIcon, renameAgent } from "./requests.mjs";
 import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret, detectLanIp } from "./lan.mjs";
-import { serviceStatus, refreshServiceStatus, controlService, repairService, tryStartServiceNoElevate, tryStopServiceNoElevate } from "./cfservice.mjs";
+import { serviceStatus, refreshServiceStatus, controlService, repairService } from "./cfservice.mjs";
+import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode } from "./control.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const ICON_SRC = join(ROOT, "assets", "portal-hub.png");
@@ -315,68 +316,18 @@ async function handleApi(req, res, url) {
   // 永久域名配置
   if (method === "POST" && p === "/api/permanent-domain") {
     const body = await readJsonBody(req);
-    const domain = (body.domain || "").trim().replace(/\/+$/, "");
-    const cfg = loadConfig();
-    cfg.permanentDomain = domain;
-    cfg.tunnelMode = "auto";
-    cfg.serviceDesired = domain ? "running" : "stopped";
-    saveConfig(cfg);
-    stopGradioTunnel();
-
-    if (domain) {
-      await stopTunnel();
-      tunnelState.permanent = domain;
-      tunnelState.url = domain;
-      tunnelState.alive = false;
-      saveTunnelState();
-
-      const svcRes = await tryStartServiceNoElevate().catch(() => ({ ok: false, error: "服务状态检查失败" }));
-      let note = "永久域名已保存";
-      if (svcRes.ok) note = "永久域名已激活，cloudflared 服务运行中";
-      else if (svcRes.needsElevation) note = "永久域名已保存；cloudflared 服务未运行，请在下方点击“启动”并确认管理员授权";
-      else if (/未安装|未找到/.test(svcRes.error || "")) note = "永久域名已保存；未检测到 cloudflared 服务，请点击“修复服务”";
-      else note = `永久域名已保存（${svcRes.error || "服务未启动"}）`;
-
-      // 异步探测一次，避免阻塞面板请求
-      rawProbe(`${domain}/v1/models`).then((r) => {
-        try {
-          tunnelState.lastProbe = Date.now();
-          tunnelState.lastProbeOk = r.alive;
-          tunnelState.alive = r.alive;
-          saveTunnelState();
-        } catch {}
-      }).catch(() => {});
-      return json(res, { ok: true, permanentDomain: domain, note, service: serviceStatus() });
-    }
-
-    await tryStopServiceNoElevate().catch(() => {});
-    tunnelState.permanent = null;
-    tunnelState.url = null;
-    tunnelState.alive = false;
-    saveTunnelState();
-    startTunnel(null);
-    return json(res, { ok: true, permanentDomain: "", note: "已切回临时隧道", service: serviceStatus() });
+    const r = await applyPermanentDomain(body.domain);
+    return json(res, { ok: true, ...r });
   }
 
   // 实验性 Gradio 临时隧道（可选）
   if (method === "POST" && p === "/api/tunnel/gradio") {
-    const cfg = loadConfig();
-    cfg.tunnelMode = "gradio";
-    saveConfig(cfg);
-    try { await stopTunnel(); } catch (e) {}
-    stopGradioTunnel();
-    startGradioTunnel(null);
-    startGradioProbe();
-    return json(res, { ok: true, mode: "gradio", gradio: gradioStatus() });
+    const r = await enableGradioMode();
+    return json(res, { ok: true, ...r });
   }
   if (method === "POST" && p === "/api/tunnel/auto") {
-    const cfg = loadConfig();
-    cfg.tunnelMode = "auto";
-    saveConfig(cfg);
-    stopGradioTunnel();
-    tunnelState.permanent = cfg.permanentDomain || null;
-    startTunnel(null);
-    return json(res, { ok: true, mode: "auto" });
+    const r = await enableAutoMode();
+    return json(res, { ok: true, ...r });
   }
 
   // 最近请求
@@ -476,16 +427,7 @@ async function handleApi(req, res, url) {
 
   // 立即探测隧道
   if (method === "POST" && p === "/api/probe") {
-    const cfg = loadConfig();
-    const url = cfg.tunnelMode === "gradio" ? gradioStatus().url : tunnelState.url;
-    const target = url ? `${url}/v1/models` : null;
-    const r = target ? await rawProbe(target) : { alive: false, reason: "无地址" };
-    if (cfg.tunnelMode !== "gradio") {
-      tunnelState.lastProbe = Date.now();
-      tunnelState.lastProbeOk = r.alive;
-      saveTunnelState();
-    }
-    return json(res, r);
+    return json(res, await probeTunnelNow());
   }
 
   res.writeHead(404, { "content-type": "application/json" });

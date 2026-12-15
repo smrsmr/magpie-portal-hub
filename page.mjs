@@ -1,0 +1,599 @@
+// magpie-portal-hub — Magpie 组件页面控制器（快照 + 请求桥接）
+//
+// Magpie 的插件页面在无网络沙箱里运行：
+//   · 页面读取插件生成的 page/data.js（globalThis.PORTAL_HUB = {...}）快照
+//   · 页面操作通过 magpie.options.set({ request: { id, action, at, ... } })
+//     提交；Magpie 重载插件宿主，PortalHubPlugin 第二参数拿到 options.request
+//   · 这里负责校验请求、去重/过期保护、执行动作、写回执和刷新快照
+//
+// 敏感信息边界：
+//   · 快照不含 ph- 明文密钥 / hash / LAN 网关密钥明文 / 登录凭据
+//   · 一次性明文（新密钥、LAN 密钥）只存在进程内存 Map，合并进快照最多 60 秒，
+//     不写入 portal-hub-page-state.json
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, rmSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import os from "node:os";
+
+import { loadConfig, saveConfig, scanModels } from "./models.mjs";
+import { tunnelState, log } from "./tunnel.mjs";
+import { getProxyStatus } from "./proxy.mjs";
+import { gradioStatus } from "./gradio.mjs";
+import { listKeys, createKey, regenerateKey, renameKey, deleteKey } from "./keys.mjs";
+import { recentCalls, clearRequests } from "./requests.mjs";
+import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret } from "./lan.mjs";
+import { serviceStatus, controlService, repairService } from "./cfservice.mjs";
+import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode } from "./control.mjs";
+import { openPanelNow } from "./panel.mjs";
+
+const ROOT = dirname(fileURLToPath(import.meta.url));
+const HOME = process.env.USERPROFILE || os.homedir();
+const MAGPIE_CACHE = join(HOME, ".cache", "magpie");
+
+const PAGE_DIR = join(ROOT, "page");
+const PAGE_DATA = process.env.PORTAL_HUB_PAGE_DATA || join(PAGE_DIR, "data.js");
+const PAGE_STATE = process.env.PORTAL_HUB_PAGE_STATE
+  || join(MAGPIE_CACHE, "portal-hub-page-state.json");
+
+export const PAGE_REQUEST_MAX_AGE = 10 * 60_000;
+const SECRET_TTL = Number(process.env.PORTAL_HUB_PAGE_SECRET_TTL || 60_000);
+const WRITE_INTERVAL = 5_000;
+const HEARTBEAT = 60_000;
+const RECEIPT_KEEP = 60 * 60_000;
+const MAX_RECEIPTS = 100;
+
+const ACTION_LIST = [
+  "probe",
+  "permanent-domain",
+  "gradio-enable",
+  "tunnel-auto",
+  "service-start",
+  "service-stop",
+  "service-restart",
+  "service-repair",
+  "service-auto",
+  "whitelist",
+  "models-refresh",
+  "key-create",
+  "key-regenerate",
+  "key-rename",
+  "key-delete",
+  "logs-clear",
+  "lan-enable",
+  "lan-key-reset",
+  "lan-key-reveal",
+  "open-panel",
+];
+const PAGE_ACTIONS = new Set(ACTION_LIST);
+
+let cachedVersion = null;
+function getVersion() {
+  if (cachedVersion) return cachedVersion;
+  try {
+    const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+    cachedVersion = String(pkg.version || "0.0.0");
+  } catch { cachedVersion = "0.0.0"; }
+  return cachedVersion;
+}
+
+// ---------- 页面状态（回执 / pending，不含 secret） ----------
+
+function loadPageState() {
+  try {
+    const j = JSON.parse(readFileSync(PAGE_STATE, "utf8"));
+    const now = Date.now();
+    const receipts = (Array.isArray(j?.receipts) ? j.receipts : [])
+      .filter((r) => r && typeof r === "object" && r.id)
+      .filter((r) => {
+        const t = Number(r.receivedAt || 0);
+        return !t || now - t <= RECEIPT_KEEP;
+      })
+      .slice(0, MAX_RECEIPTS);
+    const pending = j?.pending && typeof j.pending === "object" && j.pending.id ? j.pending : null;
+    return { receipts, pending };
+  } catch {
+    return { receipts: [], pending: null };
+  }
+}
+
+function savePageState(state) {
+  try {
+    mkdirSync(dirname(PAGE_STATE), { recursive: true });
+    const tmp = PAGE_STATE + ".tmp";
+    writeFileSync(tmp, JSON.stringify(state, null, 2), "utf8");
+    renameSync(tmp, PAGE_STATE);
+  } catch (e) {
+    try { log(`[page] 写状态失败: ${e?.message}`); } catch {}
+  }
+}
+
+function rememberReceipt(state, receipt) {
+  if (!receipt || !receipt.id) return;
+  state.receipts = [receipt, ...state.receipts.filter((r) => r.id !== receipt.id)].slice(0, MAX_RECEIPTS);
+}
+
+// ---------- 一次性明文（仅内存） ----------
+
+const ephemeralSecrets = new Map(); // receipt id -> { secret, until }
+
+function stashSecret(id, secret) {
+  if (!id || !secret) return;
+  ephemeralSecrets.set(String(id), { secret: String(secret), until: Date.now() + SECRET_TTL });
+}
+
+function pruneSecrets(now = Date.now()) {
+  for (const [id, e] of ephemeralSecrets) {
+    if (!e || !e.secret || e.until <= now) ephemeralSecrets.delete(id);
+  }
+}
+
+// ---------- 模型缓存 ----------
+
+let modelsCache = { list: [], at: 0, scanning: false };
+let modelScanPromise = null;
+
+export async function refreshModelsCache(force = false) {
+  const now = Date.now();
+  if (!force && now - modelsCache.at < 60_000) return modelsCache;
+  if (modelScanPromise) return modelScanPromise;
+  modelsCache = { ...modelsCache, scanning: true };
+  modelScanPromise = scanModels()
+    .then((list) => {
+      modelsCache = { list: Array.isArray(list) ? list : [], at: Date.now(), scanning: false };
+      return modelsCache;
+    })
+    .catch(() => {
+      modelsCache = { ...modelsCache, scanning: false };
+      return modelsCache;
+    })
+    .finally(() => { modelScanPromise = null; });
+  return modelScanPromise;
+}
+
+// ---------- 请求校验 ----------
+
+function str(v, max = 200) {
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  if (s.length > max) return null;
+  return s;
+}
+
+function cleanPayload(action, request) {
+  switch (action) {
+    case "permanent-domain": {
+      const domain = str(request.domain, 200);
+      if (domain === null) return { error: "域名格式无效" };
+      return { payload: { domain } };
+    }
+    case "service-auto":
+    case "lan-enable": {
+      if (typeof request.on !== "boolean") return { error: "参数 on 必须为布尔值" };
+      return { payload: { on: request.on } };
+    }
+    case "whitelist": {
+      if (!Array.isArray(request.allowed)) return { error: "白名单格式无效" };
+      if (request.allowed.length > 300) return { error: "白名单数量超过上限" };
+      const allowed = [];
+      for (const item of request.allowed) {
+        const id = str(item, 200);
+        if (!id) return { error: "白名单包含无效模型 ID" };
+        if (!allowed.includes(id)) allowed.push(id);
+      }
+      if (request.enforceWhitelist !== undefined && typeof request.enforceWhitelist !== "boolean") {
+        return { error: "enforceWhitelist 必须为布尔值" };
+      }
+      return { payload: { allowed, enforceWhitelist: request.enforceWhitelist !== false } };
+    }
+    case "key-create": {
+      if (request.name !== undefined && typeof request.name !== "string") return { error: "名称格式无效" };
+      return { payload: { name: request.name ? str(request.name, 60) || "" : "" } };
+    }
+    case "key-regenerate":
+    case "key-delete": {
+      const id = str(request.id, 100);
+      if (!id) return { error: "密钥 ID 无效" };
+      return { payload: { id } };
+    }
+    case "key-rename": {
+      const id = str(request.id, 100);
+      const name = str(request.name, 60);
+      if (!id) return { error: "密钥 ID 无效" };
+      if (!name) return { error: "名称不能为空" };
+      return { payload: { id, name } };
+    }
+    default:
+      return { payload: {} };
+  }
+}
+
+export function validatePageRequest(request, now = Date.now()) {
+  if (!request || typeof request !== "object") return { ok: false, error: "缺少请求内容" };
+  const id = typeof request.id === "string" ? request.id : "";
+  if (!/^[A-Za-z0-9_-]{8,80}$/.test(id)) return { ok: false, error: "请求 ID 无效" };
+  const action = typeof request.action === "string" ? request.action : "";
+  if (!PAGE_ACTIONS.has(action)) return { ok: false, error: "未知操作" };
+  const at = Number(request.at);
+  if (!Number.isFinite(at)) return { ok: false, error: "请求时间无效" };
+  const age = now - at;
+  if (age < 0) return { ok: false, error: "请求时间异常" };
+  if (age > PAGE_REQUEST_MAX_AGE) return { ok: false, error: "页面请求已过期" };
+  const cleaned = cleanPayload(action, request);
+  if (cleaned.error) return { ok: false, error: cleaned.error };
+  return { ok: true, id, action, at, payload: cleaned.payload };
+}
+
+// ---------- 请求执行 ----------
+
+function makeReceipt(request, ok, message, beforeDispatch = false, now = Date.now()) {
+  const id = typeof request?.id === "string" && /^[A-Za-z0-9_-]{8,80}$/.test(request.id)
+    ? request.id : null;
+  const receipt = {
+    id,
+    action: String(request?.action || ""),
+    requestAt: Number(request?.at) || 0,
+    receivedAt: now,
+    ok: !!ok,
+    message: String(message || "").slice(0, 400),
+  };
+  if (beforeDispatch) receipt.beforeDispatch = true;
+  return receipt;
+}
+
+function setServiceDesired(desired) {
+  const cfg = loadConfig();
+  cfg.serviceDesired = desired === "stopped" ? "stopped" : "running";
+  saveConfig(cfg);
+}
+
+async function dispatchPageAction({ action, payload }) {
+  try {
+    switch (action) {
+      case "probe": {
+        const r = await probeTunnelNow();
+        return { ok: true, message: r.alive ? `探测通过（${r.url || "当前地址"}）` : `探测失败：${r.reason || "未知原因"}` };
+      }
+      case "permanent-domain": {
+        const r = await applyPermanentDomain(payload.domain);
+        return { ok: true, message: r.note || "已更新永久域名" };
+      }
+      case "gradio-enable": {
+        await enableGradioMode();
+        return { ok: true, message: "已启用 Gradio 实验隧道" };
+      }
+      case "tunnel-auto": {
+        await enableAutoMode();
+        return { ok: true, message: "已切回自动隧道" };
+      }
+      case "service-start": {
+        setServiceDesired("running");
+        const r = await controlService("start", { elevate: true });
+        return { ok: !!r.ok, message: r.ok ? (r.message || "服务已启动") : (r.error || "启动服务失败"), needsElevation: r.needsElevation, canceled: r.canceled };
+      }
+      case "service-stop": {
+        setServiceDesired("stopped");
+        const r = await controlService("stop", { elevate: true });
+        return { ok: !!r.ok, message: r.ok ? (r.message || "服务已停止") : (r.error || "停止服务失败"), needsElevation: r.needsElevation, canceled: r.canceled };
+      }
+      case "service-restart": {
+        setServiceDesired("running");
+        const r = await controlService("restart", { elevate: true });
+        return { ok: !!r.ok, message: r.ok ? (r.message || "服务已重启") : (r.error || "重启服务失败"), needsElevation: r.needsElevation, canceled: r.canceled };
+      }
+      case "service-repair": {
+        setServiceDesired("running");
+        const r = await repairService();
+        return { ok: !!r.ok, message: r.ok ? (r.message || "服务已修复") : (r.error || "修复服务失败"), canceled: r.canceled };
+      }
+      case "service-auto": {
+        const cfg = loadConfig();
+        cfg.serviceAutoMaintain = payload.on;
+        saveConfig(cfg);
+        return { ok: true, message: payload.on ? "已开启自动维护" : "已关闭自动维护" };
+      }
+      case "whitelist": {
+        const cfg = loadConfig();
+        cfg.allowedModels = payload.allowed;
+        cfg.enforceWhitelist = payload.enforceWhitelist;
+        saveConfig(cfg);
+        return { ok: true, message: `白名单已保存（${payload.allowed.length} 个模型）` };
+      }
+      case "models-refresh": {
+        const cache = await refreshModelsCache(true);
+        return { ok: true, message: `模型列表已刷新（${cache.list.length} 个）` };
+      }
+      case "key-create": {
+        const r = createKey(payload.name);
+        return { ok: true, message: `已签发密钥「${r.name}」，明文仅显示一次`, secret: r.secret };
+      }
+      case "key-regenerate": {
+        const r = regenerateKey(payload.id);
+        if (!r.ok) return { ok: false, message: r.error || "重新生成失败" };
+        return { ok: true, message: "密钥已重新生成，明文仅显示一次", secret: r.secret };
+      }
+      case "key-rename": {
+        const r = renameKey(payload.id, payload.name);
+        return r.ok ? { ok: true, message: "密钥已重命名" } : { ok: false, message: r.error || "重命名失败" };
+      }
+      case "key-delete": {
+        deleteKey(payload.id);
+        return { ok: true, message: "密钥已删除" };
+      }
+      case "logs-clear": {
+        const r = clearRequests();
+        return r.ok ? { ok: true, message: "调用日志已清空" } : { ok: false, message: r.error || "清空日志失败" };
+      }
+      case "lan-enable": {
+        const r = setLanEnabled(payload.on);
+        return r.ok ? { ok: true, message: r.note || (payload.on ? "已开启局域网共享" : "已关闭局域网共享") } : { ok: false, message: r.error || "操作失败" };
+      }
+      case "lan-key-reset": {
+        const r = setLanKey("");
+        if (!r.ok) return { ok: false, message: r.error || "重置密钥失败" };
+        return { ok: true, message: "LAN 网关密钥已重置，新密钥仅显示一次", secret: r.secret };
+      }
+      case "lan-key-reveal": {
+        const secret = getLanKeySecret();
+        if (!secret) return { ok: false, message: "尚未设置 LAN 网关密钥" };
+        return { ok: true, message: "已读取当前 LAN 网关密钥，仅显示一次", secret };
+      }
+      case "open-panel": {
+        const r = openPanelNow();
+        if (r.ok) return { ok: true, message: `已打开独立面板：${r.url}` };
+        return { ok: false, message: r.reason === "disabled" ? "自动打开浏览器已被禁用" : (r.reason || "打开独立面板失败") };
+      }
+      default:
+        return { ok: false, message: "未知操作" };
+    }
+  } catch (e) {
+    return { ok: false, message: String(e?.message || e).slice(0, 300) };
+  }
+}
+
+let activeRequest = null;
+let requestQueue = Promise.resolve();
+
+export function handlePageRequest(request) {
+  const run = requestQueue.then(() => handlePageRequestNow(request));
+  requestQueue = run.catch(() => {});
+  return run;
+}
+
+async function handlePageRequestNow(request) {
+  try {
+    if (!request || typeof request !== "object" || typeof request.id !== "string") return null;
+    activeRequest = request;
+    const id = request.id;
+    const state = loadPageState();
+    const existing = state.receipts.find((r) => r.id === id);
+    if (existing) {
+      scheduleSnapshot(true);
+      return existing;
+    }
+
+    const check = validatePageRequest(request);
+    if (!check.ok) {
+      const receipt = makeReceipt(request, false, check.error, true);
+      if (receipt.id) {
+        rememberReceipt(state, receipt);
+        savePageState(state);
+      }
+      scheduleSnapshot(true);
+      return receipt;
+    }
+
+    const now = Date.now();
+    if (state.pending && state.pending.id === id && Number(state.pending.requestAt) === check.at) {
+      const receipt = makeReceipt(request, false, "上次请求中断，结果未确认，请检查当前状态后再操作", false, now);
+      rememberReceipt(state, receipt);
+      state.pending = null;
+      savePageState(state);
+      scheduleSnapshot(true);
+      return receipt;
+    }
+
+    state.pending = { id, action: check.action, requestAt: check.at, startedAt: now };
+    savePageState(state);
+    scheduleSnapshot(true);
+
+    const result = await dispatchPageAction(check);
+    const yes = result && result.ok !== false && !result.error;
+    const message = result?.message || result?.error || (yes ? "操作完成" : "操作失败");
+    const receipt = makeReceipt(request, yes, message, false, Date.now());
+    if (result?.secret) stashSecret(id, result.secret);
+
+    const next = loadPageState();
+    if (next.pending && next.pending.id === id) next.pending = null;
+    rememberReceipt(next, receipt);
+    savePageState(next);
+    scheduleSnapshot(true);
+    return receipt;
+  } catch (e) {
+    try { log(`[page] handlePageRequest 异常: ${e?.message}`); } catch {}
+    return null;
+  } finally {
+    activeRequest = null;
+  }
+}
+
+// ---------- 快照 ----------
+
+export function buildPageSnapshot() {
+  const cfg = loadConfig();
+  const keys = listKeys();
+  const requests = recentCalls(100);
+  const rejected = requests.filter((r) => (r.status || 0) >= 400).length;
+  const totalMs = requests.reduce((a, r) => a + (r.ms || 0), 0);
+  const state = loadPageState();
+  const now = Date.now();
+  pruneSecrets(now);
+
+  const receipts = state.receipts.slice(0, 20).map((r) => {
+    const e = ephemeralSecrets.get(r.id);
+    const out = { ...r };
+    if (e && e.until > now) {
+      out.secret = e.secret;
+      out.secretUntil = e.until;
+    }
+    return out;
+  });
+  const latest = receipts[0] || null;
+
+  let pendingRequest = null;
+  if (activeRequest && typeof activeRequest.id === "string"
+      && !state.receipts.some((r) => r.id === activeRequest.id)) {
+    const age = now - Number(activeRequest.at || 0);
+    if (Number.isFinite(age) && age >= 0 && age <= PAGE_REQUEST_MAX_AGE) {
+      pendingRequest = {
+        id: activeRequest.id,
+        action: String(activeRequest.action || ""),
+        at: Number(activeRequest.at),
+      };
+    }
+  }
+
+  return {
+    generated: now,
+    version: getVersion(),
+    config: {
+      permanentDomain: cfg.permanentDomain || "",
+      tunnelMode: cfg.tunnelMode,
+      enforceWhitelist: cfg.enforceWhitelist !== false,
+      allowedModels: Array.isArray(cfg.allowedModels) ? cfg.allowedModels : [],
+      serviceAutoMaintain: cfg.serviceAutoMaintain !== false,
+      serviceDesired: cfg.serviceDesired === "stopped" ? "stopped" : "running",
+    },
+    tunnel: {
+      url: tunnelState.url || null,
+      alive: !!tunnelState.alive,
+      permanent: tunnelState.permanent || cfg.permanentDomain || null,
+      restarts: tunnelState.restarts || 0,
+      lastProbe: tunnelState.lastProbe || null,
+      lastProbeOk: tunnelState.lastProbeOk,
+      lastChange: tunnelState.lastChange || null,
+      mode: cfg.tunnelMode,
+    },
+    service: serviceStatus(),
+    proxy: getProxyStatus(),
+    gradio: gradioStatus(),
+    lan: getLanStatus(),
+    keys,
+    models: {
+      list: modelsCache.list,
+      at: modelsCache.at || null,
+      scanning: !!modelsCache.scanning,
+    },
+    requests,
+    stats: {
+      recent: requests.length,
+      rejected,
+      avgMs: requests.length ? Math.round(totalMs / requests.length) : 0,
+    },
+    pendingRequest,
+    receipt: latest,
+    receipts,
+  };
+}
+
+function stableKey(snapshot) {
+  const copy = { ...snapshot, generated: 0 };
+  if (copy.service && typeof copy.service === "object") {
+    copy.service = { ...copy.service, lastCheck: 0 };
+  }
+  return JSON.stringify(copy);
+}
+
+function writePageFile(snapshot) {
+  const tmp = `${PAGE_DATA}.${process.pid}.tmp`;
+  try {
+    mkdirSync(dirname(PAGE_DATA), { recursive: true });
+    const json = JSON.stringify(snapshot).replace(/</g, "\\u003c");
+    const content = `/* Portal Hub · 鹊枢 页面快照（自动生成，不含明文密钥） */\nglobalThis.PORTAL_HUB = ${json};\n`;
+    writeFileSync(tmp, content, "utf8");
+    renameSync(tmp, PAGE_DATA);
+    return true;
+  } catch (e) {
+    try { log(`[page] 写页面快照失败: ${e?.message}`); } catch {}
+    try { rmSync(tmp, { force: true }); } catch {}
+    return false;
+  }
+}
+
+let writeTimer = null;
+let snapshotPromise = null;
+let snapshotRunning = false;
+let snapshotDirty = false;
+let lastStableKey = null;
+let lastWriteAt = 0;
+
+async function runSnapshotLoop() {
+  try {
+    do {
+      snapshotDirty = false;
+      let snap;
+      try { snap = buildPageSnapshot(); }
+      catch (e) { try { log(`[page] 构建快照失败: ${e?.message}`); } catch {} return false; }
+      const key = stableKey(snap);
+      const now = Date.now();
+      const changed = key !== lastStableKey;
+      const heartbeat = now - lastWriteAt >= HEARTBEAT;
+      if (changed || heartbeat || lastStableKey === null) {
+        if (writePageFile(snap)) {
+          lastStableKey = key;
+          lastWriteAt = Date.now();
+        }
+      }
+      // 模型列表过期时后台刷新，完成后自动再写一次快照
+      if (Date.now() - (modelsCache.at || 0) >= 60_000 && !modelsCache.scanning) {
+        refreshModelsCache(false).then(() => { scheduleSnapshot(); }).catch(() => {});
+      }
+    } while (snapshotDirty);
+    return true;
+  } catch (e) {
+    try { log(`[page] 快照任务异常: ${e?.message}`); } catch {}
+    return false;
+  }
+}
+
+export function scheduleSnapshot(force = false) {
+  if (force) snapshotDirty = true;
+  if (snapshotRunning && snapshotPromise) return snapshotPromise;
+  snapshotRunning = true;
+  snapshotPromise = runSnapshotLoop().finally(() => {
+    snapshotRunning = false;
+    snapshotPromise = null;
+    if (snapshotDirty) scheduleSnapshot();
+  });
+  return snapshotPromise;
+}
+
+// ---------- 启动 / 卸载 ----------
+
+export function startPageBridge(opts = {}) {
+  disposePageBridge();
+  const request = opts && opts.request && typeof opts.request === "object" ? opts.request : null;
+  activeRequest = request;
+  scheduleSnapshot(true).catch(() => {});
+  writeTimer = setInterval(() => {
+    scheduleSnapshot().catch(() => {});
+  }, WRITE_INTERVAL);
+  try { if (writeTimer.unref) writeTimer.unref(); } catch {}
+
+  if (request) {
+    const t = setTimeout(() => {
+      handlePageRequest(request).catch(() => {});
+    }, 200);
+    try { if (t.unref) t.unref(); } catch {}
+  }
+}
+
+export function disposePageBridge() {
+  if (writeTimer) {
+    try { clearInterval(writeTimer); } catch {}
+    writeTimer = null;
+  }
+  activeRequest = null;
+  ephemeralSecrets.clear();
+  // 不清空 page/data.js：页面可显示最后一次状态和时间
+}

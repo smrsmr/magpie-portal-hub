@@ -9,3 +9,8 @@ node_modules/
 .env
 .DS_Store
 Thumbs.db
+
+# Magpie 组件页面运行快照（由插件运行时生成，不提交）
+/page/data.js
+/page/data.js.*.tmp
+/page/data.js.tmp

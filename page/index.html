@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Portal Hub · 鹊枢</title>
+  <script src="_magpie/bridge.js"></script>
+  <link rel="stylesheet" href="style.css">
+  <script src="requests.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="ph-app" id="ph-app">
+    <header class="ph-header">
+      <div class="ph-brand">
+        <img class="ph-logo" src="icon.svg" alt="">
+        <div class="ph-brand-text">
+          <div class="ph-title-row">
+            <h1>Portal Hub · 鹊枢</h1>
+            <span class="ph-version" id="ph-version"></span>
+            <span class="ph-pill" id="ph-state-pill"><i class="ph-dot"></i><span id="ph-state-text">读取中…</span></span>
+          </div>
+          <p class="ph-sub" id="ph-sub">本地服务隧道枢纽</p>
+        </div>
+      </div>
+      <div class="ph-header-actions">
+        <button type="button" class="ph-btn" id="ph-refresh">刷新</button>
+        <button type="button" class="ph-btn primary" id="ph-open-panel">打开独立面板</button>
+      </div>
+    </header>
+
+    <nav class="ph-tabs" id="ph-tabs" role="tablist" aria-label="Portal Hub 页面">
+      <button type="button" class="ph-tab on" role="tab" aria-selected="true" data-tab="board">看板 <span class="ph-count" id="tab-count-board"></span></button>
+      <button type="button" class="ph-tab" role="tab" aria-selected="false" data-tab="service">服务 <span class="ph-count" id="tab-count-service"></span></button>
+      <button type="button" class="ph-tab" role="tab" aria-selected="false" data-tab="keys">密钥 <span class="ph-count" id="tab-count-keys"></span></button>
+      <button type="button" class="ph-tab" role="tab" aria-selected="false" data-tab="models">模型 <span class="ph-count" id="tab-count-models"></span></button>
+      <button type="button" class="ph-tab" role="tab" aria-selected="false" data-tab="logs">日志 <span class="ph-count" id="tab-count-logs"></span></button>
+      <button type="button" class="ph-tab" role="tab" aria-selected="false" data-tab="lan">局域网</button>
+    </nav>
+
+    <div class="ph-notice" id="ph-notice" role="status" hidden></div>
+
+    <div class="ph-pending" id="ph-pending" hidden>
+      <span class="ph-pending-text" id="ph-pending-text"></span>
+      <span class="ph-pending-actions">
+        <button type="button" class="ph-btn small" id="ph-pending-check">检查状态</button>
+        <button type="button" class="ph-btn small" id="ph-pending-dismiss" hidden>解除锁定</button>
+      </span>
+    </div>
+
+    <main class="ph-main">
+      <section class="ph-panel" id="panel-board" data-panel="board" role="tabpanel"></section>
+      <section class="ph-panel" id="panel-service" data-panel="service" role="tabpanel" hidden></section>
+      <section class="ph-panel" id="panel-keys" data-panel="keys" role="tabpanel" hidden></section>
+      <section class="ph-panel" id="panel-models" data-panel="models" role="tabpanel" hidden></section>
+      <section class="ph-panel" id="panel-logs" data-panel="logs" role="tabpanel" hidden></section>
+      <section class="ph-panel" id="panel-lan" data-panel="lan" role="tabpanel" hidden></section>
+    </main>
+
+    <footer class="ph-footer">Portal Hub · 鹊枢 — Magpie 组件页面</footer>
+  </div>
+
+  <div class="ph-modal-backdrop" id="ph-confirm-modal" hidden>
+    <div class="ph-modal" role="dialog" aria-modal="true" aria-labelledby="ph-confirm-title">
+      <h3 id="ph-confirm-title">确认</h3>
+      <p class="ph-muted" id="ph-confirm-body"></p>
+      <div class="ph-modal-actions">
+        <button type="button" class="ph-btn" id="ph-confirm-cancel">取消</button>
+        <button type="button" class="ph-btn primary" id="ph-confirm-ok">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="ph-modal-backdrop" id="ph-input-modal" hidden>
+    <div class="ph-modal" role="dialog" aria-modal="true" aria-labelledby="ph-input-title">
+      <h3 id="ph-input-title">输入</h3>
+      <input type="text" class="ph-input" id="ph-input-value" autocomplete="off">
+      <div class="ph-modal-actions">
+        <button type="button" class="ph-btn" id="ph-input-cancel">取消</button>
+        <button type="button" class="ph-btn primary" id="ph-input-ok">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="ph-modal-backdrop" id="ph-secret-modal" hidden>
+    <div class="ph-modal" role="dialog" aria-modal="true" aria-labelledby="ph-secret-title">
+      <h3 id="ph-secret-title">一次性明文</h3>
+      <p class="ph-muted">该明文仅显示一次，请立即复制保存；关闭或过期后无法再次查看。</p>
+      <div class="ph-secret-box" id="ph-secret-value"></div>
+      <p class="ph-muted" id="ph-secret-note"></p>
+      <div class="ph-modal-actions">
+        <button type="button" class="ph-btn" id="ph-secret-close">关闭</button>
+        <button type="button" class="ph-btn primary" id="ph-secret-copy">复制明文</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="ph-toast" id="ph-toast" role="status" aria-live="polite"></div>
+</body>
+</html>
