@@ -26,6 +26,7 @@ import { loadConfig, saveConfig, scanModels, ctxLabel } from "./models.mjs";
 import { listKeys, createKey, regenerateKey, renameKey, deleteKey, setKeyIcon } from "./keys.mjs";
 import { recentCalls, clearRequests, installIcon, setAgentIcon, renameAgent } from "./requests.mjs";
 import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret, detectLanIp } from "./lan.mjs";
+import { serviceStatus, refreshServiceStatus, controlService, repairService, tryStartServiceNoElevate, tryStopServiceNoElevate } from "./cfservice.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const ICON_SRC = join(ROOT, "assets", "portal-hub.png");
@@ -265,12 +266,14 @@ async function handleApi(req, res, url) {
   // 状态总览
   if (method === "GET" && p === "/api/state") {
     const cfg = loadConfig();
+    await refreshServiceStatus({ throttleMs: 1500 }).catch(() => {});
     return json(res, {
       tunnel: {
         url: tunnelState.url, alive: tunnelState.alive, permanent: tunnelState.permanent || cfg.permanentDomain,
         restarts: tunnelState.restarts, lastProbeOk: tunnelState.lastProbeOk, lastChange: tunnelState.lastChange,
         mode: cfg.tunnelMode,
       },
+      service: serviceStatus(),
       proxy: getProxyStatus(),
       cf: cfStatus(),
       install: cfSnapshot(),
@@ -316,24 +319,43 @@ async function handleApi(req, res, url) {
     const cfg = loadConfig();
     cfg.permanentDomain = domain;
     cfg.tunnelMode = "auto";
+    cfg.serviceDesired = domain ? "running" : "stopped";
     saveConfig(cfg);
-    tunnelState.permanent = domain || null;
-    saveTunnelState();
-    // 切换模式：填了永久域名 → 停临时隧道、直接激活；清空 → 重拉临时隧道
+    stopGradioTunnel();
+
     if (domain) {
-      stopGradioTunnel();
       await stopTunnel();
+      tunnelState.permanent = domain;
       tunnelState.url = domain;
-      tunnelState.alive = true;
-      saveTunnelState();
-    } else {
-      stopGradioTunnel();
-      tunnelState.url = null;
       tunnelState.alive = false;
       saveTunnelState();
-      // 触发临时隧道重启（通过重新 startTunnel，由 index 持有的 client 不可得，这里用 stop+下轮探测）
+
+      const svcRes = await tryStartServiceNoElevate().catch(() => ({ ok: false, error: "服务状态检查失败" }));
+      let note = "永久域名已保存";
+      if (svcRes.ok) note = "永久域名已激活，cloudflared 服务运行中";
+      else if (svcRes.needsElevation) note = "永久域名已保存；cloudflared 服务未运行，请在下方点击“启动”并确认管理员授权";
+      else if (/未安装|未找到/.test(svcRes.error || "")) note = "永久域名已保存；未检测到 cloudflared 服务，请点击“修复服务”";
+      else note = `永久域名已保存（${svcRes.error || "服务未启动"}）`;
+
+      // 异步探测一次，避免阻塞面板请求
+      rawProbe(`${domain}/v1/models`).then((r) => {
+        try {
+          tunnelState.lastProbe = Date.now();
+          tunnelState.lastProbeOk = r.alive;
+          tunnelState.alive = r.alive;
+          saveTunnelState();
+        } catch {}
+      }).catch(() => {});
+      return json(res, { ok: true, permanentDomain: domain, note, service: serviceStatus() });
     }
-    return json(res, { ok: true, permanentDomain: domain, note: domain ? "永久域名已激活" : "已切回临时域名模式，隧道将自动重启" });
+
+    await tryStopServiceNoElevate().catch(() => {});
+    tunnelState.permanent = null;
+    tunnelState.url = null;
+    tunnelState.alive = false;
+    saveTunnelState();
+    startTunnel(null);
+    return json(res, { ok: true, permanentDomain: "", note: "已切回临时隧道", service: serviceStatus() });
   }
 
   // 实验性 Gradio 临时隧道（可选）
@@ -411,6 +433,45 @@ async function handleApi(req, res, url) {
   }
   if (method === "GET" && p === "/api/lan/key-secret") {
     return json(res, { secret: getLanKeySecret() });
+  }
+
+  // 本地 cloudflared 服务管理
+  if (method === "GET" && p === "/api/service") {
+    const deep = url.searchParams.get("deep") === "1";
+    const s = await refreshServiceStatus({ force: true, deep }).catch(() => serviceStatus());
+    return json(res, s);
+  }
+  if (method === "POST" && p === "/api/service/start") {
+    const cfg = loadConfig();
+    cfg.serviceDesired = "running";
+    saveConfig(cfg);
+    return json(res, await controlService("start", { elevate: true }));
+  }
+  if (method === "POST" && p === "/api/service/stop") {
+    const cfg = loadConfig();
+    cfg.serviceDesired = "stopped";
+    saveConfig(cfg);
+    return json(res, await controlService("stop", { elevate: true }));
+  }
+  if (method === "POST" && p === "/api/service/restart") {
+    const cfg = loadConfig();
+    cfg.serviceDesired = "running";
+    saveConfig(cfg);
+    return json(res, await controlService("restart", { elevate: true }));
+  }
+  if (method === "POST" && p === "/api/service/repair") {
+    const cfg = loadConfig();
+    cfg.serviceDesired = "running";
+    saveConfig(cfg);
+    return json(res, await repairService());
+  }
+  if (method === "POST" && p === "/api/service/auto") {
+    const body = await readJsonBody(req);
+    const cfg = loadConfig();
+    cfg.serviceAutoMaintain = body.on !== false;
+    saveConfig(cfg);
+    await refreshServiceStatus({ force: true }).catch(() => {});
+    return json(res, { ok: true, serviceAutoMaintain: cfg.serviceAutoMaintain, service: serviceStatus() });
   }
 
   // 立即探测隧道
@@ -1033,6 +1094,11 @@ input[type="checkbox"] {
   flex-wrap: nowrap;
 }
 
+.line .acts.svc-acts {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
 /* QR 落在右侧中段：与操作列留出间距，不压按钮 */
 .qr-wrap {
   align-self: center;
@@ -1407,6 +1473,23 @@ input[type="checkbox"] {
                 <button class="btn act" type="button" id="pd-clear">改用临时隧道</button>
               </div>
             </div>
+          </div>
+
+          <div class="field-block" id="svc-block">
+            <span class="label">本地 cloudflared 服务</span>
+            <div class="line">
+              <span class="url-box" id="svc-status">检测中…</span>
+              <div class="acts svc-acts">
+                <button class="btn act" type="button" id="svc-start">启动</button>
+                <button class="btn act" type="button" id="svc-stop">停止</button>
+                <button class="btn act" type="button" id="svc-restart">重启</button>
+                <button class="btn act" type="button" id="svc-repair">修复服务</button>
+              </div>
+            </div>
+            <label class="hint" style="display:flex;align-items:center;gap:6px">
+              <input type="checkbox" id="svc-auto"> 自动维护（异常时尝试拉起/重启服务，不自动弹 UAC）
+            </label>
+            <span class="hint" id="svc-hint">…</span>
           </div>
 
           <div class="field-block">
@@ -1855,6 +1938,66 @@ input[type="checkbox"] {
   /* ---------- 状态刷新 ---------- */
   let currentTunnelMode = "auto";
 
+  function renderService(svc) {
+    if (!svc) return;
+    const st = $("svc-status");
+    const hint = $("svc-hint");
+    const startBtn = $("svc-start");
+    const stopBtn = $("svc-stop");
+    const restartBtn = $("svc-restart");
+    const repairBtn = $("svc-repair");
+    const auto = $("svc-auto");
+    if (auto) auto.checked = svc.autoMaintain !== false;
+    if (!svc.supported) {
+      if (st) st.textContent = "当前平台不支持 Windows 服务管理";
+      if (hint) hint.textContent = "仅 Windows 支持管理本机 cloudflared 服务。";
+      [startBtn, stopBtn, restartBtn, repairBtn].forEach(function (b) { if (b) b.disabled = true; });
+      return;
+    }
+    let stateText = "检测中…";
+    if (svc.lastCheck != null) {
+      if (!svc.installed) stateText = "未安装";
+      else if (svc.state === "running") stateText = "运行中";
+      else if (svc.state === "stopped") stateText = "已停止";
+      else stateText = svc.state || "未知";
+    }
+    let line = stateText;
+    if (svc.installed) {
+      if (svc.startType === "auto") line += " · 自动启动";
+      if (svc.tunnelName) line += " · 隧道 " + svc.tunnelName;
+      if (svc.state === "running" && svc.connections != null) line += " · 连接 " + svc.connections;
+    }
+    if (svc.needsElevation) line += " · 需要管理员权限";
+    if (svc.needsRepair && svc.installed) line += " · 建议修复服务";
+    if (st) st.textContent = line;
+
+    const busy = !!svc.busy;
+    const running = svc.installed && svc.state === "running";
+    const stopped = svc.installed && svc.state === "stopped";
+    if (startBtn) startBtn.disabled = busy || !svc.installed || running;
+    if (stopBtn) stopBtn.disabled = busy || !stopped;
+    if (restartBtn) restartBtn.disabled = busy || !svc.installed;
+    if (repairBtn) {
+      repairBtn.disabled = busy;
+      repairBtn.textContent = svc.installed ? "修复服务" : "安装服务";
+    }
+
+    let h = "配置：" + (svc.configPath || "—");
+    if (svc.tunnelName) h += " · 隧道：" + svc.tunnelName;
+    if (svc.hostname) h += " · 域名：" + svc.hostname;
+    if (svc.lastAction) {
+      h += " · 上次操作：" + (svc.lastAction.ok ? "成功" : "失败");
+      if (!svc.lastAction.ok && svc.lastAction.message) h += "（" + svc.lastAction.message + "）";
+    }
+    if (svc.needsRepair && !svc.installed) {
+      h = "未安装服务；点击“安装服务”将配置并安装（需要管理员授权）。" + h;
+    } else if (svc.needsRepair && svc.installed) {
+      h = "服务启动参数或配置不完整；点击“修复服务”重新同步配置（需要管理员授权）。" + h;
+    }
+    if (svc.lastError) h += " · 错误：" + svc.lastError;
+    if (hint) hint.textContent = h;
+  }
+
   async function refresh() {
     const s = await (await fetch("/api/state")).json();
     const mode = s.tunnel.mode || "auto";
@@ -1906,6 +2049,7 @@ input[type="checkbox"] {
     $("t-meta").textContent = meta;
 
     $("pd-input").value = s.config.permanentDomain || "";
+    renderService(s.service);
     if (activeUrl) qr($("t-qr"), activeUrl + "/v1");
     else $("t-qr").innerHTML = "";
     const qrWrap = $("t-qr-wrap");
@@ -2061,6 +2205,47 @@ input[type="checkbox"] {
     await post("/api/permanent-domain", { domain: "" });
     await refresh();
     toast("已切回临时隧道");
+  };
+
+  async function serviceAction(path, label) {
+    try {
+      toast("正在" + label + "…");
+      const r = await post(path, {});
+      if (r && r.canceled) toast("已取消管理员授权");
+      else if (r && r.ok) toast(r.message || (label + "成功"));
+      else if (r && r.needsElevation) toast("需要管理员权限，请重试并确认 UAC");
+      else toast((r && r.error) || (label + "失败"));
+      await refresh();
+      if (r && r.ok) {
+        let n = 0;
+        const t = setInterval(async function () {
+          n += 1;
+          try { await refresh(); } catch (e) {}
+          if (n >= 10) clearInterval(t);
+        }, 1500);
+      }
+    } catch (e) {
+      toast(label + "失败：" + String((e && e.message) || e));
+    }
+  }
+  const svcStartBtn = $("svc-start");
+  if (svcStartBtn) svcStartBtn.onclick = function () { serviceAction("/api/service/start", "启动服务"); };
+  const svcStopBtn = $("svc-stop");
+  if (svcStopBtn) svcStopBtn.onclick = function () { serviceAction("/api/service/stop", "停止服务"); };
+  const svcRestartBtn = $("svc-restart");
+  if (svcRestartBtn) svcRestartBtn.onclick = function () { serviceAction("/api/service/restart", "重启服务"); };
+  const svcRepairBtn = $("svc-repair");
+  if (svcRepairBtn) svcRepairBtn.onclick = function () {
+    if (!confirm("修复/安装 cloudflared 服务需要管理员权限（将弹出 UAC），继续？")) return;
+    serviceAction("/api/service/repair", "修复服务");
+  };
+  const svcAutoBox = $("svc-auto");
+  if (svcAutoBox) svcAutoBox.onchange = async function () {
+    try {
+      await post("/api/service/auto", { on: !!svcAutoBox.checked });
+      await refresh();
+      toast(svcAutoBox.checked ? "已开启自动维护" : "已关闭自动维护");
+    } catch (e) {}
   };
 
   $("t-probe").onclick = async function () {

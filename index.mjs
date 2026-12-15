@@ -22,6 +22,7 @@ import { startPanel, panelState, openPanelNow, panelUrl } from "./panel.mjs";
 import { loadConfig, saveConfig, scanModels, setOptionsSource } from "./models.mjs";
 import { ensureDefaultKey, createKey, listKeys } from "./keys.mjs";
 import { getLanStatus } from "./lan.mjs";
+import { startServiceWatch, disposeServiceWatch, serviceStatus } from "./cfservice.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const ICON_SRC = join(ROOT, "assets", "portal-hub.png");
@@ -57,15 +58,29 @@ function buildUsage() {
   const isPermanent = !!tunnelState.permanent || !!cfg.permanentDomain;
   const urlShort = tunnelState.url ? tunnelState.url.replace(/^https?:\/\//, "") : null;
   const panelUrl = panelState.port ? `http://127.0.0.1:${panelState.port}` : "面板启动中…";
+  const svc = serviceStatus();
+  const svcInstalled = svc.supported && svc.installed;
+  const svcStopped = svcInstalled && svc.state === "stopped";
+  const svcRunning = svcInstalled && svc.state === "running";
+
+  let tunnelDisplay;
+  if (tunnelState.alive) tunnelDisplay = `在线 · ${urlShort}`;
+  else if (isPermanent && svcStopped) tunnelDisplay = "服务已停止 · 请在面板启动";
+  else if (isPermanent && svcRunning) tunnelDisplay = "失联 · 检查 Magpie 反代/网关";
+  else if (isPermanent && svc.supported && !svc.installed) tunnelDisplay = "未安装 cloudflared 服务";
+  else if (tunnelState.url) tunnelDisplay = "失联 · 等待探测";
+  else tunnelDisplay = "等待地址";
 
   // 契约要点（magpie docs/subsystems/provider-plugins.md「A usage window that says no share」）：
   // 省略 used → 只显示 display 文本，不画进度条、不显示「剩余 X%」。
   const windows = [
     {
       name: isPermanent ? "隧道（永久域名）" : "隧道",
-      display: tunnelState.alive
-        ? `在线 · ${urlShort}`
-        : (tunnelState.url ? "失联 · 自动重启中" : "等待地址"),
+      display: tunnelDisplay,
+    },
+    {
+      name: "cloudflared 服务",
+      display: serviceDisplay(svc),
     },
     {
       name: "控制面板",
@@ -86,6 +101,22 @@ function buildUsage() {
       { id: "panel", label: "打开控制面板" },
     ],
   };
+}
+
+// 本地 cloudflared 服务摘要（Magpie 卡片窗口）
+function serviceDisplay(svc) {
+  try {
+    const s = svc || serviceStatus();
+    if (!s.supported) return "当前平台不支持";
+    if (s.lastCheck == null) return "检测中…";
+    if (!s.installed) return "未安装 · 可一键修复";
+    const st = s.state === "running" ? "运行中"
+      : s.state === "stopped" ? "已停止"
+      : (s.state || "未知");
+    const auto = s.startType === "auto" ? " · 自动启动" : "";
+    const elev = s.needsElevation ? " · 需管理员权限" : "";
+    return `${st}${auto}${elev}`;
+  } catch { return "—"; }
 }
 
 // 对外模型摘要：让用户在 Magpie 卡片上直接看到「现在开放了哪些」
@@ -137,6 +168,7 @@ export async function PortalHubPlugin(input = {}, _options = {}) {
       if (!safe("startTunnel", () => startTunnel(client))) degraded = true;
       if (!safe("startHealthProbe", () => startHealthProbe(client))) degraded = true;
     }
+    if (!safe("startServiceWatch", () => startServiceWatch(client))) degraded = true;
     if (!safe("startPanel", () => startPanel(client))) degraded = true;
 
     return {
@@ -153,6 +185,7 @@ export async function PortalHubPlugin(input = {}, _options = {}) {
         // 卸载钩子（红线 S4/12）：只清自己的定时器，不碰宿主
         try { disposeTunnel(); } catch {}
         try { disposeGradio(); } catch {}
+        try { disposeServiceWatch(); } catch {}
         try { stopProxy(); } catch {}
       },
       auth: {

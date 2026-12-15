@@ -17,7 +17,7 @@ Portal Hub 是 Magpie 的一个**供应商类型插件**。它不提供模型，
 
 > 徽章说明：本项目尚无 CI workflow，因此**不提供构建状态徽章**；npm 徽章取自 registry，License 徽章指向仓库根目录的 `LICENSE`（MIT）。
 
-> **1.1.0 更新**：新增 Gradio 实验隧道（可选）与供应商列表「仅所选」筛选；详见 [CHANGELOG.md](CHANGELOG.md)。
+> **1.2.0 更新**：新增本地 `cloudflared` 服务管理（状态检测、启动/停止/重启、修复安装、自动维护）；详见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 打开控制面板（最便携）
 
@@ -34,6 +34,7 @@ Portal Hub 是 Magpie 的一个**供应商类型插件**。它不提供模型，
 ## 特性
 
 - **双模隧道** — 填永久域名即直接激活（不拉临时隧道）；留空则自动拉起 `cloudflared` 临时隧道并从日志轮询 `trycloudflare.com` 地址。临时隧道以 detached 模式运行，Magpie 热重载/重启不会杀掉它，下一任宿主按命令行收养，**临时地址保持稳定**。
+- **本地 cloudflared 服务管理** — 面板可查看 Windows 服务 `cloudflared` 状态、启动/停止/重启、一键修复/安装（UAC 提权），并在永久域名模式下自动维护隧道连接。
 - **Gradio 实验隧道（可选）** — 面板可切到 Gradio 公共中继（`gradio.live`），地址随机、约1周失效，仅作临时备用；默认不启用。
 - **固定密钥（`ph-…`）** — 插件自签发，密钥固定不变，只有点「重新生成」才换，旧密钥立即失效。每个密钥=一个客户端身份，用于日志归属与调用计数。
 - **模型白名单** — 面板扫描 Magpie 已启用模型（带 免费 / 倍率 / 上下文 徽标），勾选哪些模型允许走隧道；反代对推理端点强制校验，未在白名单 → `403`。
@@ -110,6 +111,7 @@ magpie plugin add ./magpie-portal-hub
 - 元信息行：在线状态 · 重启次数 · 上次探测结果 · 反代端口与运行状态。
 - **调用地址（OpenAI 兼容）**：`<隧道地址>/v1`，可「复制地址」或「刷新地址」；右侧二维码即扫即用。
 - **永久域名**：填入已在 Cloudflare 配好的域名 →「启用永久隧道」即停掉临时隧道、直接激活，铭牌同步变为「永久隧道」；「改用临时隧道」清空后隧道自动重拉。
+- **本地 cloudflared 服务**：显示服务是否安装、运行状态、启动类型、隧道名与活跃连接数；提供「启动 / 停止 / 重启 / 修复服务」按钮。权限不足时点击操作会弹出 UAC 管理员授权；「修复服务」会把 `~/.cloudflared/config.yml` 与凭据同步到 SYSTEM 配置目录并重写服务启动参数。永久域名模式下默认开启自动维护（异常时尝试无提权拉起/重启，不自动弹 UAC；手动停止后不再自动拉起）。
 - **实验隧道（可选）**：面板「实验隧道」可启用 Gradio 公共中继（`gradio.live`），不需要 cloudflared；地址随机、约1周失效，且经第三方中转，仅建议临时测试；启用前会弹窗确认限制。
 
 ### ② 固定密钥
@@ -222,6 +224,9 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 | `PORTAL_HUB_NO_TUNNEL` | — | `=1` 不拉任何隧道（纯反代 / 隔离测试） |
 | `PORTAL_HUB_NO_OPEN` | — | `=1` 硬开关：点「打开控制面板」也不真的开浏览器（测试用） |
 | `PORTAL_HUB_CF_BIN` | — | 指定 `cloudflared` 可执行文件路径 |
+| `PORTAL_HUB_CF_SERVICE` | `cloudflared` | 管理的 Windows 服务名 |
+| `PORTAL_HUB_CF_CONFIG` | `~/.cloudflared/config.yml` | 命名隧道配置文件路径 |
+| `PORTAL_HUB_CF_SYSTEM_DIR` | `C:\Windows\System32\config\systemprofile\.cloudflared` | 修复服务时复制到的 SYSTEM 配置目录（高级/测试用） |
 | `PORTAL_HUB_CF_PROXY` | `https://gh-proxy.org/` | 一键安装的 GitHub 加速前缀；设为空字符串则只直连 |
 | `PORTAL_HUB_CF_API` | GitHub API 最新 release | 一键安装的元数据地址（测试 / 高级用法） |
 | `PORTAL_HUB_FRPC_BIN` | — | Gradio 模式使用的 `frpc` 路径（默认自动查找 / 下载） |
@@ -288,6 +293,7 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 - **加入密码**面板不代写（涉及 Magpie 内部 PBKDF2 落库），请在 Magpie 主设置里设置。
 - **图标 / Agent 分类接口**（`/api/agent/icon`、`/api/agent/rename`）已实现但面板未接线，当前只能通过 API 调用。
 - 目前只在 **Windows** 宿主上验证；进程探测依赖 `wmic`，非 Windows 平台的临时隧道收养逻辑可能不可用（永久域名 / 纯 LAN 模式不受影响）。
+- 本地 `cloudflared` 服务管理仅支持 Windows；其他平台面板会显示「当前平台不支持服务管理」。
 - 一键安装支持 Windows（x64）与 Linux（x64 / arm64）；**Windows ARM64 与 macOS 暂不支持一键安装**，请手动安装 cloudflared。
 - **Gradio 实验隧道**：地址随机、约1周失效、依赖 Gradio/HF 公共中继，可能被限流（HTTP 503）；首次使用会尝试从 Gradio CDN 下载 `frpc`（可用 `PORTAL_HUB_FRPC_BIN` 指定已有文件）。
 
@@ -314,6 +320,7 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 ```
 index.mjs      插件入口：启动序列、卡片状态行、卡片动作、Plugin options
 tunnel.mjs     隧道看护：双模启动、进程收养、健康探测、退避重排
+cfservice.mjs  本地 cloudflared Windows 服务管理：状态、启停、修复、自动维护
 proxy.mjs      反代：密钥校验、模型白名单、剥头转发、流式 pipe、请求记录
 keys.mjs       固定密钥：签发 / 重新生成 / 掩码 / 校验
 models.mjs     模型扫描（带徽标）+ 白名单校验 + 原生开关叠加

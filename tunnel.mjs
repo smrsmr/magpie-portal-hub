@@ -166,6 +166,8 @@ async function findStaleTunnels() {
   const pids = [];
   for (const line of out.split(/\r?\n/)) {
     if (!line || /Node,/.test(line)) continue;
+    // 跳过 Windows 服务托管的命名隧道（--config ... tunnel run <name>），避免误杀
+    if (/tunnel\s+run\b/i.test(line)) continue;
     if (!line.includes(PROXY_PORT.toString()) && !line.includes(CF_TAG)) continue;
     const m = line.match(/(\d+)\s*$/);
     if (m) pids.push(Number(m[1]));
@@ -222,10 +224,11 @@ export function startTunnel(client) {
     // 永久域名模式：完全激活，不启动临时隧道
     if (tunnelState.permanent) {
       tunnelState.url = tunnelState.permanent;
-      tunnelState.alive = true;
+      // 不虚报在线：由健康探测根据真实公网探测结果更新 alive
+      tunnelState.alive = false;
       tunnelState.startedAt = tunnelState.startedAt || Date.now();
       saveStateSync();
-      log(`永久域名模式：地址=${tunnelState.permanent}（完全激活，不拉临时隧道）`);
+      log(`永久域名模式：地址=${tunnelState.permanent}（等待探测，不拉临时隧道）`);
       if (probeOnce) Promise.resolve(probeOnce()).catch(() => {});
       return;
     }

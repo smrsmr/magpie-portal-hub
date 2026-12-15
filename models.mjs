@@ -46,6 +46,10 @@ export function loadConfig() {
     enforceWhitelist: c.enforceWhitelist !== false,
     // 隧道模式：auto = 永久域名或 cloudflared；gradio = 实验性的 Gradio 临时隧道
     tunnelMode: c.tunnelMode === "gradio" ? "gradio" : "auto",
+    // 是否自动维护本机 cloudflared 服务（默认开启）
+    serviceAutoMaintain: c.serviceAutoMaintain !== false,
+    // 用户期望的服务状态：手动停止后为 "stopped"，其余为 "running"
+    serviceDesired: c.serviceDesired === "stopped" ? "stopped" : "running",
   };
 }
 
