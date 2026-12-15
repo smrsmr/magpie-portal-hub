@@ -23,6 +23,7 @@ process.env.PORTAL_HUB_PAGE_SECRET_TTL = "50";
 mkdirSync(join(tempHome, ".cache", "magpie"), { recursive: true });
 
 const page = await import("../page.mjs");
+const pkgVersion = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
 function readSnapshotFile() {
   const content = readFileSync(pageDataFile, "utf8");
@@ -91,7 +92,7 @@ test("key-create produces masked keys, ephemeral secret expires, and state never
 
   await page.scheduleSnapshot(true);
   let snap = readSnapshotFile();
-  assert.equal(snap.version, "1.3.0");
+  assert.equal(snap.version, pkgVersion);
   assert.equal(snap.keys.length, 1);
   assert.equal(snap.keys[0].secret, undefined);
   assert.equal(snap.keys[0].hash, undefined);

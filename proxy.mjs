@@ -25,9 +25,27 @@ const GATEWAY_PORT = Number(process.env.PORTAL_HUB_GATEWAY_PORT || 3425);
 
 let proxyServer = null;
 let proxyError = null;
+let retryTimer = null;
+let proxyAttempt = 0;
+let proxyGeneration = 0;
+
+// 测试/高级用法可用 PORTAL_HUB_PROXY_RETRY_MS 缩短首次重试间隔；默认 1.5s。
+const RETRY_BASE_MS = Math.max(50, Number(process.env.PORTAL_HUB_PROXY_RETRY_MS) || 1500);
+
+function retryDelayMs(attempt) {
+  if (attempt < 10) return RETRY_BASE_MS;
+  if (attempt < 20) return Math.max(5000, RETRY_BASE_MS * 3);
+  return Math.max(15000, RETRY_BASE_MS * 5);
+}
 
 export function getProxyStatus() {
-  return { running: !!proxyServer && !!proxyServer.listening, port: PROXY_PORT, error: proxyError };
+  return {
+    running: !!proxyServer && !!proxyServer.listening,
+    port: PROXY_PORT,
+    error: proxyError,
+    retrying: !!retryTimer,
+    attempt: proxyAttempt,
+  };
 }
 
 // 从请求里抽取 portal-hub key（兼容多种客户端习惯）
@@ -75,7 +93,12 @@ function sendJson(res, status, obj) {
 
 export function startProxy(attempt = 0) {
   if (proxyServer) return;
-  proxyServer = createServer(async (req, res) => {
+  if (retryTimer) {
+    try { clearTimeout(retryTimer); } catch {}
+    retryTimer = null;
+  }
+  const gen = proxyGeneration;
+  const server = createServer(async (req, res) => {
     // 红线 4：HTTP 请求回调，任何未捕获异常会杀死整个宿主 → 整体 try/catch
     try {
       await handleRequest(req, res);
@@ -84,17 +107,42 @@ export function startProxy(attempt = 0) {
       try { sendJson(res, 500, { error: { message: "反代内部错误（已记录日志）", type: "internal_error" } }); } catch {}
     }
   });
-  proxyServer.on("error", (e) => {
-    const busy = e?.code === "EADDRINUSE";
-    log(`反代启动失败: ${e?.message}${busy ? `（端口 ${PROXY_PORT} 被占用，1.5s 后重试；不抢占、不 kill 其他进程）` : ""}`);
-    proxyError = e?.message;
-    proxyServer = null;
-    // 插件热重载时新旧宿主会短暂抢端口：重试而不是放弃（最多 10 次 ≈ 15s）
-    if (busy && attempt < 10) setTimeout(() => startProxy(attempt + 1), 1500);
+  proxyServer = server;
+  server.on("error", (e) => {
+    try {
+      // 已卸载/已被更新的实例接管：这个服务器的错误不再重试
+      if (gen !== proxyGeneration) return;
+      proxyError = e?.message || String(e);
+      try { server.close(); } catch {}
+      if (proxyServer === server) proxyServer = null;
+
+      const busy = e?.code === "EADDRINUSE";
+      const delay = retryDelayMs(attempt);
+      proxyAttempt = attempt + 1;
+      // 首次失败和每 10 次重试记录一次，避免持续占用时刷屏
+      if (attempt === 0 || attempt % 10 === 0) {
+        const sec = Math.round((delay / 1000) * 10) / 10;
+        log(`反代启动失败: ${e?.message}${busy
+          ? `（端口 ${PROXY_PORT} 被占用，${sec}s 后继续重试；不抢占、不 kill 其他进程）`
+          : `（${sec}s 后重试）`}`);
+      }
+      if (retryTimer) { try { clearTimeout(retryTimer); } catch {} }
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        if (gen !== proxyGeneration) return;
+        startProxy(attempt + 1);
+      }, delay);
+      try { if (retryTimer.unref) retryTimer.unref(); } catch {}
+    } catch {}
   });
 
-  proxyServer.listen(PROXY_PORT, "127.0.0.1", () => {
+  server.listen(PROXY_PORT, "127.0.0.1", () => {
+    if (gen !== proxyGeneration) {
+      try { server.close(); } catch {}
+      return;
+    }
     proxyError = null;
+    proxyAttempt = 0;
     log(`反代已启动: http://127.0.0.1:${PROXY_PORT} → 网关 ${GATEWAY_PORT}`);
   });
 }
@@ -189,9 +237,17 @@ async function handleRequest(req, res) {
 }
 
 export function stopProxy() {
+  proxyGeneration += 1;
+  if (retryTimer) {
+    try { clearTimeout(retryTimer); } catch {}
+    retryTimer = null;
+  }
+  const had = !!proxyServer || proxyAttempt > 0;
   if (proxyServer) {
     try { proxyServer.close(); } catch {}
     proxyServer = null;
-    log("反代已停止");
   }
+  proxyAttempt = 0;
+  proxyError = null;
+  if (had) log("反代已停止");
 }

@@ -17,7 +17,7 @@ Portal Hub 是 Magpie 的一个**供应商类型插件**。它不提供模型，
 
 > 徽章说明：本项目尚无 CI workflow，因此**不提供构建状态徽章**；npm 徽章取自 registry，License 徽章指向仓库根目录的 `LICENSE`（MIT）。
 
-> **1.3.0 更新**：新增 Magpie 侧栏组件页面（`magpie.page`，看板 / 服务 / 密钥 / 模型 / 日志 / 局域网）；详见 [CHANGELOG.md](CHANGELOG.md)。
+> **1.3.1 更新**：Magpie 侧栏组件页面（`magpie.page`，看板 / 服务 / 密钥 / 模型 / 日志 / 局域网）；修复插件更新/重载时反代 `3486` 端口被旧宿主短暂占用后 15 秒放弃导致隧道 502；详见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 打开控制面板（最便携）
 
@@ -237,6 +237,7 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 | `PORTAL_HUB_NO_TUNNEL` | — | `=1` 不拉任何隧道（纯反代 / 隔离测试） |
 | `PORTAL_HUB_NO_OPEN` | — | `=1` 硬开关：点「打开控制面板」也不真的开浏览器（测试用） |
 | `PORTAL_HUB_CF_BIN` | — | 指定 `cloudflared` 可执行文件路径 |
+| `PORTAL_HUB_PROXY_RETRY_MS` | `1500` | 反代端口被占用时的首次重试间隔（ms，测试/高级用；不会放弃重试） |
 | `PORTAL_HUB_CF_SERVICE` | `cloudflared` | 管理的 Windows 服务名 |
 | `PORTAL_HUB_CF_CONFIG` | `~/.cloudflared/config.yml` | 命名隧道配置文件路径 |
 | `PORTAL_HUB_CF_SYSTEM_DIR` | `C:\Windows\System32\config\systemprofile\.cloudflared` | 修复服务时复制到的 SYSTEM 配置目录（高级/测试用） |
@@ -297,7 +298,7 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 **已知限制**
 
 - 反代端口 `3486` 是本项目相对红线登记端口（`3426`）的**例外**：实测 `3426` 已被其他插件占用，红线禁止抢占他人端口，故改用 `3486`（已在代码注释中记录）。可用 `PORTAL_HUB_PROXY_PORT` 覆盖。
-- 端口被占用时**降级退出该功能，不抢占、不 kill 占用进程**；反代在 `EADDRINUSE` 时每 1.5s 重试（最多 10 次 ≈ 15s），以容忍 Magpie 热重载期间新旧宿主短暂抢端口。
+- 端口被占用时**降级退出该功能，不抢占、不 kill 占用进程**；反代在 `EADDRINUSE` 时持续退避重试（前 10 次每 1.5s，之后 5s / 15s），直到端口释放，以容忍 Magpie 插件更新/重载期间旧宿主释放端口较慢。
 - **请求体会被缓冲**（为了读 `model` 做白名单校验），上限 5 MB；响应流式直传不缓冲，SSE 不受影响。
 - **日志里的 Token 用量目前恒为 0**：反代只记录状态码、耗时与元信息，流式响应无法在转发侧拿到 usage（面板仍会显示 tokens 字段）。
 - **白名单校验只对带 `model` 字段的推理端点生效**；`/v1/models` 这类元端点没有 `model`，一律放行（但仍需通过密钥校验）。
@@ -372,7 +373,7 @@ node --check page/requests.js
 **自动化测试**（隔离临时目录，不触碰真实配置）
 
 ```bash
-node --test test/page.test.mjs
+node --test test/page.test.mjs test/proxy-retry.test.mjs
 ```
 
 **标识符双向核对**（本项目历史上两次宿主级崩溃都源于「调用了从未定义的函数」）
