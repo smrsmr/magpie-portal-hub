@@ -456,7 +456,7 @@ function pageHtml() {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" type="image/png" href="/icon.png">
-<title>Portal Hub · 鹊枢</title>
+<title>鹊枢</title>
 <script>
 (function(){try{var s=localStorage.getItem("ph-theme");var d=s?s==="dark":window.matchMedia("(prefers-color-scheme: dark)").matches;document.documentElement.setAttribute("data-theme",d?"dark":"light");}catch(e){}})();
 </script>
@@ -1344,7 +1344,7 @@ input[type="checkbox"] {
   <header class="top">
     <img class="logo" src="/icon.png" alt="Portal Hub 图标">
     <div class="titles">
-      <h1>Portal Hub · 鹊枢</h1>
+      <h1>鹊枢</h1>
       <div class="sub">magpie-portal-hub · 本地服务隧道枢纽</div>
     </div>
     <div class="top-actions">
@@ -1604,7 +1604,7 @@ input[type="checkbox"] {
 
   </main>
 
-  <footer class="foot">Portal Hub · 鹊枢 — 本地控制面板</footer>
+  <footer class="foot">鹊枢 — 本地控制面板</footer>
 </div>
 
 <!-- 密钥一次性展示弹窗 -->

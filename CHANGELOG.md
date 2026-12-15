@@ -1,5 +1,12 @@
 # 更新记录
 
+## 1.4.2 — 2026-12-15
+
+**Magpie 中插件/页面名称精简为「鹊枢」**
+
+- `package.json` 的 `magpie.name`、`magpie.page.title`、`magpie.page.titles.zh` 由「Portal Hub · 鹊枢」改为「鹊枢」，Magpie 插件列表与页面标签直接显示中文名。
+- 供应商显示名（`cfg.provider["portal-hub"].name`）、组件页 `<title>`、独立面板标题 / 页头 / 页脚同步改为「鹊枢」。
+
 ## 1.4.1 — 2026-12-15
 
 **修复快捷操作磁贴文字粘连**

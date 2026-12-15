@@ -180,7 +180,7 @@ export async function PortalHubPlugin(input = {}, options = {}) {
           if (!cfg) return;
           cfg.provider ??= {};
           cfg.provider[PROVIDER_ID] ??= {};
-          cfg.provider[PROVIDER_ID].name = "Portal Hub · 鹊枢";
+          cfg.provider[PROVIDER_ID].name = "鹊枢";
         } catch {}
       },
       dispose() {

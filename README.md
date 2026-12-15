@@ -17,13 +17,13 @@ Portal Hub 是 Magpie 的一个**供应商类型插件**。它不提供模型，
 
 > 徽章说明：本项目尚无 CI workflow，因此**不提供构建状态徽章**；npm 徽章取自 registry，License 徽章指向仓库根目录的 `LICENSE`（MIT）。
 
-> **1.4.1 更新**：修复看板「快捷操作」磁贴标题与副标题行内粘连，改为分行显示并自动换行；其余同 1.4.0（小米 HyperOS 风格页面、隧道网络实时波动图表、看板服务启停）。详见 [CHANGELOG.md](CHANGELOG.md)。
+> **1.4.2 更新**：Magpie 中插件/页面名称精简为「鹊枢」（原「Portal Hub · 鹊枢」）；其余同 1.4.1 / 1.4.0。详见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 打开控制面板（最便携）
 
 不用记端口、不用找 URL：打开 Magpie 的 **用量** 页，在 **Portal Hub 卡片** 右下角点 **「打开控制面板」**。
 
-**Magpie 组件页面（侧栏）**：安装并启用插件后，Magpie 侧栏/顶部导航会出现 **Portal Hub · 鹊枢** 页面（由 `package.json` 的 `magpie.page` 注册，入口文件 `page/index.html`）。页面在 Magpie 无网络沙箱中运行：读取插件生成的 `page/data.js` 快照，并通过 `magpie.options` 提交操作请求；提供看板 / 服务 / 密钥 / 模型 / 日志 / 局域网六个页签，见下方「Magpie 组件页面」说明。
+**Magpie 组件页面（侧栏）**：安装并启用插件后，Magpie 侧栏/顶部导航会出现 **鹊枢** 页面（由 `package.json` 的 `magpie.page` 注册，入口文件 `page/index.html`）。页面在 Magpie 无网络沙箱中运行：读取插件生成的 `page/data.js` 快照，并通过 `magpie.options` 提交操作请求；提供看板 / 服务 / 密钥 / 模型 / 日志 / 局域网六个页签，见下方「Magpie 组件页面」说明。
 
 <p align="center">
   <img src="assets/usage-card.png" width="560" alt="Magpie 用量页卡片：右下角「打开控制面板」">
@@ -81,7 +81,7 @@ magpie plugin add github:likou123/magpie-portal-hub
 magpie plugin add ./magpie-portal-hub
 ```
 
-安装后在 Magpie → 供应商 → **Portal Hub · 鹊枢** → 点击 **启用 Portal Hub（一键）**（OAuth 形态一键启用，不弹浏览器、不需要输入任何东西）。
+安装后在 Magpie → 供应商 → **鹊枢** → 点击 **启用 Portal Hub（一键）**（OAuth 形态一键启用，不弹浏览器、不需要输入任何东西）。
 
 插件依次启动：加载配置 → 反代 `3486` → 固定密钥（首次自动签发一个「默认客户端」）→ 隧道 → 健康探测 → 面板 `3455`/`3456`。
 
@@ -98,7 +98,7 @@ magpie plugin add ./magpie-portal-hub
 
 | 入口 | 位置 |
 |---|---|
-| **Magpie 组件页面** | Magpie 侧栏/顶部导航 **Portal Hub · 鹊枢**（无需浏览器，推荐） |
+| **Magpie 组件页面** | Magpie 侧栏/顶部导航 **鹊枢**（无需浏览器，推荐） |
 | 卡片动作「打开控制面板」（需 Magpie ≥ 0.1.5169） | Magpie **用量页账号卡片** / **菜单栏面板**（用本机默认浏览器打开） |
 | 直接访问 | `http://127.0.0.1:3455`（3455 被占用时插件自动回退 `3456`） |
 
@@ -424,7 +424,7 @@ node --input-type=module -e "import('./index.mjs').then(m => console.log(Object.
 
 Portal Hub is a Magpie provider plugin that exposes your local Magpie gateway (`127.0.0.1:3425`) to phones, external agents and third-party OpenAI-compatible clients. It runs a local reverse proxy on `127.0.0.1:3486` with fixed `ph-…` keys, a model allowlist and request logging, then publishes it over a Cloudflare tunnel or LAN. A local web panel on `127.0.0.1:3455` (fallback `3456`) manages tunnels, keys, allowlists, LAN sharing and logs.
 
-**Quick start:** place this folder in your Magpie plugins directory, enable *Portal Hub · 鹊枢* in Magpie, open the panel, then use `<tunnel>/v1` plus a `ph-…` key in any OpenAI-compatible client. The key is shown **once** — copy it before closing the dialog.
+**Quick start:** place this folder in your Magpie plugins directory, enable *鹊枢* in Magpie, open the panel, then use `<tunnel>/v1` plus a `ph-…` key in any OpenAI-compatible client. The key is shown **once** — copy it before closing the dialog.
 
 **Disclaimer:** This is an unofficial third-party plugin, not affiliated with or endorsed by Magpie, Cloudflare, Gradio, or Hugging Face. The Gradio tunnel is an experimental fallback that relays local traffic through third-party public infrastructure; its address is random and expires in about a week, and it may be rate-limited or unavailable. Use it for temporary testing only. The software is provided "as is" under the MIT License, without warranties of any kind; use at your own risk and comply with the terms of the services you use.
 
