@@ -11,7 +11,7 @@ import { tryStartServiceNoElevate, tryStopServiceNoElevate, serviceStatus } from
 export async function probeTunnelNow() {
   const cfg = loadConfig();
   const url = cfg.tunnelMode === "gradio" ? gradioStatus().url : tunnelState.url;
-  const target = url ? `${url}/v1/models` : null;
+  const target = url ? `${url}/portal-hub/health` : null;
   const r = target ? await rawProbe(target) : { alive: false, reason: "无地址" };
   if (cfg.tunnelMode !== "gradio") {
     tunnelState.lastProbe = Date.now();
@@ -61,7 +61,7 @@ export async function applyPermanentDomain(domainRaw) {
   else if (/未安装|未找到/.test(svcRes.error || "")) note = "永久域名已保存；未检测到 cloudflared 服务，请点击“修复服务”";
   else note = `永久域名已保存（${svcRes.error || "服务未启动"}）`;
 
-  rawProbe(`${domain}/v1/models`).then((r) => {
+  rawProbe(`${domain}/portal-hub/health`).then((r) => {
     try {
       tunnelState.lastProbe = Date.now();
       tunnelState.lastProbeOk = r.alive;

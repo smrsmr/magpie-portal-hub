@@ -404,7 +404,7 @@ export function startHealthProbe(client) {
 
       // 永久域名模式：探公网（自家域名 DNS 通常可用）
       if (tunnelState.permanent) {
-        const r = await rawProbe(`${tunnelState.url}/v1/models`);
+        const r = await rawProbe(`${tunnelState.url}/portal-hub/health`);
         tunnelState.lastProbe = Date.now();
         tunnelState.lastProbeOk = r.alive;
         if (r.alive !== tunnelState.alive) { tunnelState.alive = r.alive; saveStateSync(); }
