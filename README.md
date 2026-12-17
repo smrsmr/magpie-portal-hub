@@ -1,12 +1,14 @@
 <p align="center">
-  <img src="assets/portal-hub.png" width="128" alt="Portal Hub · 鹊枢 logo">
+  <img src="assets/portal-hub.png" width="128" alt="鹊枢 · Portal Hub logo">
 </p>
 
-# Portal Hub · 鹊枢
+# 鹊枢 · Portal Hub
 
 **把本机 Magpie 网关安全地交给手机、外部 Agent 和第三方 OpenAI 兼容客户端。**
 
-Portal Hub 是 Magpie 的一个**供应商类型插件**。它不提供模型，而是在本机 Magpie 网关（`127.0.0.1:3425`）前面加一层反代（`3486`），再用 Cloudflare 隧道、局域网或可选的 Gradio 实验隧道把反代暴露出去。反代负责固定密钥鉴权、模型白名单和请求日志——外部客户端拿到的是一个带鉴权的 OpenAI 兼容端点，而不是裸奔的网关。
+鹊枢（Portal Hub）是 Magpie 的一个**供应商类型插件**。它不提供模型，而是在本机 Magpie 网关（`127.0.0.1:3425`）前面加一层反代（`3486`），再用 Cloudflare 隧道、局域网或可选的 Gradio 实验隧道把反代暴露出去。反代负责固定密钥鉴权、模型白名单和请求日志——外部客户端拿到的是一个带鉴权的 OpenAI 兼容端点，而不是裸奔的网关。
+
+插件同时提供两个管理入口：**Magpie 内置组件页面「鹊枢」**（小米 HyperOS 风格，含隧道网络实时波动图表、看板服务启停、密钥 / 模型 / 日志 / 局域网管理）与本地独立面板 `http://127.0.0.1:3455`（二维码、图标上传等高级功能）。
 
 ---
 
@@ -17,11 +19,11 @@ Portal Hub 是 Magpie 的一个**供应商类型插件**。它不提供模型，
 
 > 徽章说明：本项目尚无 CI workflow，因此**不提供构建状态徽章**；npm 徽章取自 registry，License 徽章指向仓库根目录的 `LICENSE`（MIT）。
 
-> **1.4.3 更新**：修复密钥「重新生成 / 重命名 / 删除」时请求 `id` 被载荷覆盖导致页面 pending 锁死、卡住的问题；其余同 1.4.2 / 1.4.1 / 1.4.0。详见 [CHANGELOG.md](CHANGELOG.md)。
+> **当前版本 1.4.3**：内置 Magpie 页面升级为**小米 HyperOS 风格**，新增**隧道网络实时波动图表**与**看板服务启停**；Magpie 中插件 / 页面名称精简为「**鹊枢**」；修复密钥「重新生成 / 签发」时请求 `id` 被载荷覆盖导致页面卡死；修复插件更新/重载时反代端口占用导致隧道 502，以及快捷操作磁贴文字粘连。详见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 打开控制面板（最便携）
 
-不用记端口、不用找 URL：打开 Magpie 的 **用量** 页，在 **Portal Hub 卡片** 右下角点 **「打开控制面板」**。
+不用记端口、不用找 URL：打开 Magpie 的 **用量** 页，在 **鹊枢（Portal Hub）卡片** 右下角点 **「打开控制面板」**。
 
 **Magpie 组件页面（侧栏）**：安装并启用插件后，Magpie 侧栏/顶部导航会出现 **鹊枢** 页面（由 `package.json` 的 `magpie.page` 注册，入口文件 `page/index.html`）。页面在 Magpie 无网络沙箱中运行：读取插件生成的 `page/data.js` 快照，并通过 `magpie.options` 提交操作请求；提供看板 / 服务 / 密钥 / 模型 / 日志 / 局域网六个页签，见下方「Magpie 组件页面」说明。
 
@@ -37,7 +39,9 @@ Portal Hub 是 Magpie 的一个**供应商类型插件**。它不提供模型，
 
 - **双模隧道** — 填永久域名即直接激活（不拉临时隧道）；留空则自动拉起 `cloudflared` 临时隧道并从日志轮询 `trycloudflare.com` 地址。临时隧道以 detached 模式运行，Magpie 热重载/重启不会杀掉它，下一任宿主按命令行收养，**临时地址保持稳定**。
 - **本地 cloudflared 服务管理** — 面板可查看 Windows 服务 `cloudflared` 状态、启动/停止/重启、一键修复/安装（UAC 提权），并在永久域名模式下自动维护隧道连接。
-- **Magpie 侧栏组件页面** — `magpie.page` 注册 Magpie 内置页面，无需打开浏览器：小米 HyperOS 风格看板、服务启停、固定密钥、模型白名单、请求日志、局域网共享一页搞定；状态通过 `page/data.js` 快照刷新，操作通过 `magpie.options` 请求交接。
+- **Magpie 侧栏组件页面** — `magpie.page` 注册 Magpie 内置页面「鹊枢」，无需打开浏览器：小米 HyperOS 风格看板、隧道网络实时波动图表、服务启停、固定密钥、模型白名单、请求日志、局域网共享一页搞定；状态通过 `page/data.js` 快照刷新，操作通过 `magpie.options` 请求交接。
+- **隧道网络实时波动** — 插件每 5 秒探测一次 `<隧道地址>/portal-hub/health`，看板绘制延迟曲线、移动平均、渐变面积与失败点，显示当前 / 平均 / 峰值 / 抖动 / 成功率；支持 60 秒 / 5 分钟 / 15 分钟窗口与悬停提示，手动停止隧道服务后自动暂停采样。
+- **看板直接启停隧道服务** — 看板 `cloudflared 服务` 指标卡与快捷操作通栏磁贴可直接启动 / 停止本机隧道服务，沿用确认弹窗与 UAC 提权流程，服务页保留完整启停、重启、修复与自动维护。
 - **Gradio 实验隧道（可选）** — 面板可切到 Gradio 公共中继（`gradio.live`），地址随机、约1周失效，仅作临时备用；默认不启用。
 - **固定密钥（`ph-…`）** — 插件自签发，密钥固定不变，只有点「重新生成」才换，旧密钥立即失效。每个密钥=一个客户端身份，用于日志归属与调用计数。
 - **模型白名单** — 面板扫描 Magpie 已启用模型（带 免费 / 倍率 / 上下文 徽标），勾选哪些模型允许走隧道；反代对推理端点强制校验，未在白名单 → `403`。
@@ -76,9 +80,15 @@ magpie plugin add magpie-portal-hub
 也可以锁定版本，或从 Git / 本地目录安装：
 
 ```bash
-magpie plugin add magpie-portal-hub@0.2.6
-magpie plugin add github:likou123/magpie-portal-hub
+magpie plugin add magpie-portal-hub@1.4.3
+magpie plugin add github:smrsmr/magpie-portal-hub
 magpie plugin add ./magpie-portal-hub
+```
+
+更新已安装插件：
+
+```bash
+magpie plugin update
 ```
 
 安装后在 Magpie → 供应商 → **鹊枢** → 点击 **启用 Portal Hub（一键）**（OAuth 形态一键启用，不弹浏览器、不需要输入任何东西）。
@@ -112,7 +122,7 @@ magpie plugin add ./magpie-portal-hub
 - **隧道网络实时波动**：后台每 5 秒探测一次 `<隧道地址>/portal-hub/health`（成功以 HTTP 200 判定），记录延迟、状态与时间，保留最近 180 个样本并持久化到 `~/.cache/magpie/portal-hub-net.json`；快照 `net` 字段提供样本、采样间隔、来源、暂停状态与统计（当前 / 平均 / 峰值 / 抖动 / 成功率）。看板图表绘制延迟曲线、移动平均、渐变面积与失败点，支持 60 秒 / 5 分钟 / 15 分钟窗口和悬停提示；手动停止隧道服务后自动暂停采样；探测成功时同步隧道在线状态，避免热重载后的离线误报。
 - **看板服务启停**：`cloudflared 服务` 指标卡内提供「启动 / 停止」按钮，快捷操作区提供通栏服务启停磁贴；沿用确认弹窗与 UAC 提权流程，服务页保留完整的启动 / 停止 / 重启 / 修复磁贴与自动维护开关。
 - **一次性明文**：创建/重新生成密钥、重置/查看 LAN 网关密钥的明文只保存在插件进程内存中，合并到快照里最多 60 秒，不写入 `portal-hub-page-state.json`；过期后自动消失。
-- **请求保护**：请求 `id` 去重、10 分钟有效期、处理中标记（中断后不自动重放）；同一时间只允许一个待确认请求，过期后可“解除锁定”。
+- **请求保护**：请求 `id` 去重、10 分钟有效期、处理中标记（中断后不自动重放）；同一时间只允许一个待确认请求，过期后可“解除锁定”。密钥操作使用独立的 `keyId` 载荷字段，不覆盖请求 `id`，避免回执 ID 不匹配导致页面 pending 锁死。
 - **快照写入边界**：运行态中只有 `page/data.js` 是插件目录内文件（用于页面读取，已 `gitignore` 且 npm 打包排除）；其他配置/密钥/日志/服务结果仍在 `~/.cache/magpie` 与 `~/.config/magpie`。
 - **高级入口**：页面顶部「打开独立面板」可打开浏览器面板 `127.0.0.1:3455`，用于二维码、密钥图标上传、复制现有 LAN 网关密钥等；面板与页面共用 `control.mjs` 中的控制逻辑。
 
@@ -357,7 +367,7 @@ lan.mjs        局域网共享读写
 panel.mjs      本地 Web 面板（页面 + /api/* 路由）
 page/          Magpie 组件页面（index.html / style.css / requests.js / app.js / icon.svg）
 assets/        portal-hub.png（图标）、qrcode.js（MIT，二维码生成）
-test/          node:test 自动化测试（页面请求 / 快照脱敏等）
+test/          node:test 自动化测试（页面请求 / 密钥操作 / 网络采样 / 反代重试等）
 ```
 
 **语法检查**（提交前必做；注意：`node --check` 只查语法，**查不出未定义标识符**）
@@ -422,9 +432,11 @@ node --input-type=module -e "import('./index.mjs').then(m => console.log(Object.
 
 ## English
 
-Portal Hub is a Magpie provider plugin that exposes your local Magpie gateway (`127.0.0.1:3425`) to phones, external agents and third-party OpenAI-compatible clients. It runs a local reverse proxy on `127.0.0.1:3486` with fixed `ph-…` keys, a model allowlist and request logging, then publishes it over a Cloudflare tunnel or LAN. A local web panel on `127.0.0.1:3455` (fallback `3456`) manages tunnels, keys, allowlists, LAN sharing and logs.
+**鹊枢 (Portal Hub)** is a Magpie provider plugin that exposes your local Magpie gateway (`127.0.0.1:3425`) to phones, external agents and third-party OpenAI-compatible clients. It runs a local reverse proxy on `127.0.0.1:3486` with fixed `ph-…` keys, a model allowlist and request logging, then publishes it over a Cloudflare tunnel (permanent domain or temporary `trycloudflare.com` tunnel) or LAN.
 
-**Quick start:** place this folder in your Magpie plugins directory, enable *鹊枢* in Magpie, open the panel, then use `<tunnel>/v1` plus a `ph-…` key in any OpenAI-compatible client. The key is shown **once** — copy it before closing the dialog.
+It ships a built-in Magpie page **鹊枢** in a Xiaomi HyperOS-inspired style — with a live tunnel latency chart (5-second health probes, 60s / 5m / 15m windows, moving average and failure points), start/stop controls for the local `cloudflared` service on the dashboard, fixed-key management, model allowlist, request logs and LAN sharing — plus a local web panel on `127.0.0.1:3455` (fallback `3456`) for QR codes, key icons and advanced settings.
+
+**Quick start:** install with `magpie plugin add magpie-portal-hub` (or `github:smrsmr/magpie-portal-hub`), enable *鹊枢* in Magpie, open the built-in page or local panel, then use `<tunnel>/v1` plus a `ph-…` key in any OpenAI-compatible client. The key is shown **once** — copy it before closing the dialog.
 
 **Disclaimer:** This is an unofficial third-party plugin, not affiliated with or endorsed by Magpie, Cloudflare, Gradio, or Hugging Face. The Gradio tunnel is an experimental fallback that relays local traffic through third-party public infrastructure; its address is random and expires in about a week, and it may be rate-limited or unavailable. Use it for temporary testing only. The software is provided "as is" under the MIT License, without warranties of any kind; use at your own risk and comply with the terms of the services you use.
 
