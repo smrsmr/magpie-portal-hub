@@ -21,7 +21,7 @@ process.env.PORTAL_HUB_CF_CONFIG = join(tempHome, ".cloudflared", "config.yml");
 process.env.PORTAL_HUB_PAGE_DATA = pageDataFile;
 process.env.PORTAL_HUB_PAGE_STATE = pageStateFile;
 process.env.PORTAL_HUB_NET_STATE = netStateFile;
-process.env.PORTAL_HUB_PAGE_SECRET_TTL = "50";
+process.env.PORTAL_HUB_PAGE_SECRET_TTL = "200";
 
 mkdirSync(join(tempHome, ".cache", "magpie"), { recursive: true });
 
@@ -103,7 +103,7 @@ test("key-create produces masked keys, ephemeral secret expires, and state never
   assert.ok(snap.receipts[0].secret === secret, "active ephemeral secret should be visible briefly");
   assert.ok(snap.receipts[0].secretUntil > Date.now());
 
-  await new Promise((r) => setTimeout(r, 90));
+  await new Promise((r) => setTimeout(r, 320));
   await page.scheduleSnapshot(true);
   snap = readSnapshotFile();
   const receiptAfter = snap.receipts.find((r) => r.id === id);
@@ -248,4 +248,156 @@ test("net probe samples health endpoint, persists samples and pauses when servic
     page.stopNetProbe();
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test("key actions use keyId without colliding with request id", async () => {
+  const createId = "req_key_create_0002";
+  const created = await page.handlePageRequest({
+    id: createId,
+    action: "key-create",
+    at: Date.now(),
+    name: "冲突测试",
+  });
+  assert.equal(created.ok, true);
+
+  const keysFile = join(tempHome, ".cache", "magpie", "portal-hub-keys.json");
+  const keys = JSON.parse(readFileSync(keysFile, "utf8"));
+  const target = keys.find((k) => k.name === "冲突测试");
+  assert.ok(target, "created key should exist");
+
+  // 请求 id 与密钥 id 必须相互独立：回执 id 应等于请求 id，而不是密钥 id
+  const regenId = "req_key_regen_0001";
+  const regen = await page.handlePageRequest({
+    id: regenId,
+    action: "key-regenerate",
+    at: Date.now(),
+    keyId: target.id,
+  });
+  assert.equal(regen.ok, true);
+  assert.equal(regen.id, regenId);
+  assert.notEqual(regen.id, target.id);
+  const snap1 = page.buildPageSnapshot();
+  const regenSnap1 = (snap1.receipts || []).find((r) => r.id === regenId);
+  assert.ok(regenSnap1 && typeof regenSnap1.secret === "string" && regenSnap1.secret.startsWith("ph-"),
+    "regenerated secret should be exposed once via snapshot under request id");
+
+  // 同一个密钥用新请求 id 再次重新生成应能再次执行（不被旧回执误判为重复请求）
+  const regen2Id = "req_key_regen_0002";
+  const regen2 = await page.handlePageRequest({
+    id: regen2Id,
+    action: "key-regenerate",
+    at: Date.now(),
+    keyId: target.id,
+  });
+  assert.equal(regen2.ok, true);
+  assert.equal(regen2.id, regen2Id);
+  const snap2 = page.buildPageSnapshot();
+  const regenSnap2 = (snap2.receipts || []).find((r) => r.id === regen2Id);
+  assert.ok(regenSnap2 && regenSnap2.secret);
+  assert.notEqual(regenSnap2.secret, regenSnap1.secret);
+
+  // 重命名 / 删除同样使用 keyId
+  const renameId = "req_key_rename_0001";
+  const renamed = await page.handlePageRequest({
+    id: renameId,
+    action: "key-rename",
+    at: Date.now(),
+    keyId: target.id,
+    name: "冲突测试改名",
+  });
+  assert.equal(renamed.ok, true);
+  assert.equal(renamed.id, renameId);
+
+  const deleteId = "req_key_delete_0001";
+  const deleted = await page.handlePageRequest({
+    id: deleteId,
+    action: "key-delete",
+    at: Date.now(),
+    keyId: target.id,
+  });
+  assert.equal(deleted.ok, true);
+  assert.equal(deleted.id, deleteId);
+
+  const afterKeys = JSON.parse(readFileSync(keysFile, "utf8"));
+  assert.ok(!afterKeys.some((k) => k.id === target.id), "deleted key should be removed");
+
+  // 缺少 keyId 时应明确拒绝，而不是误用请求 id
+  const missing = page.validatePageRequest({
+    id: "req_key_missing_0001",
+    action: "key-regenerate",
+    at: Date.now(),
+  });
+  assert.equal(missing.ok, false);
+  assert.match(missing.error, /密钥 ID 无效/);
+});
+
+test("requests.js keeps reserved envelope fields from being overwritten by payload", async () => {
+  const { readFileSync: read } = await import("node:fs");
+  const vm = await import("node:vm");
+  const source = read(new URL("../page/requests.js", import.meta.url), "utf8");
+  let captured = null;
+  const context = vm.createContext({
+    globalThis: {},
+    crypto: globalThis.crypto,
+    Date,
+    Object,
+    Map,
+    Set,
+    Array,
+    Uint8Array,
+    Promise,
+    Error,
+    Math,
+    String,
+    Number,
+    setTimeout,
+    clearTimeout,
+  });
+  context.globalThis = context;
+  vm.runInContext(source, context);
+  const req = context.PHRequests({
+    options: {
+      get: async () => ({ request: { id: "old" } }),
+      set: async (opts) => { captured = opts; return opts; },
+    },
+  });
+  const sent = await req.send("key-regenerate", { keyId: "k1", id: "evil", action: "hack", at: 1 });
+  assert.ok(captured && captured.request);
+  assert.equal(captured.request.id, sent.id);
+  assert.notEqual(captured.request.id, "evil");
+  assert.equal(captured.request.action, "key-regenerate");
+  assert.equal(captured.request.keyId, "k1");
+  assert.ok(captured.request.at > 1);
+  assert.equal(captured.request.id.length, 32);
+});
+
+test("requests.js observeSnapshot can recover receipt by action + requestAt", async () => {
+  const { readFileSync: read } = await import("node:fs");
+  const vm = await import("node:vm");
+  const source = read(new URL("../page/requests.js", import.meta.url), "utf8");
+  const context = vm.createContext({
+    globalThis: {},
+    crypto: globalThis.crypto,
+    Date, Object, Map, Set, Array, Uint8Array, Promise, Error, Math, String, Number,
+    setTimeout, clearTimeout,
+  });
+  context.globalThis = context;
+  vm.runInContext(source, context);
+  const req = context.PHRequests({
+    options: {
+      get: async () => ({}),
+      set: async (opts) => opts,
+    },
+  });
+  const pending = req.send("key-regenerate", { keyId: "k1" });
+  await Promise.resolve();
+  const p = req.status().pending;
+  assert.ok(p, "pending should be set synchronously");
+  // 模拟旧版本回执 id 与请求 id 不一致但 action/requestAt 相同
+  const receipt = req.observeSnapshot({
+    receipts: [{ id: "different_id_1234", action: "key-regenerate", requestAt: p.at, ok: true, message: "ok" }],
+  });
+  assert.ok(receipt && receipt.ok === true);
+  assert.equal(req.status().pending, null);
+  await pending.catch(() => {});
 });

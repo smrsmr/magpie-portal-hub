@@ -337,16 +337,16 @@ function cleanPayload(action, request) {
     }
     case "key-regenerate":
     case "key-delete": {
-      const id = str(request.id, 100);
-      if (!id) return { error: "密钥 ID 无效" };
-      return { payload: { id } };
+      const keyId = str(request.keyId, 100);
+      if (!keyId) return { error: "密钥 ID 无效" };
+      return { payload: { keyId } };
     }
     case "key-rename": {
-      const id = str(request.id, 100);
+      const keyId = str(request.keyId, 100);
       const name = str(request.name, 60);
-      if (!id) return { error: "密钥 ID 无效" };
+      if (!keyId) return { error: "密钥 ID 无效" };
       if (!name) return { error: "名称不能为空" };
-      return { payload: { id, name } };
+      return { payload: { keyId, name } };
     }
     default:
       return { payload: {} };
@@ -453,16 +453,16 @@ async function dispatchPageAction({ action, payload }) {
         return { ok: true, message: `已签发密钥「${r.name}」，明文仅显示一次`, secret: r.secret };
       }
       case "key-regenerate": {
-        const r = regenerateKey(payload.id);
+        const r = regenerateKey(payload.keyId);
         if (!r.ok) return { ok: false, message: r.error || "重新生成失败" };
         return { ok: true, message: "密钥已重新生成，明文仅显示一次", secret: r.secret };
       }
       case "key-rename": {
-        const r = renameKey(payload.id, payload.name);
+        const r = renameKey(payload.keyId, payload.name);
         return r.ok ? { ok: true, message: "密钥已重命名" } : { ok: false, message: r.error || "重命名失败" };
       }
       case "key-delete": {
-        deleteKey(payload.id);
+        deleteKey(payload.keyId);
         return { ok: true, message: "密钥已删除" };
       }
       case "logs-clear": {

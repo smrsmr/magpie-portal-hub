@@ -17,7 +17,7 @@ Portal Hub 是 Magpie 的一个**供应商类型插件**。它不提供模型，
 
 > 徽章说明：本项目尚无 CI workflow，因此**不提供构建状态徽章**；npm 徽章取自 registry，License 徽章指向仓库根目录的 `LICENSE`（MIT）。
 
-> **1.4.2 更新**：Magpie 中插件/页面名称精简为「鹊枢」（原「Portal Hub · 鹊枢」）；其余同 1.4.1 / 1.4.0。详见 [CHANGELOG.md](CHANGELOG.md)。
+> **1.4.3 更新**：修复密钥「重新生成 / 重命名 / 删除」时请求 `id` 被载荷覆盖导致页面 pending 锁死、卡住的问题；其余同 1.4.2 / 1.4.1 / 1.4.0。详见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 打开控制面板（最便携）
 

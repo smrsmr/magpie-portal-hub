@@ -62,7 +62,18 @@
     function observeSnapshot(snap) {
       rememberReceipts(snap);
       if (!pending) return null;
-      const r = receipts.get(pending.id);
+      let r = receipts.get(pending.id);
+      if (!r) {
+        // 兜底：若历史版本或异常载荷导致回执 id 与请求 id 不一致，
+        // 用 action + requestAt 唯一匹配，避免 pending 永久锁死页面。
+        for (const candidate of receipts.values()) {
+          if (candidate && candidate.action === pending.action
+              && Number(candidate.requestAt) === Number(pending.at)) {
+            r = candidate;
+            break;
+          }
+        }
+      }
       if (!r) return null;
       pending = null;
       emit();
@@ -92,7 +103,13 @@
       if (sending) throw new Error("正在提交，请稍候");
       if (pending && Date.now() < pending.at + maxAge) throw new Error("请先确认上一次请求的状态");
       const id = randomId();
-      const request = Object.assign({ id, action, at: Date.now() }, payload || {});
+      const extra = payload && typeof payload === "object" ? Object.assign({}, payload) : {};
+      // 保留字段不能被业务载荷覆盖：例如密钥操作的 keyId 不能覆盖请求 id，
+      // 否则回执 id 会与请求 id 不一致，页面 pending 永远等不到结果而锁死。
+      delete extra.id;
+      delete extra.action;
+      delete extra.at;
+      const request = Object.assign(extra, { id, action, at: Date.now() });
       sending = true;
       pending = { id, at: request.at, action };
       emit();

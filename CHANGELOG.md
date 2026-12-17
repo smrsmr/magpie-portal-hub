@@ -1,5 +1,15 @@
 # 更新记录
 
+## 1.4.3 — 2026-12-17
+
+**修复密钥重新生成 / 重命名 / 删除导致页面卡死**
+
+- 根因：`page/requests.js` 用 `Object.assign({ id, action, at }, payload)` 拼装请求，密钥操作的载荷 `{ id: k.id }` 覆盖了请求唯一 `id`；后端又用 `request.id` 当密钥 ID，导致回执 `id` 等于密钥 ID 而非页面 pending 的请求 ID。页面永远等不到匹配回执，进入 pending 锁定状态（按钮全部禁用、约 10 分钟后才能解除），看起来像「卡死」；同时同一密钥再次操作会被旧回执去重拦截。
+- `page/requests.js`：业务载荷改为先拷贝并删除保留字段 `id` / `action` / `at`，再由信封字段覆盖，确保请求 `id` 不被载荷篡改。
+- `page/app.js` + `page.mjs`：密钥操作（重新生成 / 重命名 / 删除）载荷改用 `keyId` 传递密钥 ID，与请求 `id` 彻底分离；`cleanPayload` 与 `dispatchPageAction` 同步改为校验 / 使用 `keyId`。
+- 新增测试：密钥重新生成两次 / 重命名 / 删除的回执 `id` 与请求 `id` 一致；`requests.js` 保留字段防覆盖测试。
+- 版本升至 `1.4.3`。
+
 ## 1.4.2 — 2026-12-15
 
 **Magpie 中插件/页面名称精简为「鹊枢」**

@@ -1322,7 +1322,7 @@
           if (name == null) return;
           const trimmed = name.trim();
           if (!trimmed || trimmed === k.name) return;
-          await confirmAndSubmit("key-rename", { id: k.id, name: trimmed });
+          await confirmAndSubmit("key-rename", { keyId: k.id, name: trimmed });
         });
         append(titleRow, nameBtn, " ", pill(((k.callCount || 0)) + " 次调用", ""));
         const sub = el("div", "row-sub key-mask-row");
@@ -1338,13 +1338,13 @@
           if (name == null) return;
           const trimmed = name.trim();
           if (!trimmed || trimmed === k.name) return;
-          await confirmAndSubmit("key-rename", { id: k.id, name: trimmed });
+          await confirmAndSubmit("key-rename", { keyId: k.id, name: trimmed });
         }, "edit");
         renameBtn.setAttribute("aria-label", "重命名");
         renameBtn.title = "重命名";
         renameBtn.disabled = locked;
         const regenBtn = btn("重新生成", "sm", async () => {
-          await confirmAndSubmit("key-regenerate", { id: k.id }, {
+          await confirmAndSubmit("key-regenerate", { keyId: k.id }, {
             title: "重新生成密钥？",
             body: "旧密钥将立即失效，正在使用它的客户端需要更新配置。",
             okLabel: "重新生成",
@@ -1353,7 +1353,7 @@
         });
         regenBtn.disabled = locked;
         const delBtn = btn("", "sm danger", async () => {
-          await confirmAndSubmit("key-delete", { id: k.id }, {
+          await confirmAndSubmit("key-delete", { keyId: k.id }, {
             title: "删除密钥？",
             body: "「" + (k.name || k.id) + "」将立即失效，此操作不可撤销。",
             okLabel: "删除",
