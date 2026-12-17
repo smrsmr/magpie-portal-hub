@@ -1287,7 +1287,7 @@
     row.style.marginBottom = "12px";
     const nameInput = el("input", "input");
     nameInput.type = "text";
-    nameInput.placeholder = "新客户端名称（如 手机 / LoopForge）";
+    nameInput.placeholder = "新客户端名称（如 手机 / 平板）";
     nameInput.setAttribute("aria-label", "新客户端名称");
     const createBtn = btn("签发新密钥", "primary", async () => {
       await confirmAndSubmit("key-create", { name: nameInput.value.trim() });

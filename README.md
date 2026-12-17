@@ -19,7 +19,23 @@
 
 > 徽章说明：本项目尚无 CI workflow，因此**不提供构建状态徽章**；npm 徽章取自 registry，License 徽章指向仓库根目录的 `LICENSE`（MIT）。
 
-> **当前版本 1.4.3**：内置 Magpie 页面升级为**小米 HyperOS 风格**，新增**隧道网络实时波动图表**与**看板服务启停**；Magpie 中插件 / 页面名称精简为「**鹊枢**」；修复密钥「重新生成 / 签发」时请求 `id` 被载荷覆盖导致页面卡死；修复插件更新/重载时反代端口占用导致隧道 502，以及快捷操作磁贴文字粘连。详见 [CHANGELOG.md](CHANGELOG.md)。
+> **当前版本 1.4.4**：内置 Magpie 页面升级为**小米 HyperOS 风格**，新增**隧道网络实时波动图表**与**看板服务启停**；Magpie 中插件 / 页面名称精简为「**鹊枢**」；修复密钥「重新生成 / 签发」时请求 `id` 被载荷覆盖导致页面卡死；修复插件更新/重载时反代端口占用导致隧道 502，以及快捷操作磁贴文字粘连；README 补充脱敏页面截图。详见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 插件页面截图
+
+> 以下截图均使用**演示数据**拍摄：域名 `gw.example.com`、客户端「示例客户端 / 测试设备」、示例密钥掩码与测试网 IP，不含任何真实配置或密钥。
+
+<p align="center">
+  <img src="assets/page-dashboard.png" width="760" alt="鹊枢 Magpie 组件页面：看板、指标卡与隧道网络实时波动图">
+</p>
+
+<p align="center">
+  <img src="assets/page-service.png" width="760" alt="鹊枢 Magpie 组件页面：cloudflared 服务启停与自动维护">
+</p>
+
+<p align="center">
+  <img src="assets/page-keys.png" width="760" alt="鹊枢 Magpie 组件页面：固定密钥管理">
+</p>
 
 ## 打开控制面板（最便携）
 
@@ -366,7 +382,7 @@ requests.mjs   请求日志 JSONL + Agent 图标 / 重命名
 lan.mjs        局域网共享读写
 panel.mjs      本地 Web 面板（页面 + /api/* 路由）
 page/          Magpie 组件页面（index.html / style.css / requests.js / app.js / icon.svg）
-assets/        portal-hub.png（图标）、qrcode.js（MIT，二维码生成）
+assets/        portal-hub.png（图标）、page-*.png（页面截图）、qrcode.js（MIT，二维码生成）
 test/          node:test 自动化测试（页面请求 / 密钥操作 / 网络采样 / 反代重试等）
 ```
 
