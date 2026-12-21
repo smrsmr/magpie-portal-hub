@@ -23,7 +23,7 @@ import { tunnelState, PROXY_PORT, cfStatus, CF_INSTALL_PATH, CF_PROXY } from "./
 import { gradioStatus } from "./gradio.mjs";
 import { getProxyStatus } from "./proxy.mjs";
 import { loadConfig, saveConfig, scanModels, ctxLabel } from "./models.mjs";
-import { listKeys, createKey, regenerateKey, renameKey, deleteKey, setKeyIcon } from "./keys.mjs";
+import { listKeys, createKey, regenerateKey, renameKey, deleteKey, setKeyIcon, revealKey } from "./keys.mjs";
 import { recentCalls, clearRequests, installIcon, setAgentIcon, renameAgent } from "./requests.mjs";
 import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret, detectLanIp } from "./lan.mjs";
 import { serviceStatus, refreshServiceStatus, controlService, repairService } from "./cfservice.mjs";
@@ -346,6 +346,10 @@ async function handleApi(req, res, url) {
   if (method === "POST" && p === "/api/keys/regenerate") {
     const body = await readJsonBody(req);
     return json(res, regenerateKey(body.id));
+  }
+  if (method === "POST" && p === "/api/keys/reveal") {
+    const body = await readJsonBody(req);
+    return json(res, revealKey(body.id));
   }
   if (method === "POST" && p === "/api/keys/rename") {
     const body = await readJsonBody(req);
@@ -1465,7 +1469,7 @@ input[type="checkbox"] {
         </button>
       </div>
 
-      <p class="hint" style="margin-bottom:8px">密钥仅在创建/重新生成时显示一次；列表只显示头尾掩码，重新生成会使旧密钥立即失效。</p>
+      <p class="hint" style="margin-bottom:8px">密钥列表默认只显示头尾掩码，可点击「查看」临时显示明文；重新生成会使旧密钥立即失效。</p>
 
       <div class="table-wrap">
         <table class="tbl" id="keys-table">
@@ -1475,7 +1479,7 @@ input[type="checkbox"] {
               <th style="width:22%">名称</th>
               <th style="width:40%">密钥</th>
               <th class="num" style="width:64px">调用</th>
-              <th class="actions" style="width:180px"></th>
+              <th class="actions" style="width:220px"></th>
             </tr>
           </thead>
           <tbody id="keys"></tbody>
@@ -1611,7 +1615,7 @@ input[type="checkbox"] {
 <div class="modal-backdrop" id="secret-modal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="secret-title">
     <h3 id="secret-title">新密钥</h3>
-    <p class="hint">该密钥仅能被复制一次，关闭后将无法再次查看。请立即复制并妥善保存。</p>
+    <p class="hint">密钥明文仅在本次弹窗中临时显示，且只能复制一次。关闭后可再次点击「查看」重新读取。</p>
     <div class="secret-box" id="secret-value"></div>
     <div class="modal-actions">
       <button class="btn" type="button" id="secret-close">关闭</button>
@@ -1834,7 +1838,7 @@ input[type="checkbox"] {
       await navigator.clipboard.writeText(SECRET_TMP);
       $("secret-copy").disabled = true;
       $("secret-copy").textContent = "已复制";
-      $("secret-note").textContent = "已复制。关闭后将无法再次查看。";
+      $("secret-note").textContent = "已复制，密钥已隐藏。";
       $("secret-value").textContent = "已复制，密钥已隐藏";
       SECRET_TMP = null;
     } catch (e) {
@@ -2018,6 +2022,7 @@ input[type="checkbox"] {
         '<td><span class="mono">' + k.masked + '</span></td><td class="num">' + (k.callCount || 0) + '</td>' +
         '<td class="actions">' +
         '<button class="btn" type="button" data-kicon="' + k.id + '">换图标</button> ' +
+        '<button class="btn" type="button" data-kreveal="' + k.id + '">查看</button> ' +
         '<button class="btn" type="button" data-kregen="' + k.id + '">重新生成</button> ' +
         '<button class="btn" type="button" data-kdel="' + k.id + '">删除</button></td></tr>';
     }).join("") || '<tr><td colspan="5" class="muted">暂无</td></tr>';
@@ -2256,6 +2261,12 @@ input[type="checkbox"] {
       };
       input.click();
       return;
+    }
+
+    if (t.getAttribute("data-kreveal")) {
+      const r = await post("/api/keys/reveal", { id: t.getAttribute("data-kreveal") });
+      if (r && r.ok && r.secret) showSecret(r.secret, "密钥 · " + (r.name || ""));
+      else toast(r && r.error ? r.error : "读取密钥失败");
     }
 
     if (t.getAttribute("data-kregen")) {

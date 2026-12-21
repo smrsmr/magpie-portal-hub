@@ -331,6 +331,35 @@ test("key actions use keyId without colliding with request id", async () => {
   assert.match(missing.error, /密钥 ID 无效/);
 });
 
+test("key-reveal returns the stored secret ephemerally with request id", async () => {
+  const createId = "req_key_create_0003";
+  const created = await page.handlePageRequest({ id: createId, action: "key-create", at: Date.now(), name: "查看测试" });
+  assert.equal(created.ok, true);
+  const keys = JSON.parse(readFileSync(join(tempHome, ".cache", "magpie", "portal-hub-keys.json"), "utf8"));
+  const target = keys.find((k) => k.name === "查看测试");
+  assert.ok(target, "created key should exist");
+
+  const revealId = "req_key_reveal_0001";
+  const revealed = await page.handlePageRequest({ id: revealId, action: "key-reveal", at: Date.now(), keyId: target.id });
+  assert.equal(revealed.ok, true);
+  assert.equal(revealed.id, revealId);
+  assert.equal(revealed.secret, undefined, "receipt persisted to state must not contain secret");
+  const snap = page.buildPageSnapshot();
+  const receipt = (snap.receipts || []).find((r) => r.id === revealId);
+  assert.ok(receipt && receipt.secret === target.secret, "revealed secret should match stored secret");
+  assert.ok(receipt.secretUntil > Date.now());
+  const snapKey = snap.keys.find((k) => k.id === target.id);
+  assert.equal(snapKey.secret, undefined, "keys list in snapshot must stay masked");
+
+  const missingKey = await page.handlePageRequest({ id: "req_key_reveal_0002", action: "key-reveal", at: Date.now(), keyId: "nope" });
+  assert.equal(missingKey.ok, false);
+  assert.match(missingKey.message, /不存在/);
+
+  const missingParam = page.validatePageRequest({ id: "req_key_reveal_0003", action: "key-reveal", at: Date.now() });
+  assert.equal(missingParam.ok, false);
+  assert.match(missingParam.error, /密钥 ID 无效/);
+});
+
 test("requests.js keeps reserved envelope fields from being overwritten by payload", async () => {
   const { readFileSync: read } = await import("node:fs");
   const vm = await import("node:vm");

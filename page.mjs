@@ -22,7 +22,7 @@ import { loadConfig, saveConfig, scanModels } from "./models.mjs";
 import { tunnelState, saveTunnelState, log } from "./tunnel.mjs";
 import { getProxyStatus } from "./proxy.mjs";
 import { gradioStatus } from "./gradio.mjs";
-import { listKeys, createKey, regenerateKey, renameKey, deleteKey } from "./keys.mjs";
+import { listKeys, createKey, regenerateKey, renameKey, deleteKey, revealKey } from "./keys.mjs";
 import { recentCalls, clearRequests } from "./requests.mjs";
 import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret } from "./lan.mjs";
 import { serviceStatus, controlService, repairService } from "./cfservice.mjs";
@@ -63,6 +63,7 @@ const ACTION_LIST = [
   "models-refresh",
   "key-create",
   "key-regenerate",
+  "key-reveal",
   "key-rename",
   "key-delete",
   "logs-clear",
@@ -336,6 +337,7 @@ function cleanPayload(action, request) {
       return { payload: { name: request.name ? str(request.name, 60) || "" : "" } };
     }
     case "key-regenerate":
+    case "key-reveal":
     case "key-delete": {
       const keyId = str(request.keyId, 100);
       if (!keyId) return { error: "密钥 ID 无效" };
@@ -456,6 +458,11 @@ async function dispatchPageAction({ action, payload }) {
         const r = regenerateKey(payload.keyId);
         if (!r.ok) return { ok: false, message: r.error || "重新生成失败" };
         return { ok: true, message: "密钥已重新生成，明文仅显示一次", secret: r.secret };
+      }
+      case "key-reveal": {
+        const r = revealKey(payload.keyId);
+        if (!r.ok) return { ok: false, message: r.error || "读取密钥失败" };
+        return { ok: true, message: `已读取密钥「${r.name}」，明文仅临时显示一次`, secret: r.secret };
       }
       case "key-rename": {
         const r = renameKey(payload.keyId, payload.name);

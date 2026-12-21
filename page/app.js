@@ -34,6 +34,7 @@
     "models-refresh": "刷新模型",
     "key-create": "签发密钥",
     "key-regenerate": "重新生成密钥",
+    "key-reveal": "查看密钥",
     "key-rename": "重命名密钥",
     "key-delete": "删除密钥",
     "logs-clear": "清空日志",
@@ -46,6 +47,7 @@
   const SECRET_TITLES = {
     "key-create": "新密钥（仅显示一次）",
     "key-regenerate": "重新生成的密钥（仅显示一次）",
+    "key-reveal": "密钥明文（仅临时显示一次）",
     "lan-key-reset": "新的 LAN 网关密钥（仅显示一次）",
     "lan-key-reveal": "LAN 网关密钥（仅显示一次）",
   };
@@ -247,13 +249,13 @@
   function updateSecretNote() {
     if (!state.secretModal) return;
     if (state.secretCopied) {
-      $("ph-secret-note").textContent = "已复制。关闭后将无法再次查看。";
+      $("ph-secret-note").textContent = "已复制。关闭后明文将从弹窗隐藏。";
       return;
     }
     const left = Math.max(0, Math.round((state.secretModal.until - Date.now()) / 1000));
     $("ph-secret-note").textContent = left > 0
-      ? "明文仅显示一次，约 " + left + " 秒后自动从快照移除。"
-      : "一次性明文已过期，请重新操作生成。";
+      ? "明文仅临时显示一次，约 " + left + " 秒后自动从快照移除。"
+      : "明文已过期，请重新点击「查看」或重新生成。";
   }
 
   function showSecretModal(receipt) {
@@ -298,7 +300,7 @@
         $("ph-secret-value").textContent = "已过期";
         $("ph-secret-copy").disabled = true;
       }
-      $("ph-secret-note").textContent = "一次性明文已过期或已移除，请重新操作生成。";
+      $("ph-secret-note").textContent = "明文已过期或已移除，请重新查看或操作生成。";
       return;
     }
     state.secretModal.secret = found.secret;
@@ -1279,7 +1281,7 @@
     const headLeft = el("div");
     const title = el("h2", "card-title");
     append(title, icon("shield"), " 固定密钥");
-    headLeft.append(title, el("p", "card-sub", "每个密钥 = 一个客户端身份；明文只在创建 / 重新生成时显示一次。"));
+    headLeft.append(title, el("p", "card-sub", "每个密钥 = 一个客户端身份；点击眼睛图标可查看明文（仅临时显示一次）。"));
     head.append(headLeft, pill(((s.keys && s.keys.length) || 0) + " 个客户端", "ok"));
     card.append(head);
 
@@ -1343,6 +1345,12 @@
         renameBtn.setAttribute("aria-label", "重命名");
         renameBtn.title = "重命名";
         renameBtn.disabled = locked;
+        const revealBtn = btn("", "sm ghost", async () => {
+          await confirmAndSubmit("key-reveal", { keyId: k.id });
+        }, "eye");
+        revealBtn.setAttribute("aria-label", "查看密钥");
+        revealBtn.title = "查看密钥";
+        revealBtn.disabled = locked;
         const regenBtn = btn("重新生成", "sm", async () => {
           await confirmAndSubmit("key-regenerate", { keyId: k.id }, {
             title: "重新生成密钥？",
@@ -1363,7 +1371,7 @@
         delBtn.setAttribute("aria-label", "删除");
         delBtn.title = "删除";
         delBtn.disabled = locked;
-        side.append(renameBtn, regenBtn, delBtn);
+        side.append(renameBtn, revealBtn, regenBtn, delBtn);
         rowEl.append(main, side);
         list.append(rowEl);
       });

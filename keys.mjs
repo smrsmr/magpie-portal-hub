@@ -134,6 +134,13 @@ export function getKeySecret(id) {
   return k?.secret || null;
 }
 
+// 查看明文（面板 / Magpie 页面「查看密钥」用，仅由调用方临时展示）
+export function revealKey(id) {
+  const k = loadKeys().find((x) => x.id === id);
+  if (!k || !k.secret) return { ok: false, error: "key 不存在" };
+  return { ok: true, id: k.id, name: k.name, secret: k.secret, masked: mask(k.secret) };
+}
+
 // 校验：客户端带来的 key 是否有效。命中则更新用量，返回 key 条目（供请求记录归属）。
 export function validateKey(provided) {
   if (!provided || typeof provided !== "string") return null;
