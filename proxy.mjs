@@ -48,6 +48,18 @@ export function getProxyStatus() {
   };
 }
 
+// 兼容客户端误把 Base URL 配成 https://host/v1，再拼 /v1/messages 得到 /v1/v1/... 的情况。
+// 只折叠重复的 /v1 前缀，不改动其他路径。
+export function normalizeProxyPath(pathname) {
+  let p = String(pathname || "/");
+  while (p.startsWith("/v1/v1")) {
+    if (p === "/v1/v1") return "/v1";
+    if (p.startsWith("/v1/v1/")) { p = p.slice(3); continue; }
+    break;
+  }
+  return p;
+}
+
 // 从请求里抽取 portal-hub key（兼容多种客户端习惯）
 function extractKey(req, url) {
   const h = req.headers || {};
@@ -151,6 +163,9 @@ async function handleRequest(req, res) {
   {
     const startedAt = Date.now();
     const url = new URL(req.url, `http://127.0.0.1:${PROXY_PORT}`);
+    const rawPath = url.pathname;
+    const normalizedPath = normalizeProxyPath(rawPath);
+    if (normalizedPath !== rawPath) url.pathname = normalizedPath;
     const ua = req.headers["user-agent"] || "";
     const ip = req.socket?.remoteAddress || "";
 

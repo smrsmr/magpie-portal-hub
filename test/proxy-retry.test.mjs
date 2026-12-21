@@ -78,3 +78,12 @@ test("proxy keeps retrying while port is busy and recovers after release", async
   assert.equal(stopped.running, false);
   assert.equal(stopped.retrying, false);
 });
+
+test("proxy normalizes duplicated /v1 prefix for clients with base URL ending in /v1", () => {
+  assert.equal(proxy.normalizeProxyPath("/v1/v1/messages"), "/v1/messages");
+  assert.equal(proxy.normalizeProxyPath("/v1/v1/v1/chat/completions"), "/v1/chat/completions");
+  assert.equal(proxy.normalizeProxyPath("/v1/v1"), "/v1");
+  assert.equal(proxy.normalizeProxyPath("/v1/messages"), "/v1/messages");
+  assert.equal(proxy.normalizeProxyPath("/v1/v10/messages"), "/v1/v10/messages");
+  assert.equal(proxy.normalizeProxyPath("/portal-hub/health"), "/portal-hub/health");
+});

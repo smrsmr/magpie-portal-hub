@@ -1,5 +1,14 @@
 # 更新记录
 
+## 1.5.2 — 2026-12-21
+
+**反代兼容重复的 `/v1/v1/...` 路径**
+
+- 客户端（如 Claude Code / LoopForge）把 `ANTHROPIC_BASE_URL` 配成 `https://域名/v1` 时，会拼出 `/v1/v1/messages` 并得到 404（Claude Code 可能报 `unrecognized_model`）。
+- `proxy.mjs` 新增 `normalizeProxyPath`，在鉴权、白名单校验与转发前自动折叠重复的 `/v1` 前缀（`/v1/v1/messages` → `/v1/messages`，`/v1/v1/chat/completions` → `/v1/chat/completions`），其他路径不变；请求日志记录归一化后的路径。
+- 新增单元测试覆盖重复前缀折叠与正常路径不变。
+- 版本升至 `1.5.2`。
+
 ## 1.5.1 — 2026-12-21
 
 **同步更新密钥查看相关文案，去掉「仅显示一次」表述**
