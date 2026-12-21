@@ -1611,11 +1611,11 @@ input[type="checkbox"] {
   <footer class="foot">鹊枢 — 本地控制面板</footer>
 </div>
 
-<!-- 密钥一次性展示弹窗 -->
+<!-- 密钥明文展示弹窗 -->
 <div class="modal-backdrop" id="secret-modal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="secret-title">
     <h3 id="secret-title">新密钥</h3>
-    <p class="hint">密钥明文仅在本次弹窗中临时显示，且只能复制一次。关闭后可再次点击「查看」重新读取。</p>
+    <p class="hint">密钥明文仅在本次弹窗中临时显示；关闭后可随时再次点击「查看」重新读取。</p>
     <div class="secret-box" id="secret-value"></div>
     <div class="modal-actions">
       <button class="btn" type="button" id="secret-close">关闭</button>
@@ -1838,7 +1838,7 @@ input[type="checkbox"] {
       await navigator.clipboard.writeText(SECRET_TMP);
       $("secret-copy").disabled = true;
       $("secret-copy").textContent = "已复制";
-      $("secret-note").textContent = "已复制，密钥已隐藏。";
+      $("secret-note").textContent = "已复制，密钥已隐藏；可再次点击「查看」重新读取。";
       $("secret-value").textContent = "已复制，密钥已隐藏";
       SECRET_TMP = null;
     } catch (e) {

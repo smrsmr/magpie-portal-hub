@@ -452,17 +452,17 @@ async function dispatchPageAction({ action, payload }) {
       }
       case "key-create": {
         const r = createKey(payload.name);
-        return { ok: true, message: `已签发密钥「${r.name}」，明文仅显示一次`, secret: r.secret };
+        return { ok: true, message: `已签发密钥「${r.name}」，可在弹窗中查看明文`, secret: r.secret };
       }
       case "key-regenerate": {
         const r = regenerateKey(payload.keyId);
         if (!r.ok) return { ok: false, message: r.error || "重新生成失败" };
-        return { ok: true, message: "密钥已重新生成，明文仅显示一次", secret: r.secret };
+        return { ok: true, message: "密钥已重新生成，可在弹窗中查看明文", secret: r.secret };
       }
       case "key-reveal": {
         const r = revealKey(payload.keyId);
         if (!r.ok) return { ok: false, message: r.error || "读取密钥失败" };
-        return { ok: true, message: `已读取密钥「${r.name}」，明文仅临时显示一次`, secret: r.secret };
+        return { ok: true, message: `已读取密钥「${r.name}」，明文临时显示 60 秒`, secret: r.secret };
       }
       case "key-rename": {
         const r = renameKey(payload.keyId, payload.name);
@@ -483,12 +483,12 @@ async function dispatchPageAction({ action, payload }) {
       case "lan-key-reset": {
         const r = setLanKey("");
         if (!r.ok) return { ok: false, message: r.error || "重置密钥失败" };
-        return { ok: true, message: "LAN 网关密钥已重置，新密钥仅显示一次", secret: r.secret };
+        return { ok: true, message: "LAN 网关密钥已重置，新密钥已临时显示", secret: r.secret };
       }
       case "lan-key-reveal": {
         const secret = getLanKeySecret();
         if (!secret) return { ok: false, message: "尚未设置 LAN 网关密钥" };
-        return { ok: true, message: "已读取当前 LAN 网关密钥，仅显示一次", secret };
+        return { ok: true, message: "已读取当前 LAN 网关密钥，明文临时显示 60 秒", secret };
       }
       case "open-panel": {
         const r = openPanelNow();

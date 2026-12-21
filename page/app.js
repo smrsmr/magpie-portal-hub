@@ -45,11 +45,19 @@
   };
 
   const SECRET_TITLES = {
-    "key-create": "新密钥（仅显示一次）",
-    "key-regenerate": "重新生成的密钥（仅显示一次）",
-    "key-reveal": "密钥明文（仅临时显示一次）",
-    "lan-key-reset": "新的 LAN 网关密钥（仅显示一次）",
-    "lan-key-reveal": "LAN 网关密钥（仅显示一次）",
+    "key-create": "新密钥（临时显示 60 秒）",
+    "key-regenerate": "重新生成的密钥（临时显示 60 秒）",
+    "key-reveal": "密钥明文（临时显示 60 秒）",
+    "lan-key-reset": "新的 LAN 网关密钥（临时显示 60 秒）",
+    "lan-key-reveal": "LAN 网关密钥（临时显示 60 秒）",
+  };
+
+  const SECRET_DESCS = {
+    "key-create": "新密钥明文仅在弹窗中临时显示（约 60 秒后自动从快照移除），请及时复制保存；之后可在密钥列表点击「查看」再次显示。",
+    "key-regenerate": "新密钥明文仅在弹窗中临时显示（约 60 秒后自动从快照移除），请及时复制保存；之后可在密钥列表点击「查看」再次显示。",
+    "key-reveal": "明文仅在弹窗中临时显示（约 60 秒后自动从快照移除），请及时复制保存；关闭或过期后可随时再次点击「查看」重新显示。",
+    "lan-key-reset": "LAN 网关密钥明文仅在弹窗中临时显示（约 60 秒后自动从快照移除），请及时复制保存；之后可在局域网页再次点击「查看」重新读取。",
+    "lan-key-reveal": "LAN 网关密钥明文仅在弹窗中临时显示（约 60 秒后自动从快照移除），请及时复制保存；关闭或过期后可再次点击「查看」重新读取。",
   };
 
   const TAB_NAMES = ["board", "service", "keys", "models", "logs", "lan"];
@@ -246,16 +254,21 @@
     fn(value);
   }
 
+  function secretRevealHint() {
+    return "「查看」";
+  }
+
   function updateSecretNote() {
     if (!state.secretModal) return;
+    const hint = secretRevealHint();
     if (state.secretCopied) {
-      $("ph-secret-note").textContent = "已复制。关闭后明文将从弹窗隐藏。";
+      $("ph-secret-note").textContent = "已复制，明文已隐藏；需要时可再次点击" + hint + "重新显示。";
       return;
     }
     const left = Math.max(0, Math.round((state.secretModal.until - Date.now()) / 1000));
     $("ph-secret-note").textContent = left > 0
-      ? "明文仅临时显示一次，约 " + left + " 秒后自动从快照移除。"
-      : "明文已过期，请重新点击「查看」或重新生成。";
+      ? "明文约 " + left + " 秒后自动从快照移除，关闭后可再次点击" + hint + "重新显示。"
+      : "明文已过期，请重新点击" + hint + "或重新生成。";
   }
 
   function showSecretModal(receipt) {
@@ -268,6 +281,7 @@
     };
     state.secretCopied = false;
     $("ph-secret-title").textContent = SECRET_TITLES[receipt.action] || "一次性明文";
+    $("ph-secret-desc").textContent = SECRET_DESCS[receipt.action] || "明文仅在弹窗中临时显示（约 60 秒后自动从快照移除），请及时复制保存；过期后可重新查看。";
     $("ph-secret-value").textContent = receipt.secret;
     $("ph-secret-copy").disabled = false;
     $("ph-secret-copy").textContent = "复制明文";
@@ -300,7 +314,7 @@
         $("ph-secret-value").textContent = "已过期";
         $("ph-secret-copy").disabled = true;
       }
-      $("ph-secret-note").textContent = "明文已过期或已移除，请重新查看或操作生成。";
+      $("ph-secret-note").textContent = "明文已过期或已移除，请重新点击" + secretRevealHint() + "或操作生成。";
       return;
     }
     state.secretModal.secret = found.secret;
@@ -1281,7 +1295,7 @@
     const headLeft = el("div");
     const title = el("h2", "card-title");
     append(title, icon("shield"), " 固定密钥");
-    headLeft.append(title, el("p", "card-sub", "每个密钥 = 一个客户端身份；点击眼睛图标可查看明文（仅临时显示一次）。"));
+    headLeft.append(title, el("p", "card-sub", "每个密钥 = 一个客户端身份；点击眼睛图标可随时查看明文（临时显示约 60 秒）。"));
     head.append(headLeft, pill(((s.keys && s.keys.length) || 0) + " 个客户端", "ok"));
     card.append(head);
 
@@ -1610,10 +1624,10 @@
     const keyField = el("div", "field");
     keyField.append(el("span", "field-label", "网关密钥"));
     const keyRow = el("div", "row");
-    const revealBtn = actionButton("显示一次", "", "lan-key-reveal", {}, null, null, "");
+    const revealBtn = actionButton("查看", "", "lan-key-reveal", {}, null, null, "");
     const resetBtn = actionButton("重置密钥", "danger", "lan-key-reset", {}, {
       title: "重置 LAN 网关密钥？",
-      body: "将生成新的随机网关密钥并显示一次；旧密钥立即失效。",
+      body: "将生成新的随机网关密钥并立即显示；旧密钥立即失效。",
       okLabel: "重置",
       danger: true,
     }, null, "");

@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>鹊枢</title>
   <script src="_magpie/bridge.js"></script>
-  <link rel="stylesheet" href="style.css?v=1.5.0">
-  <script src="requests.js?v=1.5.0" defer></script>
-  <script src="app.js?v=1.5.0" defer></script>
+  <link rel="stylesheet" href="style.css?v=1.5.1">
+  <script src="requests.js?v=1.5.1" defer></script>
+  <script src="app.js?v=1.5.1" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -142,8 +142,8 @@
 
 <div class="modal-backdrop" id="ph-secret-modal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ph-secret-title">
-    <h3 id="ph-secret-title">一次性明文</h3>
-    <p>明文仅在弹窗中临时显示（约 60 秒后自动移除），请及时复制保存；过期后可重新点击「查看」或重新生成。</p>
+    <h3 id="ph-secret-title">密钥明文（临时显示 60 秒）</h3>
+    <p id="ph-secret-desc">明文仅在弹窗中临时显示（约 60 秒后自动从快照移除），请及时复制保存；关闭或过期后可重新查看。</p>
     <div class="secret-box" id="ph-secret-value"></div>
     <p id="ph-secret-note"></p>
     <div class="modal-actions">
