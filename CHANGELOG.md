@@ -1,5 +1,15 @@
 # 更新记录
 
+## 1.5.3 — 2026-12-22
+
+**热路径性能与反代健壮性优化**
+
+- 密钥模块新增内存缓存（按文件 `mtimeMs` / `size` 自动失效）与调用计数防抖落盘（默认 3 秒，`PORTAL_HUB_KEYS_FLUSH_MS` 可调）；`validateKey` 热路径不再逐请求同步写盘，插件 `dispose` 时调用 `flushKeys()` 立即落盘。
+- 请求日志 `tailBytes()` 改用 `statSync().size` 取文件大小，避免每次读取把整个 JSONL 读入内存；日志超过阈值（默认 5 MB，`PORTAL_HUB_REQUESTS_MAX_BYTES` 可调）自动轮转为 `.1` / `.2` 两代。
+- 反代转发启用上游 HTTP keep-alive 连接复用与空闲超时（默认 5 分钟，`PORTAL_HUB_UPSTREAM_TIMEOUT_MS` 可调）；区分客户端提前断开（记录 `499` / `aborted=client`）与上游中断 / 异常；路径归一化命中时日志额外记录 `rawPath` / `pathFixed`。
+- 新增 `test/storage.test.mjs` 与 `test/proxy-forward.test.mjs`（共 19 项测试）。
+- 版本升至 `1.5.3`。
+
 ## 1.5.2 — 2026-12-21
 
 **反代兼容重复的 `/v1/v1/...` 路径**

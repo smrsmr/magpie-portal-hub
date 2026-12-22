@@ -13,7 +13,7 @@
 //
 // ⚠ 必须支持流式：AI 网关全是 SSE 流式响应，绝不能 await 完整 body 再回。
 
-import { createServer, request as httpRequest } from "node:http";
+import { createServer, request as httpRequest, Agent } from "node:http";
 import { PROXY_PORT, log } from "./tunnel.mjs";
 import { validateKey } from "./keys.mjs";
 import { isModelAllowed } from "./models.mjs";
@@ -22,8 +22,18 @@ import { recordCall } from "./requests.mjs";
 const GATEWAY_HOST = "127.0.0.1";
 // 上游网关端口；默认 3425（红线只读引用，不监听）。隔离测试可用 env 覆盖到假网关。
 const GATEWAY_PORT = Number(process.env.PORTAL_HUB_GATEWAY_PORT || 3425);
+// 上游空闲超时（毫秒）：流式响应只要持续有数据就不会触发；默认 5 分钟。
+const UPSTREAM_TIMEOUT_MS = Math.max(1000, Number(process.env.PORTAL_HUB_UPSTREAM_TIMEOUT_MS) || 300000);
 
 let proxyServer = null;
+let gatewayAgent = null;
+
+function getGatewayAgent() {
+  if (!gatewayAgent) {
+    gatewayAgent = new Agent({ keepAlive: true, maxSockets: 64, keepAliveMsecs: 30000 });
+  }
+  return gatewayAgent;
+}
 let proxyError = null;
 let retryTimer = null;
 let proxyAttempt = 0;
@@ -165,7 +175,8 @@ async function handleRequest(req, res) {
     const url = new URL(req.url, `http://127.0.0.1:${PROXY_PORT}`);
     const rawPath = url.pathname;
     const normalizedPath = normalizeProxyPath(rawPath);
-    if (normalizedPath !== rawPath) url.pathname = normalizedPath;
+    const pathFixed = normalizedPath !== rawPath;
+    if (pathFixed) url.pathname = normalizedPath;
     const ua = req.headers["user-agent"] || "";
     const ip = req.socket?.remoteAddress || "";
 
@@ -222,28 +233,64 @@ async function handleRequest(req, res) {
     fwdHeaders["host"] = `${GATEWAY_HOST}:${GATEWAY_PORT}`;
     if (bodyBuf.length) fwdHeaders["content-length"] = String(bodyBuf.length);
 
+    let done = false;
+    let clientGone = false;
+    const finish = (entry) => {
+      if (done) return;
+      done = true;
+      try {
+        recordCall({
+          keyId: keyInfo.id, keyName: keyInfo.name, model,
+          ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname,
+          ...(pathFixed ? { rawPath, pathFixed: true } : {}),
+          ...entry,
+        });
+      } catch {}
+    };
+    const onClientClose = () => {
+      if (done || res.writableEnded) return;
+      clientGone = true;
+      try { fwdReq?.destroy(); } catch {}
+      finish({ status: 499, aborted: "client" });
+    };
+    res.on("close", onClientClose);
+
     const fwdReq = httpRequest(
-      { host: GATEWAY_HOST, port: GATEWAY_PORT, method: req.method, path: url.pathname + url.search, headers: fwdHeaders },
+      { host: GATEWAY_HOST, port: GATEWAY_PORT, method: req.method, path: url.pathname + url.search, headers: fwdHeaders, agent: getGatewayAgent(), timeout: UPSTREAM_TIMEOUT_MS },
       (fwdRes) => {
+        if (done) { try { fwdRes.resume(); } catch {} return; }
         // ④ 流式 pipe 回客户端（SSE 不能缓冲）
         res.writeHead(fwdRes.statusCode || 502, fwdRes.headers);
         fwdRes.pipe(res);
 
+        fwdRes.on("aborted", () => {
+          if (done) return;
+          try { if (!res.writableEnded) res.destroy(); } catch {}
+          finish({ status: fwdRes.statusCode || 502, aborted: "upstream" });
+        });
+        fwdRes.on("error", (e) => {
+          if (done) return;
+          try { if (!res.writableEnded) res.destroy(); } catch {}
+          finish({ status: fwdRes.statusCode || 502, aborted: "upstream", error: e?.message });
+        });
+
         // 记录（流式没有总 token，记录状态+耗时；tokens 从 body 抽，见下）
         fwdRes.on("end", () => {
-          recordCall({
-            keyId: keyInfo.id, keyName: keyInfo.name, model,
-            status: fwdRes.statusCode || 0, ms: Date.now() - startedAt,
-            userAgent: ua, ip, path: url.pathname,
-          });
+          finish({ status: fwdRes.statusCode || 0 });
         });
       }
     );
 
+    fwdReq.on("timeout", () => {
+      try { log(`转发网关超时（${UPSTREAM_TIMEOUT_MS}ms 无数据）`); } catch {}
+      fwdReq.destroy(Object.assign(new Error("上游网关响应超时"), { code: "ETIMEDOUT" }));
+    });
+
     fwdReq.on("error", (e) => {
+      if (done) return;
       log(`转发网关失败: ${e?.message}`);
-      recordCall({ keyId: keyInfo.id, keyName: keyInfo.name, model, status: 502, ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname });
-      sendJson(res, 502, { error: { message: `转发到 Magpie 网关失败: ${e?.message}`, type: "bad_gateway" } });
+      finish({ status: 502, error: e?.message });
+      if (!clientGone) sendJson(res, 502, { error: { message: `转发到 Magpie 网关失败: ${e?.message}`, type: "bad_gateway" } });
     });
 
     if (bodyBuf.length) fwdReq.write(bodyBuf);
@@ -261,6 +308,10 @@ export function stopProxy() {
   if (proxyServer) {
     try { proxyServer.close(); } catch {}
     proxyServer = null;
+  }
+  if (gatewayAgent) {
+    try { gatewayAgent.destroy(); } catch {}
+    gatewayAgent = null;
   }
   proxyAttempt = 0;
   proxyError = null;

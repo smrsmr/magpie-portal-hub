@@ -9,7 +9,7 @@
 //   改 .cache/magpie/agents-state.json 里对应 agent 条目的 name / icon，
 //   图标文件放 .config/magpie/icons/<md5>.png 并注册 plugin-icons.json。
 
-import { existsSync, mkdirSync, appendFileSync, writeFileSync, readFileSync, renameSync, copyFileSync, openSync, readSync, closeSync } from "node:fs";
+import { existsSync, mkdirSync, appendFileSync, writeFileSync, readFileSync, renameSync, rmSync, statSync, copyFileSync, openSync, readSync, closeSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import os from "node:os";
@@ -38,10 +38,27 @@ function writeJsonAtomic(path, obj) {
 
 // ---------- 请求记录 ----------
 
+const REQUESTS_MAX_BYTES = Math.max(1024, Number(process.env.PORTAL_HUB_REQUESTS_MAX_BYTES) || 5 * 1024 * 1024);
+
+function rotateRequestsIfNeeded() {
+  try {
+    if (!existsSync(REQUESTS_JSONL)) return;
+    const st = statSync(REQUESTS_JSONL);
+    if (st.size < REQUESTS_MAX_BYTES) return;
+    const b1 = REQUESTS_JSONL + ".1";
+    const b2 = REQUESTS_JSONL + ".2";
+    try { if (existsSync(b2)) rmSync(b2, { force: true }); } catch {}
+    try { if (existsSync(b1)) renameSync(b1, b2); } catch {}
+    try { renameSync(REQUESTS_JSONL, b1); } catch {}
+    log(`请求日志超过 ${Math.round(REQUESTS_MAX_BYTES / 1024)} KB，已轮转`);
+  } catch (e) { try { log(`请求日志轮转失败: ${e?.message}`); } catch {} }
+}
+
 // 反代每转发一个请求调一次。keyInfo = { id, name }（validateKey 返回）。
 export function recordCall(entry) {
   try {
     mkdirSync(MAGPIE_CACHE, { recursive: true });
+    rotateRequestsIfNeeded();
     const row = {
       t: new Date().toISOString(),
       keyId: entry.keyId || null,
@@ -55,14 +72,19 @@ export function recordCall(entry) {
       ip: entry.ip || "",
       path: entry.path || "",
     };
+    if (entry.rawPath) row.rawPath = entry.rawPath;
+    if (entry.pathFixed) row.pathFixed = true;
+    if (entry.aborted) row.aborted = entry.aborted;
+    if (entry.error) row.error = String(entry.error).slice(0, 200);
     appendFileSync(REQUESTS_JSONL, JSON.stringify(row) + "\n");
   } catch (e) { log(`记录请求失败: ${e?.message}`); }
 }
 
-// 读文件末尾若干字节（JSONL 可能很大）
+// 读文件末尾若干字节（JSONL 可能很大；用 statSync 取大小，避免把整个文件读进内存）
 function tailBytes(path, bytes) {
   try {
-    const size = existsSync(path) ? readFileSync(path).length : 0;
+    const size = existsSync(path) ? statSync(path).size : 0;
+    if (size <= 0) return "";
     const fd = openSync(path, "r");
     try {
       const start = Math.max(0, size - bytes);

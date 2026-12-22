@@ -20,7 +20,7 @@ import { startGradioTunnel, startGradioProbe, disposeGradio } from "./gradio.mjs
 import { startProxy, stopProxy } from "./proxy.mjs";
 import { startPanel, panelState, openPanelNow, panelUrl } from "./panel.mjs";
 import { loadConfig, saveConfig, scanModels, setOptionsSource } from "./models.mjs";
-import { ensureDefaultKey, createKey, listKeys } from "./keys.mjs";
+import { ensureDefaultKey, createKey, listKeys, flushKeys } from "./keys.mjs";
 import { getLanStatus } from "./lan.mjs";
 import { startServiceWatch, disposeServiceWatch, serviceStatus } from "./cfservice.mjs";
 import { startPageBridge, disposePageBridge } from "./page.mjs";
@@ -189,6 +189,7 @@ export async function PortalHubPlugin(input = {}, options = {}) {
         try { disposeGradio(); } catch {}
         try { disposeServiceWatch(); } catch {}
         try { disposePageBridge(); } catch {}
+        try { flushKeys(); } catch {}
         try { stopProxy(); } catch {}
       },
       auth: {

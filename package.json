@@ -1,11 +1,11 @@
 {
   "name": "magpie-portal-hub",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "description": "本地服务隧道枢纽 —— 把 Magpie 网关通过 Cloudflare 隧道安全暴露到公网/LAN，集成请求观测、模型白名单、固定密钥、LAN 共享。让手机/外部 Agent/第三方客户端稳定接入本地 AI 服务。",
   "type": "module",
   "main": "./index.mjs",
   "scripts": {
-    "test": "node --test test/page.test.mjs test/proxy-retry.test.mjs"
+    "test": "node --test test/page.test.mjs test/proxy-retry.test.mjs test/storage.test.mjs test/proxy-forward.test.mjs"
   },
   "files": ["index.mjs", "tunnel.mjs", "cfservice.mjs", "models.mjs", "keys.mjs", "proxy.mjs", "requests.mjs", "lan.mjs", "panel.mjs", "gradio.mjs", "control.mjs", "page.mjs", "page", "!page/data.js", "README.md", "assets/portal-hub.png", "assets/qrcode.js", "assets/architecture.svg", "assets/usage-card.png", "assets/page-dashboard.png", "assets/page-service.png", "assets/page-keys.png"],
   "keywords": ["magpie", "opencode", "plugin", "provider", "cloudflare-tunnel", "lan", "gateway", "portal", "hub"],

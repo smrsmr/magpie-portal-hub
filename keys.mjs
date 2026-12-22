@@ -10,7 +10,7 @@
 // 每个 portal-hub key = 一个「客户端身份」，供需求2 的分类/图标/用量统计按 key 维度聚合。
 // 重新生成 = 换 secret，旧的立即失效。
 
-import { existsSync, mkdirSync, writeFileSync, readFileSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync, readFileSync, renameSync, statSync } from "node:fs";
 import { randomBytes, createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import os from "node:os";
@@ -24,6 +24,25 @@ export function log(msg) {
 }
 
 // key 明文只在此文件（权限敏感）；hash 用于校验时避免明文比对（其实本地文件无所谓，但存 hash 更稳）
+let keysCache = null; // { keys, mtimeMs, size }
+let keysDirty = false;
+let flushTimer = null;
+const FLUSH_MS = Math.max(50, Number(process.env.PORTAL_HUB_KEYS_FLUSH_MS) || 3000);
+
+function fileSignature() {
+  try {
+    const st = statSync(KEYS_FILE);
+    return { mtimeMs: st.mtimeMs, size: st.size };
+  } catch { return { mtimeMs: 0, size: 0 }; }
+}
+
+function readKeysFromDisk() {
+  try {
+    const arr = JSON.parse(readFileSync(KEYS_FILE, "utf8"));
+    return Array.isArray(arr) ? arr : [];
+  } catch { return []; }
+}
+
 function genSecret() {
   return `ph-${randomBytes(24).toString("base64url")}`;
 }
@@ -33,10 +52,13 @@ function secretHash(s) {
 }
 
 export function loadKeys() {
-  try {
-    const arr = JSON.parse(readFileSync(KEYS_FILE, "utf8"));
-    return Array.isArray(arr) ? arr : [];
-  } catch { return []; }
+  const sig = fileSignature();
+  if (keysCache && keysCache.mtimeMs === sig.mtimeMs && keysCache.size === sig.size) {
+    return keysCache.keys;
+  }
+  const keys = readKeysFromDisk();
+  keysCache = { keys, ...sig };
+  return keys;
 }
 
 export function saveKeys(keys) {
@@ -44,6 +66,41 @@ export function saveKeys(keys) {
   const tmp = KEYS_FILE + ".tmp";
   writeFileSync(tmp, JSON.stringify(keys, null, 2));
   renameSync(tmp, KEYS_FILE);
+  const sig = fileSignature();
+  keysCache = { keys, ...sig };
+  keysDirty = false;
+  if (flushTimer) {
+    try { clearTimeout(flushTimer); } catch {}
+    flushTimer = null;
+  }
+}
+
+// 将内存中累计的 lastUsed / callCount 立即落盘（插件 dispose 或测试用）
+export function flushKeys() {
+  if (flushTimer) {
+    try { clearTimeout(flushTimer); } catch {}
+    flushTimer = null;
+  }
+  if (!keysCache || !keysDirty) return false;
+  try {
+    saveKeys(keysCache.keys);
+    return true;
+  } catch (e) {
+    log(`密钥缓存落盘失败: ${e?.message}`);
+    return false;
+  }
+}
+
+function scheduleKeysFlush() {
+  keysDirty = true;
+  if (flushTimer) return;
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    if (!keysDirty || !keysCache) return;
+    try { saveKeys(keysCache.keys); }
+    catch (e) { try { log(`密钥缓存落盘失败: ${e?.message}`); } catch {} }
+  }, FLUSH_MS);
+  try { if (flushTimer.unref) flushTimer.unref(); } catch {}
 }
 
 // 列出 key（隐藏明文，给面板用）
@@ -151,7 +208,8 @@ export function validateKey(provided) {
   if (!k) return null;
   k.lastUsed = new Date().toISOString();
   k.callCount = (k.callCount || 0) + 1;
-  saveKeys(keys);
+  // 热路径不逐请求同步写盘：先更新内存缓存，防抖批量落盘
+  scheduleKeysFlush();
   return { id: k.id, name: k.name };
 }
 
