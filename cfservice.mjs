@@ -38,7 +38,7 @@ const SERVICE_NAME = sanitizeServiceName(process.env.PORTAL_HUB_CF_SERVICE || "c
 // ---------- 状态快照 ----------
 
 export const serviceState = {
-  supported: process.platform === "win32",
+  supported: ["win32", "linux", "darwin"].includes(process.platform),
   platform: process.platform,
   installed: false,
   name: SERVICE_NAME,
@@ -250,6 +250,61 @@ async function queryWindowsService() {
   return { installed, state, startType, imagePath };
 }
 
+// ---------- Linux systemd / macOS launchd 服务查询 ----------
+
+async function queryLinuxService() {
+  const r = await run("systemctl", ["show", SERVICE_NAME, "--property=LoadState,ActiveState,UnitFileState,ExecStart", "--no-pager"], 8000);
+  if (!r.ok) {
+    const txt = `${r.stderr}\n${r.stdout}\n${r.error || ""}`;
+    if (/not found|No such file|System has not been booted|not been booted/i.test(txt)) {
+      return { installed: false, state: "not-installed", startType: null, imagePath: null };
+    }
+    return { installed: false, state: "unknown", startType: null, imagePath: null, error: txt.trim().slice(0, 200) };
+  }
+  const map = {};
+  for (const line of r.stdout.split(/\r?\n/)) {
+    const i = line.indexOf("=");
+    if (i > 0) map[line.slice(0, i)] = line.slice(i + 1);
+  }
+  if (map.LoadState === "not-found") return { installed: false, state: "not-installed", startType: null, imagePath: null };
+  const active = map.ActiveState || "unknown";
+  const state = active === "active" ? "running"
+    : active === "inactive" || active === "failed" ? "stopped"
+    : active === "activating" ? "starting"
+    : active === "deactivating" ? "stopping"
+    : "unknown";
+  const uf = map.UnitFileState || "";
+  const startType = uf === "enabled" ? "auto" : uf === "disabled" ? "disabled" : (uf === "static" || uf === "indirect") ? "manual" : "unknown";
+  return { installed: true, state, startType, imagePath: map.ExecStart || null };
+}
+
+function macServiceLabel() {
+  return SERVICE_NAME.includes(".") ? SERVICE_NAME : `com.cloudflare.${SERVICE_NAME}`;
+}
+
+async function queryMacService() {
+  const uid = typeof process.getuid === "function" ? process.getuid() : 501;
+  const label = macServiceLabel();
+  const r = await run("launchctl", ["print", `gui/${uid}/${label}`], 8000);
+  if (!r.ok) {
+    const txt = `${r.stderr}\n${r.stdout}\n${r.error || ""}`;
+    if (/could not find|not found|No such process|service not found/i.test(txt)) {
+      return { installed: false, state: "not-installed", startType: null, imagePath: null };
+    }
+    return { installed: false, state: "unknown", startType: null, imagePath: null, error: txt.trim().slice(0, 200) };
+  }
+  const text = `${r.stdout}\n${r.stderr}`;
+  const state = /state\s*=\s*running/i.test(text) ? "running" : /state\s*=\s*waiting/i.test(text) ? "stopped" : "unknown";
+  return { installed: true, state, startType: "auto", imagePath: null };
+}
+
+async function queryPlatformService() {
+  if (process.platform === "win32") return queryWindowsService();
+  if (process.platform === "linux") return queryLinuxService();
+  if (process.platform === "darwin") return queryMacService();
+  return { installed: false, state: "unsupported", startType: null, imagePath: null };
+}
+
 export async function queryTunnelInfo(tunnelName, timeout = 8000) {
   const bin = cfBin();
   if (!bin) return { ok: false, error: "未找到 cloudflared" };
@@ -338,16 +393,15 @@ async function doRefresh({ deep }) {
     return serviceStatus();
   }
 
-  const info = await queryWindowsService();
+  const info = await queryPlatformService();
   serviceState.installed = !!info.installed;
   serviceState.state = info.installed ? (info.state || "unknown") : "not-installed";
   serviceState.startType = info.startType || null;
   serviceState.imagePath = info.imagePath || null;
   serviceState.tunnelName = resolveTunnelName(cfg, info.imagePath);
 
-  const imagePathOk = !!info.imagePath
-    && /--config/i.test(info.imagePath)
-    && /tunnel\s+run/i.test(info.imagePath);
+  const imagePathOk = process.platform !== "win32"
+    || (!!info.imagePath && /--config/i.test(info.imagePath) && /tunnel\s+run/i.test(info.imagePath));
   serviceState.needsRepair = !info.installed || !imagePathOk || !cfg.exists || !cfg.credentialsExists;
 
   const now = Date.now();
@@ -377,7 +431,7 @@ async function doRefresh({ deep }) {
 function isAccessDenied(r) {
   const txt = `${r?.stderr || ""}\n${r?.stdout || ""}\n${r?.error || ""}`;
   return r?.code === 5
-    || /access is denied|拒绝访问|失败\s*5\b|error\s*5\b/i.test(txt);
+    || /access is denied|拒绝访问|失败\s*5\b|error\s*5\b|permission denied|must be root|interactive authentication required|operation not permitted/i.test(txt);
 }
 
 function setLastAction(action, r) {
@@ -398,15 +452,39 @@ function setLastAction(action, r) {
 async function waitForState(want, timeoutMs = 15000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const r = await run("sc.exe", ["query", SERVICE_NAME], 5000);
-    const p = parseScQuery(`${r.stdout}\n${r.stderr}`);
-    if (p.installed && p.state === want) return true;
+    let state = "unknown";
+    if (process.platform === "win32") {
+      const r = await run("sc.exe", ["query", SERVICE_NAME], 5000);
+      const p = parseScQuery(`${r.stdout}\n${r.stderr}`);
+      if (p.installed) state = p.state;
+    } else {
+      const p = await queryPlatformService();
+      if (p.installed) state = p.state;
+    }
+    if (state === want) return true;
     await new Promise((res) => setTimeout(res, 500));
   }
   return false;
 }
 
 async function directAction(action) {
+  if (process.platform === "linux") {
+    const args = action === "restart" ? ["restart", SERVICE_NAME]
+      : action === "start" ? ["start", SERVICE_NAME]
+      : ["stop", SERVICE_NAME];
+    const r = await run("systemctl", args, 15000);
+    if (r.ok) await waitForState(action === "stop" ? "stopped" : "running", 15000);
+    return r;
+  }
+  if (process.platform === "darwin") {
+    const uid = typeof process.getuid === "function" ? process.getuid() : 501;
+    const label = macServiceLabel();
+    const r = action === "stop"
+      ? await run("launchctl", ["stop", label], 15000)
+      : await run("launchctl", ["kickstart", "-k", `gui/${uid}/${label}`], 15000);
+    if (r.ok) await waitForState(action === "stop" ? "stopped" : "running", 15000);
+    return r;
+  }
   if (action === "start") {
     const r = await run("sc.exe", ["start", SERVICE_NAME], 15000);
     if (r.ok) await waitForState("running", 15000);
@@ -434,7 +512,7 @@ export async function controlService(action, opts = {}) {
     return { ok: false, error: "未知操作" };
   }
   if (!serviceState.supported) {
-    return { ok: false, error: "当前平台不支持 Windows 服务管理" };
+    return { ok: false, error: "当前平台不支持服务管理" };
   }
   if (serviceState.busy) {
     return { ok: false, error: "服务操作进行中，请稍候" };
@@ -469,19 +547,25 @@ export async function controlService(action, opts = {}) {
     }
 
     if (isAccessDenied(direct) && opts.elevate !== false) {
-      const er = await runElevatedHelper(action, {});
-      await refreshServiceStatus({ force: true, deep: action !== "stop" });
-      if (er.ok) {
-        const r = { ok: true, message: er.message || "服务操作完成（管理员权限）", elevated: true };
+      if (process.platform === "win32") {
+        const er = await runElevatedHelper(action, {});
+        await refreshServiceStatus({ force: true, deep: action !== "stop" });
+        if (er.ok) {
+          const r = { ok: true, message: er.message || "服务操作完成（管理员权限）", elevated: true };
+          setLastAction(action, r);
+          return r;
+        }
+        if (er.canceled) {
+          const r = { ok: false, canceled: true, error: "已取消管理员授权" };
+          setLastAction(action, r);
+          return r;
+        }
+        const r = { ok: false, error: er.error || "提权操作失败" };
         setLastAction(action, r);
         return r;
       }
-      if (er.canceled) {
-        const r = { ok: false, canceled: true, error: "已取消管理员授权" };
-        setLastAction(action, r);
-        return r;
-      }
-      const r = { ok: false, error: er.error || "提权操作失败" };
+      const cmd = process.platform === "linux" ? `sudo systemctl ${action} ${SERVICE_NAME}` : `sudo launchctl ${action === "stop" ? "stop" : "kickstart -k"} ${macServiceLabel()}`;
+      const r = { ok: false, needsElevation: true, error: `需要管理员权限，请执行：${cmd}` };
       setLastAction(action, r);
       return r;
     }
@@ -505,7 +589,7 @@ export async function controlService(action, opts = {}) {
 
 export async function tryStartServiceNoElevate() {
   await refreshServiceStatus({ force: true });
-  if (!serviceState.supported) return { ok: false, error: "当前平台不支持 Windows 服务管理" };
+  if (!serviceState.supported) return { ok: false, error: "当前平台不支持服务管理" };
   if (!serviceState.installed) return { ok: false, error: "未安装 cloudflared 服务" };
   if (serviceState.state === "running") return { ok: true, message: "服务已在运行" };
   return controlService("start", { elevate: false });
@@ -727,7 +811,10 @@ async function runElevatedHelper(action, ctx = {}) {
 
 export async function repairService() {
   if (!serviceState.supported) {
-    return { ok: false, error: "当前平台不支持 Windows 服务管理" };
+    return { ok: false, error: "当前平台不支持服务管理" };
+  }
+  if (process.platform !== "win32") {
+    return { ok: false, error: "当前平台请手动配置 cloudflared 服务（Linux systemd / macOS launchd）" };
   }
   if (serviceState.busy) {
     return { ok: false, error: "服务操作进行中，请稍候" };

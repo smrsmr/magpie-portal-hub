@@ -17,6 +17,8 @@ import { existsSync, mkdirSync, writeFileSync, readFileSync, renameSync } from "
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import os from "node:os";
+import { loadConfig } from "./models.mjs";
+import { getLanProxyStatus } from "./proxy.mjs";
 
 const HOME = process.env.USERPROFILE || os.homedir();
 const MAGPIE_CONFIG = join(HOME, ".config", "magpie");
@@ -46,6 +48,8 @@ export function getLanStatus() {
   const lanIp = detectLanIp();
   const lanOn = settings.lan === true;
   const port = 3425;
+  const cfg = loadConfig();
+  const lp = getLanProxyStatus();
   return {
     lanOn,
     lanKeyId: settings.lanKeyId || null,
@@ -56,6 +60,11 @@ export function getLanStatus() {
     joinUrl: `http://${lanIp}:${port}/join`,
     lanIp,
     port,
+    lanProxyEnabled: cfg.lanProxy === true,
+    lanProxyRunning: !!lp.running,
+    lanProxyPort: lp.port,
+    lanProxyError: lp.error || null,
+    lanProxyUrl: `http://${lanIp}:${lp.port}/v1`,
     // 允许地址白名单：Magpie 未暴露稳定本地接口，插件只读展示（读 settings 若有）
     allowedAddresses: Array.isArray(settings.allowedAddresses) ? settings.allowedAddresses : [],
     allowedAddressesNote: "允许地址(CIDR) 白名单目前需在 Magpie 主设置里维护；本面板仅展示。",

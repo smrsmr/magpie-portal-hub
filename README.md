@@ -19,7 +19,7 @@
 
 > 徽章说明：本项目尚无 CI workflow，因此**不提供构建状态徽章**；npm 徽章取自 registry，License 徽章指向仓库根目录的 `LICENSE`（MIT）。
 
-> **当前版本 1.5.2**：内置 Magpie 页面升级为**小米 HyperOS 风格**，新增**隧道网络实时波动图表**与**看板服务启停**；新增**固定密钥查看**（页面行内眼睛图标 / 独立面板「查看」，明文在弹窗中临时显示约 60 秒，可随时再次查看）；Magpie 中插件 / 页面名称精简为「**鹊枢**」；修复密钥「重新生成 / 签发」时请求 `id` 被载荷覆盖导致页面卡死；修复插件更新/重载时反代端口占用导致隧道 502，以及快捷操作磁贴文字粘连；README 补充脱敏页面截图；隧道健康探测与「立即探测」改探 `/portal-hub/health`，不再在请求日志里产生 `(无效key) 401 /v1/models` 噪声；反代自动兼容重复的 `/v1/v1/...` 路径（如 Claude Code 把 Base URL 配成带 `/v1` 时）。详见 [CHANGELOG.md](CHANGELOG.md)。
+> **当前版本 2.0.0**：在 1.5.x 的小米 HyperOS 页面、密钥查看与 `/v1/v1` 路径兼容基础上，新增模型白名单闭环（`/v1/models` 过滤、`/v1/responses` 校验、失效模型清理、模型别名）、单密钥策略（停用 / 过期 / 单密钥模型 / RPM 与每日上限）、接入片段 / 二维码 / 端到端自检、真实 Token 旁路提取与 24h 聚合统计、日志筛选 / 导出 / 噪声折叠、cloudflared 新版本检测与异常横幅；新增 LAN 反代入口、来源 IP/CIDR 与 CORS 访问控制、永久域名配置体检、Linux systemd / macOS launchd 服务管理、配置导入导出，并接线 Agent 分类 / 图标高级入口。详见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 插件页面截图
 
@@ -60,10 +60,15 @@
 - **看板直接启停隧道服务** — 看板 `cloudflared 服务` 指标卡与快捷操作通栏磁贴可直接启动 / 停止本机隧道服务，沿用确认弹窗与 UAC 提权流程，服务页保留完整启停、重启、修复与自动维护。
 - **Gradio 实验隧道（可选）** — 面板可切到 Gradio 公共中继（`gradio.live`），地址随机、约1周失效，仅作临时备用；默认不启用。
 - **固定密钥（`ph-…`）** — 插件自签发，密钥固定不变，只有点「重新生成」才换，旧密钥立即失效。每个密钥=一个客户端身份，用于日志归属与调用计数；列表默认掩码显示，可随时点「查看」临时查看明文。
-- **模型白名单** — 面板扫描 Magpie 已启用模型（带 免费 / 倍率 / 上下文 徽标），勾选哪些模型允许走隧道；反代对推理端点强制校验，未在白名单 → `403`。
+- **单密钥策略** — 支持停用/启用、过期时间、单密钥模型白名单、每分钟（RPM）与每日调用上限；停用/过期返回 `403`，超限返回 `429`，策略与全局白名单叠加生效。
+- **模型白名单闭环** — 面板扫描 Magpie 已启用模型（带 免费 / 倍率 / 上下文 徽标），反代对 `chat/completions`、`completions`、`messages`、`responses`、`embeddings` 校验并拒绝未放行模型（`403`）；`GET /v1/models` 按当前权限过滤后返回；支持失效模型检测与一键清理、模型别名映射（`modelAliases`）。
 - **Magpie 原生开关叠加收窄** — 供应商卡片 → *Plugin options* 的「只允许免费模型」「只允许路由组」在白名单之上再收窄，改动实时生效（每次校验实时读取，无需重启）。
-- **请求日志** — 反代记录每个请求（时间 / 客户端密钥 / 模型 / 状态 / 耗时 / 来源 IP / 路径 / User-Agent），面板「日志」模块限高 420px 可滚动、可一键清空。
-- **局域网共享** — 面板内嵌 LAN 控件：总开关、网关密钥、LAN 地址、加入链接。
+- **请求日志与观测** — 反代记录每个请求（时间 / 客户端密钥 / 模型 / 状态 / 耗时 / Token / 来源 IP / 路径 / User-Agent / 别名 / 断开标记）；旁路提取真实 Token 用量（JSON 与 SSE，兼容 OpenAI / Anthropic / Responses），提供最近 24h 聚合统计（错误率 / P50 / P95 / Token / 按密钥与模型 Top）、日志筛选、噪声折叠与 CSV / JSONL 导出。
+- **接入引导与自检** — 密钥明文弹窗提供 curl / Claude Code 环境变量 / OpenAI SDK 接入片段；Magpie 页面看板内置本地二维码弹窗（无外网请求）与端到端自检（本地反代 → 隧道健康 → 公网鉴权与模型可见性）。
+- **局域网共享** — 面板内嵌 LAN 控件：总开关、网关密钥、LAN 地址、加入链接；可选「经反代共享」（`0.0.0.0:3487`，复用 `ph-` 密钥 / 白名单 / 日志）。
+- **访问控制** — 可选来源 IP / CIDR 白名单（IPv4 / IPv6）与 CORS 开关（默认关闭）；真实客户端 IP 优先取 `cf-connecting-ip` / `x-forwarded-for`。
+- **域名体检与告警** — 检查 `~/.cloudflared/config.yml` 的 tunnel / credentials / hostname / ingress 端口并给出修复指引；低频检测 cloudflared 新版本，看板横幅汇总探测失败、高频 429/502、失效模型、过期密钥与新版本提醒。
+- **配置迁移** — 面板支持脱敏配置导出（不含明文密钥 / hash）与导入，并可管理 Agent 分类 / 图标（写入前备份 `agents-state.json`）。
 - **二维码** — 面板为隧道调用地址生成二维码，手机扫码即填。
 - **降级优于崩溃** — 反代 / 隧道 / 面板 / 健康探测四个子系统各自独立 try/catch，任一失败只关掉该子系统并标记 `degraded`，不影响其余功能，也不影响 Magpie 宿主。
 
@@ -286,6 +291,7 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 | `PORTAL_HUB_REQUESTS_MAX_BYTES` | `5242880` | 请求日志单文件轮转阈值（字节，最小 1024） |
 | `PORTAL_HUB_UPSTREAM_TIMEOUT_MS` | `300000` | 反代转发上游网关的空闲超时（ms，最小 1000） |
 | `PORTAL_HUB_MODELS_CACHE_MS` | `5000` | 反代 `/v1/models` 上游原始响应缓存（ms，0 关闭） |
+| `PORTAL_HUB_LAN_PROXY_PORT` | `3487` | 开启 LAN 经反代共享时的监听端口（`0.0.0.0`） |
 
 **Magpie 原生开关**（供应商卡片 → *Plugin options*）
 
@@ -315,8 +321,8 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 **鉴权边界在反代，不在网关。** 客户端带 `ph-` 密钥访问隧道 → 反代校验 → 通过后裸转发到 `3425`（网关在 `127.0.0.1` 上不要求鉴权）。反代转发时**不带任何网关密钥**，也**不把自己的密钥透传给网关**。
 
 - **密钥默认掩码，可按需查看**：列表只有头尾掩码，点击「查看」后明文仅在弹窗中临时显示（约 60 秒），关闭或过期后可再次点击「查看」重新读取；明文 + sha256 哈希存放在 `portal-hub-keys.json`，请按敏感文件对待（不要提交到任何仓库 / 云同步目录）。
-- **剥掉真实 IP 头再转发**：反代在转发前会删除 `X-Forwarded-For`、`X-Real-IP`、`CF-Connecting-IP`、`True-Client-IP`、`X-Client-IP`、`Forwarded`、`CF-Pseudo-IPv4`。原因：Magpie 看到这些头会把请求判定为外部请求并额外索要网关 Key，导致隧道流量被拒。Portal Hub 已完成鉴权，所以统一剥掉，让上游按本机回环处理。**Portal Hub 自己的请求日志仍保留真实来源 IP**（取自 socket `remoteAddress`）。
-- **模型白名单是硬门**：反代对 `chat/completions`、`completions`、`messages`、`embeddings` 端点校验请求体 `model` 字段，未放行直接 `403`。请求体上限 5 MB。
+- **剥掉真实 IP 头再转发**：反代在转发前会删除 `X-Forwarded-For`、`X-Real-IP`、`CF-Connecting-IP`、`True-Client-IP`、`X-Client-IP`、`Forwarded`、`CF-Pseudo-IPv4`。原因：Magpie 看到这些头会把请求判定为外部请求并额外索要网关 Key，导致隧道流量被拒。Portal Hub 已完成鉴权，所以统一剥掉，让上游按本机回环处理。**Portal Hub 自己的请求日志仍保留真实来源 IP**（优先取 `cf-connecting-ip` / `x-forwarded-for`，回退 socket 地址）。
+- **模型白名单是硬门**：反代对 `chat/completions`、`completions`、`messages`、`responses`、`embeddings` 端点校验请求体 `model` 字段，未放行直接 `403`。请求体上限 5 MB。
 - **面板只在 `127.0.0.1` 监听**，不暴露到隧道，且面板自身不需要鉴权——因此不要把面板端口转发到公网。
 - **健康检查端点** `/portal-hub/health` 无需鉴权，仅返回 `{ ok, ts }`，不含任何密钥或配置。
 - **面板 API 无鉴权**：`/api/keys/create`、`/api/keys/regenerate`、`/api/keys/reveal`、`/api/lan/key-secret` 等接口会返回明文密钥。因为面板只监听 `127.0.0.1`，风险限于本机用户——但请勿把面板端口转发到公网，也勿在不受信任的机器上启用本插件。
@@ -330,6 +336,7 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 |---|---|---|
 | `3425` | Magpie 主网关 | **只读引用**（转发目标），插件从不监听 |
 | `3486` | Portal Hub 反代 | 监听 `127.0.0.1`，隧道指向这里 |
+| `3487` | Portal Hub LAN 反代（可选） | 仅开启「经反代共享」时监听 `0.0.0.0`，复用同一套鉴权 / 白名单 / 日志 |
 | `3455` / `3456` | Portal Hub 面板 | 监听 `127.0.0.1`；3455 被占用则自动回退 3456，仍失败则每 1.5s 重试（最多 5 次） |
 
 **已知限制**
@@ -337,19 +344,19 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 - 反代端口 `3486` 是本项目相对红线登记端口（`3426`）的**例外**：实测 `3426` 已被其他插件占用，红线禁止抢占他人端口，故改用 `3486`（已在代码注释中记录）。可用 `PORTAL_HUB_PROXY_PORT` 覆盖。
 - 端口被占用时**降级退出该功能，不抢占、不 kill 占用进程**；反代在 `EADDRINUSE` 时持续退避重试（前 10 次每 1.5s，之后 5s / 15s），直到端口释放，以容忍 Magpie 插件更新/重载期间旧宿主释放端口较慢。
 - **请求体会被缓冲**（为了读 `model` 做白名单校验），上限 5 MB；响应流式直传不缓冲，SSE 不受影响。
-- **日志里的 Token 用量目前恒为 0**：反代只记录状态码、耗时与元信息，流式响应无法在转发侧拿到 usage（面板仍会显示 tokens 字段）。
-- **白名单校验只对带 `model` 字段的推理端点生效**；`/v1/models` 这类元端点没有 `model`，一律放行（但仍需通过密钥校验）。
+- **Token 用量为旁路提取**：非流式 JSON 与 SSE 均会尝试解析 usage（OpenAI / Anthropic / Responses），只采集有限头部 / 尾部文本；若上游不返回 usage 或响应过大被截断，则记为 0，不影响转发。
+- **白名单校验只对带 `model` 字段的推理端点生效**；`/v1/models` 这类元端点按当前密钥权限过滤返回（仍需通过密钥校验）。
 - **白名单按「去掉 provider 前缀后的裸 ID」比对**，因此 `provider/model` 与裸 `model` 两种写法都能命中。
 - **临时隧道地址可能因 Cloudflare 限流而变化**：短时间内反复创建临时隧道会触发 IP 级 429，插件会进入长退避（60s / 180s / 600s）。根治办法是在面板填永久域名。
 - **本机可能解析不了 `trycloudflare.com`**（国内网络常见），所以临时隧道模式**不靠公网探测判活**，而用「cloudflared 进程存活 + 日志出现 `Registered tunnel connection`」判活，避免误杀好隧道。永久域名模式才走公网探测。
 - **LAN 监听地址需要重启 Magpie 才生效**；CIDR 白名单面板只读。
 - **加入密码**面板不代写（涉及 Magpie 内部 PBKDF2 落库），请在 Magpie 主设置里设置。
-- **图标 / Agent 分类接口**（`/api/agent/icon`、`/api/agent/rename`）已实现但面板未接线，当前只能通过 API 调用。
-- 目前只在 **Windows** 宿主上验证；进程探测依赖 `wmic`，非 Windows 平台的临时隧道收养逻辑可能不可用（永久域名 / 纯 LAN 模式不受影响）。
-- 本地 `cloudflared` 服务管理仅支持 Windows；其他平台面板会显示「当前平台不支持服务管理」。
+- **图标 / Agent 分类接口**（`/api/agent/icon`、`/api/agent/rename`）已接入面板日志区「Agent 分类 / 图标（高级）」。
+- 仅在 **Windows** 宿主上完成完整实机验证；Linux `systemd` / macOS `launchd` 服务查询与启停为尽力而为实现（非 Windows 修复服务需手动配置），非 Windows 平台的临时隧道进程探测逻辑可能不可用（永久域名 / 纯 LAN 模式不受影响）。
+- **永久域名配置体检**依赖 `~/.cloudflared/config.yml` 的简单字段解析（不引入 YAML 依赖）；DNS 查询超时或失败会作为提示信息返回，不影响其余检查。
 - **Magpie 页面没有网络权限**：不能加载外部资源或直接访问本地面板 API；动态数据只能通过插件写出的 `page/data.js` 快照获得，操作只能通过 `magpie.options` 请求交接。
 - **Magpie 页面不自动写回选项清理请求**：历史 `request` 会留在 `plugins.json` 的插件 options 中；插件按 `id` 去重并拒绝 10 分钟前的请求，不会重复执行。
-- 密钥图标上传、二维码、复制当前 LAN 网关密钥需要打开独立面板（页面提供「打开独立面板」按钮）。
+- 密钥图标上传、复制当前 LAN 网关密钥需要打开独立面板（页面提供「打开独立面板」按钮）；二维码与接入片段已内置到 Magpie 组件页面。
 - 一键安装支持 Windows（x64）与 Linux（x64 / arm64）；**Windows ARM64 与 macOS 暂不支持一键安装**，请手动安装 cloudflared。
 - **Gradio 实验隧道**：地址随机、约1周失效、依赖 Gradio/HF 公共中继，可能被限流（HTTP 503）；首次使用会尝试从 Gradio CDN 下载 `frpc`（可用 `PORTAL_HUB_FRPC_BIN` 指定已有文件）。
 
@@ -410,7 +417,7 @@ node --check page/requests.js
 **自动化测试**（隔离临时目录，不触碰真实配置）
 
 ```bash
-node --test test/page.test.mjs test/proxy-retry.test.mjs test/storage.test.mjs test/proxy-forward.test.mjs test/models.test.mjs test/selfcheck.test.mjs test/observability.test.mjs
+node --test test/page.test.mjs test/proxy-retry.test.mjs test/storage.test.mjs test/proxy-forward.test.mjs test/models.test.mjs test/selfcheck.test.mjs test/observability.test.mjs test/advanced.test.mjs
 ```
 
 **标识符双向核对**（本项目历史上两次宿主级崩溃都源于「调用了从未定义的函数」）
@@ -432,7 +439,7 @@ node --input-type=module -e "import('./index.mjs').then(m => console.log(Object.
 # 期望输出：[ 'PortalHubPlugin' ]
 ```
 
-> 仓库已包含自动化测试脚本（`npm test` / `node --test test/page.test.mjs test/proxy-retry.test.mjs test/storage.test.mjs test/proxy-forward.test.mjs test/models.test.mjs test/selfcheck.test.mjs test/observability.test.mjs`），测试使用隔离临时目录，不会触碰真实配置。端到端验证仍需在真实 Magpie 宿主里进行：启用插件后确认 `[portal-hub]` 日志里出现「反代已启动」「面板已启动」，并在面板点「立即探测」看探测结果。
+> 仓库已包含自动化测试脚本（`npm test` / `node --test test/page.test.mjs test/proxy-retry.test.mjs test/storage.test.mjs test/proxy-forward.test.mjs test/models.test.mjs test/selfcheck.test.mjs test/observability.test.mjs test/advanced.test.mjs`），测试使用隔离临时目录，不会触碰真实配置。端到端验证仍需在真实 Magpie 宿主里进行：启用插件后确认 `[portal-hub]` 日志里出现「反代已启动」「面板已启动」，并在面板点「立即探测」看探测结果。
 
 **改代码前请注意**（本插件与全机所有 Magpie 插件共用一个宿主进程）
 

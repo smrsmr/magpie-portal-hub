@@ -1,5 +1,18 @@
 # 更新记录
 
+## 2.0.0 — 2026-12-22
+
+**网络模式扩展、访问控制与跨平台完善**
+
+- **LAN 经反代共享（可选）**：配置项 `lanProxy`（默认关闭）；开启后在 `0.0.0.0:3487`（`PORTAL_HUB_LAN_PROXY_PORT` 可调）监听独立反代入口，局域网设备使用 `ph-` 密钥并复用白名单 / 单密钥策略 / 请求日志；面板与 Magpie 页面均提供开关与地址展示。
+- **访问控制**：支持来源 IP / CIDR 白名单（IPv4 / IPv6 / IPv4-mapped，`ipAllowlist`，空 = 不限制；回环地址始终放行供 cloudflared / 本地探测使用），真实客户端 IP 优先取 `cf-connecting-ip` / `x-forwarded-for` 并写入请求日志；支持可选 CORS（`corsEnabled`，默认关闭，含 `OPTIONS` 预检）。面板局域网区可编辑并保存，Magpie 页面展示当前策略。
+- **永久域名配置体检**：新增 `checkDomainConfig` 与面板 `GET /api/domain-check`、Magpie 页面 `domain-check` 动作：检查 `~/.cloudflared/config.yml` 的 tunnel / credentials / hostname / ingress 是否指向当前反代端口，附带 DNS 解析与隧道连接数，并给出具体修复指引。
+- **跨平台服务管理**：`cfservice.mjs` 在 Windows `sc.exe` 基础上补充 Linux `systemd` 与 macOS `launchd` 的状态查询与启停/重启（权限不足时提示 `sudo` 命令）；非 Windows 平台修复服务会给出人工配置指引。
+- **配置导出 / 导入**：面板新增 `GET /api/config/export`（脱敏，不含明文密钥与 hash，仅导出配置与密钥策略元数据）与 `POST /api/config/import`，顶部提供导出 / 导入按钮。
+- **Agent 分类 / 图标接口接线**：面板日志区新增「Agent 分类 / 图标（高级）」入口，调用已有 `/api/agent/icon`、`/api/agent/rename` 接口（写入前自动备份 `agents-state.json`）。
+- 新增 `test/advanced.test.mjs`，并扩展 `test/proxy-forward.test.mjs`（共 39 项测试）。
+- 版本升至 `2.0.0`。
+
 ## 1.8.0 — 2026-12-22
 
 **观测能力：真实 Token 提取、24h 聚合、日志筛选导出与告警提示**

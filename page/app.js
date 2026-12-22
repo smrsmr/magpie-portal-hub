@@ -41,6 +41,8 @@
     "key-delete": "删除密钥",
     "key-policy": "更新密钥策略",
     "self-check": "端到端自检",
+    "domain-check": "检查永久域名配置",
+    "lan-proxy": "切换 LAN 反代入口",
     "logs-clear": "清空日志",
     "lan-enable": "切换局域网共享",
     "lan-key-reset": "重置 LAN 密钥",
@@ -1203,6 +1205,10 @@
     field.append(row);
     tunnelCard.append(field);
     tunnelCard.append(el("p", "hint", "启用永久域名后会尝试启动本机 cloudflared 服务；若需要管理员权限，请到「服务」页启动并确认 UAC。"));
+    const domainCheckRow = el("div", "row");
+    domainCheckRow.style.marginTop = "8px";
+    domainCheckRow.append(actionButton("检查域名配置", "", "domain-check", {}, null, "wrench", "sm ghost"));
+    tunnelCard.append(domainCheckRow);
 
     const gRow = el("div", "switch-row");
     gRow.style.marginTop = "12px";
@@ -1747,6 +1753,7 @@
 
   function renderLan(panel, s) {
     const lan = s.lan || {};
+    const cfg = s.config || {};
     const locked = requests.status().locked;
     const card = el("section", "card");
     const banner = el("div", "lan-banner");
@@ -1761,6 +1768,26 @@
     right.append(lanSwitch);
     banner.append(info, right);
     card.append(banner);
+
+    const proxyRow = el("div", "switch-row");
+    const proxyInfo = el("div");
+    append(proxyInfo,
+      el("b", null, "经反代共享（端口 " + (lan.lanProxyPort || 3487) + "）"),
+      el("span", null, "局域网设备使用 ph- 密钥 / 白名单 / 日志；开启后监听 0.0.0.0:" + (lan.lanProxyPort || 3487) + "，需自行确保网络可信。"));
+    const proxySwitch = switchEl(!!lan.lanProxyEnabled, async () => {
+      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+      if (!lan.lanProxyEnabled) {
+        const ok = await confirmDialog({
+          title: "开启 LAN 反代入口？",
+          body: "将在 0.0.0.0:" + (lan.lanProxyPort || 3487) + " 监听，局域网设备需携带 ph- 密钥访问；请确认当前网络可信。",
+          okLabel: "开启",
+        });
+        if (!ok) return;
+      }
+      await submitAction("lan-proxy", { on: !lan.lanProxyEnabled });
+    }, "LAN 反代入口", locked);
+    proxyRow.append(proxyInfo, proxySwitch);
+    card.append(proxyRow);
 
     const urlField = el("div", "field");
     urlField.append(el("span", "field-label", "LAN 地址（OpenAI 兼容）"));
@@ -1804,6 +1831,9 @@
     };
     add("加入密码", lan.joinPasswordSet ? "已设置" + (lan.joinPasswordSetAt ? "（" + fmtTime(lan.joinPasswordSetAt) + "）" : "") : "未设置");
     add("端口", String(lan.port || 3425));
+    add("LAN 反代入口", lan.lanProxyEnabled ? (lan.lanProxyRunning ? "运行中 · " + lan.lanProxyUrl : "已启用但未监听" + (lan.lanProxyError ? "（" + lan.lanProxyError + "）" : "")) : "未开启");
+    add("来源 IP 白名单", cfg.ipAllowlist && cfg.ipAllowlist.length ? cfg.ipAllowlist.join(", ") : "不限制");
+    add("CORS", cfg.corsEnabled ? "已开启" : "关闭");
     const cidr = el("div", "detail-item full");
     cidr.append(el("span", null, "允许地址 (CIDR)"), el("b", null, (lan.allowedAddresses && lan.allowedAddresses.length ? lan.allowedAddresses.join(", ") : "—")));
     detail.append(cidr);

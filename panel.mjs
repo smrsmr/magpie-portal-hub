@@ -21,13 +21,13 @@ import os from "node:os";
 
 import { tunnelState, PROXY_PORT, cfStatus, cfBin, CF_INSTALL_PATH, CF_PROXY } from "./tunnel.mjs";
 import { gradioStatus } from "./gradio.mjs";
-import { getProxyStatus } from "./proxy.mjs";
+import { getProxyStatus, startLanProxy, stopLanProxy } from "./proxy.mjs";
 import { loadConfig, saveConfig, scanModels, ctxLabel, findStaleModels, pruneAllowedModels } from "./models.mjs";
 import { listKeys, createKey, regenerateKey, renameKey, deleteKey, setKeyIcon, revealKey, setKeyPolicy } from "./keys.mjs";
 import { recentCalls, clearRequests, installIcon, setAgentIcon, renameAgent, filterCalls, summarizeCalls, toCsv } from "./requests.mjs";
 import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret, detectLanIp } from "./lan.mjs";
 import { serviceStatus, refreshServiceStatus, controlService, repairService } from "./cfservice.mjs";
-import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck } from "./control.mjs";
+import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck, checkDomainConfig } from "./control.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const ICON_SRC = join(ROOT, "assets", "portal-hub.png");
@@ -356,7 +356,7 @@ async function handleApi(req, res, url) {
       install: cfSnapshot(),
       gradio: gradioStatus(),
       lan: getLanStatus(),
-      config: { permanentDomain: cfg.permanentDomain, enforceWhitelist: cfg.enforceWhitelist, tunnelMode: cfg.tunnelMode, modelAliases: cfg.modelAliases || {} },
+      config: { permanentDomain: cfg.permanentDomain, enforceWhitelist: cfg.enforceWhitelist, tunnelMode: cfg.tunnelMode, modelAliases: cfg.modelAliases || {}, lanProxy: cfg.lanProxy === true, ipAllowlist: cfg.ipAllowlist || [], corsEnabled: cfg.corsEnabled === true },
       keys: listKeys(),
     });
   }
@@ -529,6 +529,84 @@ async function handleApi(req, res, url) {
   }
 
   // LAN
+  // 永久域名配置体检
+  if (method === "GET" && p === "/api/domain-check") {
+    const r = await checkDomainConfig();
+    return json(res, r);
+  }
+
+  // LAN 经反代共享
+  if (method === "POST" && p === "/api/lan/proxy") {
+    const body = await readJsonBody(req);
+    const cfg = loadConfig();
+    cfg.lanProxy = body.on === true;
+    saveConfig(cfg);
+    if (cfg.lanProxy) startLanProxy(); else stopLanProxy();
+    return json(res, { ok: true, lanProxy: cfg.lanProxy, lan: getLanStatus() });
+  }
+
+  // 访问控制：来源 IP/CIDR 白名单与 CORS
+  if (method === "POST" && p === "/api/access") {
+    const body = await readJsonBody(req);
+    const cfg = loadConfig();
+    if (body.ipAllowlist !== undefined) {
+      if (!Array.isArray(body.ipAllowlist)) return json(res, { ok: false, error: "ipAllowlist 必须为数组" });
+      cfg.ipAllowlist = body.ipAllowlist.map((x) => String(x || "").trim()).filter(Boolean).slice(0, 100);
+    }
+    if (body.corsEnabled !== undefined) cfg.corsEnabled = body.corsEnabled === true;
+    saveConfig(cfg);
+    return json(res, { ok: true, ipAllowlist: cfg.ipAllowlist, corsEnabled: cfg.corsEnabled });
+  }
+
+  // 配置导出（脱敏，不含明文密钥 / hash）与导入
+  if (method === "GET" && p === "/api/config/export") {
+    const cfg = loadConfig();
+    const data = {
+      format: "portal-hub-config",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      config: {
+        allowedModels: cfg.allowedModels,
+        enforceWhitelist: cfg.enforceWhitelist,
+        permanentDomain: cfg.permanentDomain,
+        tunnelMode: cfg.tunnelMode,
+        serviceAutoMaintain: cfg.serviceAutoMaintain,
+        modelAliases: cfg.modelAliases || {},
+        lanProxy: cfg.lanProxy === true,
+        ipAllowlist: cfg.ipAllowlist || [],
+        corsEnabled: cfg.corsEnabled === true,
+      },
+      keys: listKeys().map((k) => ({
+        name: k.name, enabled: k.enabled, expiresAt: k.expiresAt,
+        allowedModels: k.allowedModels, rpmLimit: k.rpmLimit, dailyLimit: k.dailyLimit,
+      })),
+    };
+    const body = JSON.stringify(data, null, 2);
+    res.writeHead(200, {
+      "content-type": "application/json; charset=utf-8",
+      "content-disposition": "attachment; filename=\"portal-hub-config.json\"",
+    });
+    res.end(body);
+    return;
+  }
+  if (method === "POST" && p === "/api/config/import") {
+    const body = await readJsonBody(req);
+    const src = body && body.config && typeof body.config === "object" ? body.config : body;
+    if (!src || typeof src !== "object" || Array.isArray(src)) return json(res, { ok: false, error: "配置格式无效" });
+    const cfg = loadConfig();
+    if (Array.isArray(src.allowedModels)) cfg.allowedModels = src.allowedModels.map((x) => String(x || "").trim()).filter(Boolean).slice(0, 300);
+    if (typeof src.enforceWhitelist === "boolean") cfg.enforceWhitelist = src.enforceWhitelist;
+    if (typeof src.permanentDomain === "string") cfg.permanentDomain = src.permanentDomain.trim();
+    if (src.tunnelMode === "auto" || src.tunnelMode === "gradio") cfg.tunnelMode = src.tunnelMode;
+    if (typeof src.serviceAutoMaintain === "boolean") cfg.serviceAutoMaintain = src.serviceAutoMaintain;
+    if (src.modelAliases && typeof src.modelAliases === "object" && !Array.isArray(src.modelAliases)) cfg.modelAliases = src.modelAliases;
+    if (typeof src.lanProxy === "boolean") cfg.lanProxy = src.lanProxy;
+    if (Array.isArray(src.ipAllowlist)) cfg.ipAllowlist = src.ipAllowlist.map((x) => String(x || "").trim()).filter(Boolean).slice(0, 100);
+    if (typeof src.corsEnabled === "boolean") cfg.corsEnabled = src.corsEnabled;
+    saveConfig(cfg);
+    return json(res, { ok: true, config: cfg });
+  }
+
   if (method === "POST" && p === "/api/lan/enable") {
     const body = await readJsonBody(req);
     return json(res, setLanEnabled(!!body.on));
@@ -1504,6 +1582,9 @@ input[type="checkbox"] {
     </div>
     <div class="top-actions">
       <span class="badge" id="runBadge"><i class="dot" id="runDot"></i><span id="runText">运行中</span></span>
+      <button class="btn ghost" id="cfgExport" type="button" title="导出脱敏配置">导出配置</button>
+      <button class="btn ghost" id="cfgImport" type="button" title="导入配置">导入配置</button>
+      <input type="file" id="cfgFile" accept=".json,application/json" hidden>
       <button class="btn ghost icon" id="themeBtn" type="button" aria-label="切换主题" title="切换主题">
         <svg class="i" aria-hidden="true"><use href="#i-theme"></use></svg>
       </button>
@@ -1578,6 +1659,7 @@ input[type="checkbox"] {
               <div class="acts">
                 <button class="btn act" type="button" id="pd-save">启用永久隧道</button>
                 <button class="btn act" type="button" id="pd-clear">改用临时隧道</button>
+                <button class="btn act" type="button" id="pd-check">检查配置</button>
               </div>
             </div>
           </div>
@@ -1753,6 +1835,25 @@ input[type="checkbox"] {
         </div>
 
         <p class="hint" id="lan-allow"></p>
+
+        <div class="field-block">
+          <span class="label">经反代共享（可选）</span>
+          <label class="hint" style="display:flex;align-items:center;gap:6px">
+            <input type="checkbox" id="lan-proxy"> 让局域网设备走 Portal Hub 反代（复用 ph- 密钥 / 白名单 / 日志，端口 3487）
+          </label>
+          <span class="hint" id="lan-proxy-url"></span>
+        </div>
+
+        <div class="field-block">
+          <span class="label">访问控制（可选）</span>
+          <input type="text" id="access-ip" placeholder="来源 IP / CIDR 白名单，逗号分隔，留空不限制" aria-label="来源 IP 白名单">
+          <label class="hint" style="display:flex;align-items:center;gap:6px;margin-top:6px">
+            <input type="checkbox" id="access-cors"> 允许跨域请求（CORS，默认关闭）
+          </label>
+          <div class="acts" style="margin-top:6px">
+            <button class="btn act" type="button" id="access-save">保存访问控制</button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -1794,6 +1895,18 @@ input[type="checkbox"] {
       </div>
 
       <div class="log" id="recent"></div>
+
+      <details style="margin-top:12px">
+        <summary class="hint" style="cursor:pointer">Agent 分类 / 图标（高级）</summary>
+        <p class="hint" style="margin:6px 0">写入 Magpie 的 agents-state.json（改动前自动备份）；用于 Magpie 客户端分类展示。</p>
+        <div class="filters" style="margin:6px 0">
+          <input class="input" id="agent-id" placeholder="Agent ID（如 curl / phone）" style="width:160px">
+          <input class="input" id="agent-name" placeholder="新名称（可选）" style="width:140px">
+          <input type="file" id="agent-icon" accept="image/png" style="font-size:12px">
+          <button class="chip" type="button" id="agent-save">保存</button>
+          <span class="hint" id="agent-msg"></span>
+        </div>
+      </details>
     </section>
 
   </main>
@@ -2231,6 +2344,17 @@ input[type="checkbox"] {
       ? "加入密码：已设置"
       : "加入密码：未设置（建议在主设置里配置后再公开加入链接）";
     $("lan-allow").textContent = L.allowedAddressesNote;
+    const lanProxyBox = $("lan-proxy");
+    if (lanProxyBox) lanProxyBox.checked = L.lanProxyEnabled === true;
+    const lanProxyUrl = $("lan-proxy-url");
+    if (lanProxyUrl) {
+      lanProxyUrl.textContent = L.lanProxyEnabled
+        ? "反代地址：" + L.lanProxyUrl + (L.lanProxyRunning ? "（运行中）" : "（未监听" + (L.lanProxyError ? "：" + L.lanProxyError : "") + "）")
+        : "";
+    }
+    const scfg = s.config || {};
+    if ($("access-ip")) $("access-ip").value = (scfg.ipAllowlist || []).join(", ");
+    if ($("access-cors")) $("access-cors").checked = scfg.corsEnabled === true;
 
     KEYS = s.keys || [];
     $("keys").innerHTML = s.keys.map(function (k) {
@@ -2451,6 +2575,19 @@ input[type="checkbox"] {
     toast("已切回临时隧道");
   };
 
+  const pdCheck = $("pd-check");
+  if (pdCheck) {
+    pdCheck.onclick = async function () {
+      toast("正在检查永久域名配置…");
+      try {
+        const r = await (await fetch("/api/domain-check")).json();
+        toast(r.summary || (r.ok ? "配置检查通过" : "配置检查失败"));
+      } catch (e) {
+        toast("检查失败：" + String((e && e.message) || e));
+      }
+    };
+  }
+
   async function serviceAction(path, label) {
     try {
       toast("正在" + label + "…");
@@ -2650,6 +2787,43 @@ input[type="checkbox"] {
     toast("网关密钥已重置");
   };
 
+  const lanProxyBox = $("lan-proxy");
+  if (lanProxyBox) {
+    lanProxyBox.onchange = async function () {
+      await post("/api/lan/proxy", { on: lanProxyBox.checked });
+      await refresh();
+      toast(lanProxyBox.checked ? "已开启 LAN 反代入口（端口 3487）" : "已关闭 LAN 反代入口");
+    };
+  }
+  const accessSave = $("access-save");
+  if (accessSave) {
+    accessSave.onclick = async function () {
+      const list = ($("access-ip").value || "").split(/[\n,]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+      const r = await post("/api/access", { ipAllowlist: list, corsEnabled: !!$("access-cors").checked });
+      toast(r.ok ? "访问控制已保存" : (r.error || "保存失败"));
+      await refresh();
+    };
+  }
+  const cfgExport = $("cfgExport");
+  if (cfgExport) cfgExport.onclick = function () { window.location.href = "/api/config/export"; };
+  const cfgImport = $("cfgImport");
+  const cfgFile = $("cfgFile");
+  if (cfgImport && cfgFile) {
+    cfgImport.onclick = function () { cfgFile.value = ""; cfgFile.click(); };
+    cfgFile.onchange = async function () {
+      const f = cfgFile.files && cfgFile.files[0];
+      if (!f) return;
+      try {
+        const obj = JSON.parse(await f.text());
+        const r = await post("/api/config/import", obj);
+        toast(r.ok ? "配置已导入" : (r.error || "导入失败"));
+        await refresh();
+      } catch (e) {
+        toast("导入失败：JSON 格式无效");
+      }
+    };
+  }
+
   /* ---------- 日志 ---------- */
   $("log-clear").onclick = async function () {
     if (!confirm("清空 Portal Hub 请求日志？此操作不可撤销。")) return;
@@ -2682,6 +2856,38 @@ input[type="checkbox"] {
   if (logExportCsv) logExportCsv.onclick = function () { exportLogs("csv"); };
   const logExportJsonl = $("log-export-jsonl");
   if (logExportJsonl) logExportJsonl.onclick = function () { exportLogs("jsonl"); };
+
+  const agentSave = $("agent-save");
+  if (agentSave) {
+    agentSave.onclick = async function () {
+      const agentId = ($("agent-id").value || "").trim();
+      if (!agentId) { $("agent-msg").textContent = "请填写 Agent ID"; return; }
+      const name = ($("agent-name").value || "").trim();
+      const file = $("agent-icon").files && $("agent-icon").files[0];
+      const msgs = [];
+      try {
+        if (file) {
+          const iconData = await new Promise(function (resolve, reject) {
+            const fr = new FileReader();
+            fr.onload = function () { resolve(fr.result); };
+            fr.onerror = function () { reject(fr.error); };
+            fr.readAsDataURL(file);
+          });
+          const r = await post("/api/agent/icon", { agentId: agentId, iconData: iconData });
+          msgs.push(r.ok ? "图标已更新" : (r.error || "图标更新失败"));
+        }
+        if (name) {
+          const r = await post("/api/agent/rename", { agentId: agentId, name: name });
+          msgs.push(r.ok ? "名称已更新" : (r.error || "重命名失败"));
+        }
+        if (!msgs.length) msgs.push("请填写新名称或选择图标");
+      } catch (e) {
+        msgs.push("保存失败：" + String((e && e.message) || e));
+      }
+      $("agent-msg").textContent = msgs.join("；");
+      setTimeout(function () { $("agent-msg").textContent = ""; }, 3000);
+    };
+  }
 
   /* ---------- Gradio 实验隧道（可选） ---------- */
   const gradioToggleBtn = $("gradioToggle");

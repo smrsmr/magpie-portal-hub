@@ -6,10 +6,11 @@
 import { loadConfig, saveConfig } from "./models.mjs";
 import { tunnelState, saveTunnelState, stopTunnel, startTunnel, rawProbe, log, PROXY_PORT } from "./tunnel.mjs";
 import { stopGradioTunnel, startGradioTunnel, startGradioProbe, gradioStatus } from "./gradio.mjs";
-import { tryStartServiceNoElevate, tryStopServiceNoElevate, serviceStatus } from "./cfservice.mjs";
+import { tryStartServiceNoElevate, tryStopServiceNoElevate, serviceStatus, readUserTunnelConfig } from "./cfservice.mjs";
 import { listKeys, getKeySecret } from "./keys.mjs";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
+import { lookup } from "node:dns/promises";
 
 export async function probeTunnelNow() {
   const cfg = loadConfig();
@@ -209,5 +210,68 @@ export async function runSelfCheck(opts = {}) {
     keyName: key?.name || null,
     stages,
     summary: `${ok ? "自检通过" : "自检失败"}：${parts.join(" · ")}`,
+  };
+}
+
+// 永久域名配置体检：检查 config.yml 语法字段、ingress 指向反代端口、DNS 解析与隧道连接数
+export async function checkDomainConfig() {
+  const cfg = loadConfig();
+  const domain = String(cfg.permanentDomain || tunnelState.permanent || "").trim().replace(/\/+$/, "");
+  const tc = readUserTunnelConfig();
+  const issues = [];
+  if (!domain) issues.push("尚未配置永久域名");
+  if (!tc.exists) {
+    issues.push(`未找到 cloudflared 配置文件：${tc.path}`);
+  } else {
+    if (!tc.tunnel) issues.push("config.yml 缺少 tunnel 字段");
+    if (!tc.credentialsExists) issues.push(`凭据文件不存在：${tc.credentialsFile || "未配置"}`);
+    if (!tc.hostname) issues.push("config.yml 缺少 hostname");
+    else if (domain) {
+      const wantHost = domain.replace(/^https?:\/\//, "").split("/")[0].toLowerCase();
+      const gotHost = String(tc.hostname).replace(/^https?:\/\//, "").split("/")[0].toLowerCase();
+      if (gotHost !== wantHost) issues.push(`hostname ${tc.hostname} 与永久域名 ${domain} 不一致`);
+    }
+    if (!tc.service) {
+      issues.push("config.yml 缺少 ingress service");
+    } else {
+      let ingressPort = null;
+      try {
+        const u = new URL(tc.service);
+        if (u.hostname !== "127.0.0.1" && u.hostname !== "localhost") issues.push(`ingress service ${tc.service} 未指向本机`);
+        ingressPort = Number(u.port) || (u.protocol === "https:" ? 443 : 80);
+      } catch { issues.push(`ingress service 格式无效：${tc.service}`); }
+      if (ingressPort !== null && ingressPort !== PROXY_PORT) {
+        issues.push(`ingress service ${tc.service} 未指向反代端口 ${PROXY_PORT}`);
+      }
+    }
+  }
+  let dns = { ok: false, addresses: [], error: "" };
+  if (domain) {
+    const host = domain.replace(/^https?:\/\//, "").split("/")[0];
+    try {
+      let timer = null;
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("DNS 查询超时")), 2000);
+        try { if (timer.unref) timer.unref(); } catch {}
+      });
+      const res = await Promise.race([lookup(host, { all: true }), timeout]);
+      clearTimeout(timer);
+      dns = { ok: true, addresses: res.map((x) => x.address), error: "" };
+    } catch (e) {
+      dns = { ok: false, addresses: [], error: String(e?.message || e).slice(0, 200) };
+    }
+  }
+  const svc = serviceStatus();
+  const ok = issues.length === 0;
+  return {
+    ok,
+    domain: domain || null,
+    issues,
+    dns,
+    service: { installed: svc.installed, state: svc.state, connections: svc.connections },
+    config: tc,
+    summary: ok
+      ? `永久域名配置检查通过（${domain}，隧道连接 ${svc.connections ?? "未知"}）`
+      : `发现 ${issues.length} 个问题：${issues.join("；")}`,
   };
 }

@@ -196,6 +196,30 @@ test("per-key policy restricts models, enforces rpm limit, and blocks disabled/e
   assert.match(expired.body, /key_expired/);
 });
 
+test("access control enforces IP allowlist and CORS preflight", async () => {
+  const cfgPath = join(tempHome, ".cache", "magpie", "portal-hub-config.json");
+  const prev = JSON.parse(readFileSync(cfgPath, "utf8"));
+  writeFileSync(cfgPath, JSON.stringify({
+    ...prev,
+    ipAllowlist: ["203.0.113.0/24"],
+    corsEnabled: true,
+  }), "utf8");
+
+  const preflight = await proxyRequest("/v1/models", { origin: "https://app.example", "access-control-request-method": "GET" }, "OPTIONS");
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers["access-control-allow-origin"], "*");
+
+  const denied = await proxyRequest("/v1/models", { "cf-connecting-ip": "198.51.100.9" });
+  assert.equal(denied.status, 403);
+  assert.match(denied.body, /ip_not_allowed/);
+
+  const allowed = await proxyRequest("/v1/models", { "cf-connecting-ip": "203.0.113.5" });
+  assert.equal(allowed.status, 200);
+  assert.equal(allowed.headers["access-control-allow-origin"], "*");
+
+  writeFileSync(cfgPath, JSON.stringify(prev), "utf8");
+});
+
 test("client disconnect is recorded as 499 instead of 502", async () => {
   slowResponse = false;
   await new Promise((resolve, reject) => {

@@ -60,6 +60,13 @@ export function loadConfig() {
     serviceDesired: c.serviceDesired === "stopped" ? "stopped" : "running",
     // 模型别名映射：客户端请求名 → 实际网关模型 ID
     modelAliases: aliases,
+    // 局域网经反代共享（可选，默认关闭）
+    lanProxy: c.lanProxy === true,
+    // 访问控制：来源 IP/CIDR 白名单（空 = 不限制）与 CORS 开关（默认关闭）
+    ipAllowlist: Array.isArray(c.ipAllowlist)
+      ? c.ipAllowlist.map((x) => String(x || "").trim()).filter(Boolean)
+      : [],
+    corsEnabled: c.corsEnabled === true,
   };
 }
 

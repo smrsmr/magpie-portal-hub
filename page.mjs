@@ -20,13 +20,13 @@ import { request as httpsRequest } from "node:https";
 
 import { loadConfig, saveConfig, scanModels, findStaleModels, pruneAllowedModels } from "./models.mjs";
 import { tunnelState, saveTunnelState, log } from "./tunnel.mjs";
-import { getProxyStatus } from "./proxy.mjs";
+import { getProxyStatus, startLanProxy, stopLanProxy } from "./proxy.mjs";
 import { gradioStatus } from "./gradio.mjs";
 import { listKeys, createKey, regenerateKey, renameKey, deleteKey, revealKey, setKeyPolicy } from "./keys.mjs";
 import { recentCalls, clearRequests, isNoiseCall, summarizeCalls } from "./requests.mjs";
 import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret } from "./lan.mjs";
 import { serviceStatus, controlService, repairService } from "./cfservice.mjs";
-import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck } from "./control.mjs";
+import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck, checkDomainConfig } from "./control.mjs";
 import { openPanelNow, getCfUpdateState, checkCfUpdate } from "./panel.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -70,6 +70,8 @@ const ACTION_LIST = [
   "key-delete",
   "key-policy",
   "self-check",
+  "domain-check",
+  "lan-proxy",
   "logs-clear",
   "lan-enable",
   "lan-key-reset",
@@ -322,6 +324,10 @@ function cleanPayload(action, request) {
       if (typeof request.on !== "boolean") return { error: "参数 on 必须为布尔值" };
       return { payload: { on: request.on } };
     }
+    case "lan-proxy": {
+      if (typeof request.on !== "boolean") return { error: "参数 on 必须为布尔值" };
+      return { payload: { on: request.on } };
+    }
     case "whitelist": {
       if (!Array.isArray(request.allowed)) return { error: "白名单格式无效" };
       if (request.allowed.length > 300) return { error: "白名单数量超过上限" };
@@ -567,6 +573,17 @@ async function dispatchPageAction({ action, payload }) {
         const r = await runSelfCheck({ keyId: payload.keyId || "", model: payload.model || "" });
         return { ok: r.ok, message: r.summary };
       }
+      case "domain-check": {
+        const r = await checkDomainConfig();
+        return { ok: r.ok, message: r.summary };
+      }
+      case "lan-proxy": {
+        const cfg = loadConfig();
+        cfg.lanProxy = payload.on;
+        saveConfig(cfg);
+        if (payload.on) startLanProxy(); else stopLanProxy();
+        return { ok: true, message: payload.on ? "已开启 LAN 反代入口（端口 3487）" : "已关闭 LAN 反代入口" };
+      }
       case "logs-clear": {
         const r = clearRequests();
         return r.ok ? { ok: true, message: "调用日志已清空" } : { ok: false, message: r.error || "清空日志失败" };
@@ -712,6 +729,9 @@ export function buildPageSnapshot() {
       enforceWhitelist: cfg.enforceWhitelist !== false,
       allowedModels: Array.isArray(cfg.allowedModels) ? cfg.allowedModels : [],
       modelAliases: cfg.modelAliases || {},
+      lanProxy: cfg.lanProxy === true,
+      ipAllowlist: cfg.ipAllowlist || [],
+      corsEnabled: cfg.corsEnabled === true,
       serviceAutoMaintain: cfg.serviceAutoMaintain !== false,
       serviceDesired: cfg.serviceDesired === "stopped" ? "stopped" : "running",
     },

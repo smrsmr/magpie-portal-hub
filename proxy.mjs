@@ -16,12 +16,14 @@
 import { createServer, request as httpRequest, Agent } from "node:http";
 import { PROXY_PORT, log } from "./tunnel.mjs";
 import { validateKeyDetailed } from "./keys.mjs";
-import { isModelAllowedForKey, resolveModelAlias, filterGatewayModels } from "./models.mjs";
+import { loadConfig, isModelAllowedForKey, resolveModelAlias, filterGatewayModels } from "./models.mjs";
 import { recordCall } from "./requests.mjs";
 
 const GATEWAY_HOST = "127.0.0.1";
 // 上游网关端口；默认 3425（红线只读引用，不监听）。隔离测试可用 env 覆盖到假网关。
 const GATEWAY_PORT = Number(process.env.PORTAL_HUB_GATEWAY_PORT || 3425);
+// 可选 LAN 反代入口端口（仅当配置 lanProxy=true 时监听 0.0.0.0）
+const LAN_PROXY_PORT = Number(process.env.PORTAL_HUB_LAN_PROXY_PORT || 3487);
 // 上游空闲超时（毫秒）：流式响应只要持续有数据就不会触发；默认 5 分钟。
 const UPSTREAM_TIMEOUT_MS = Math.max(1000, Number(process.env.PORTAL_HUB_UPSTREAM_TIMEOUT_MS) || 300000);
 // /v1/models 上游原始响应短缓存（毫秒）；0 表示不缓存。
@@ -31,6 +33,8 @@ const MODELS_CACHE_MS = process.env.PORTAL_HUB_MODELS_CACHE_MS !== undefined
 let modelsRawCache = null;
 
 let proxyServer = null;
+let lanProxyServer = null;
+let lanProxyError = null;
 let gatewayAgent = null;
 
 function getGatewayAgent() {
@@ -61,6 +65,101 @@ export function getProxyStatus() {
     retrying: !!retryTimer,
     attempt: proxyAttempt,
   };
+}
+
+export function getLanProxyStatus() {
+  return {
+    running: !!lanProxyServer && !!lanProxyServer.listening,
+    port: LAN_PROXY_PORT,
+    error: lanProxyError,
+  };
+}
+
+// 真实客户端 IP：优先 Cloudflare / 反代头，最后回退 socket 地址
+export function getClientIp(req) {
+  const h = req?.headers || {};
+  const cf = h["cf-connecting-ip"];
+  if (cf) return String(cf).split(",")[0].trim();
+  const xff = h["x-forwarded-for"];
+  if (xff) return String(xff).split(",")[0].trim();
+  return req?.socket?.remoteAddress || "";
+}
+
+function normalizeIp(raw) {
+  let s = String(raw || "").trim();
+  if (s.startsWith("[") && s.includes("]")) s = s.slice(1, s.indexOf("]"));
+  const zone = s.indexOf("%");
+  if (zone >= 0) s = s.slice(0, zone);
+  s = s.toLowerCase();
+  if (s.startsWith("::ffff:")) {
+    const rest = s.slice(7);
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(rest)) s = rest;
+  }
+  return s;
+}
+
+function isLoopbackIp(ip) {
+  const s = normalizeIp(ip);
+  return s === "127.0.0.1" || s === "::1" || /^127\./.test(s);
+}
+
+function ipToBigInt(ipRaw) {
+  const ip = normalizeIp(ipRaw);
+  if (!ip) return null;
+  if (ip.includes(".") && !ip.includes(":")) {
+    const parts = ip.split(".");
+    if (parts.length !== 4) return null;
+    let n = 0n;
+    for (const p of parts) {
+      if (!/^\d+$/.test(p)) return null;
+      const v = Number(p);
+      if (v < 0 || v > 255) return null;
+      n = (n << 8n) + BigInt(v);
+    }
+    return n;
+  }
+  if (!ip.includes(":")) return null;
+  const halves = ip.split("::");
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(":") : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const missing = 8 - (left.length + right.length);
+  if (halves.length === 1 && missing !== 0) return null;
+  if (missing < 0) return null;
+  const groups = [...left, ...Array(halves.length === 2 ? missing : 0).fill("0"), ...right];
+  if (groups.length !== 8) return null;
+  let n = 0n;
+  for (const g of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(g)) return null;
+    n = (n << 16n) + BigInt(parseInt(g, 16));
+  }
+  return n;
+}
+
+// 判断客户端 IP 是否在 CIDR 白名单内；空白名单表示不限制；回环地址始终放行（供 cloudflared / 本地探测使用）
+export function isIpAllowed(ipRaw, allowlist) {
+  const list = Array.isArray(allowlist) ? allowlist.map((x) => String(x || "").trim()).filter(Boolean) : [];
+  if (!list.length) return true;
+  const ip = normalizeIp(ipRaw);
+  if (!ip) return false;
+  if (isLoopbackIp(ip)) return true;
+  const n = ipToBigInt(ip);
+  if (n === null) return false;
+  const bits = ip.includes(":") ? 128 : 32;
+  for (const entry of list) {
+    const slash = entry.indexOf("/");
+    const addr = normalizeIp(slash >= 0 ? entry.slice(0, slash) : entry);
+    const prefixRaw = slash >= 0 ? entry.slice(slash + 1) : "";
+    const an = ipToBigInt(addr);
+    if (an === null) continue;
+    const abits = addr.includes(":") ? 128 : 32;
+    if (abits !== bits) continue;
+    const prefix = prefixRaw === "" ? abits : Number(prefixRaw);
+    if (!Number.isInteger(prefix) || prefix < 0 || prefix > abits) continue;
+    const shift = BigInt(abits - prefix);
+    if ((n >> shift) === (an >> shift)) return true;
+  }
+  return false;
 }
 
 // 兼容客户端误把 Base URL 配成 https://host/v1，再拼 /v1/messages 得到 /v1/v1/... 的情况。
@@ -226,14 +325,8 @@ function sendJson(res, status, obj) {
   res.end(body);
 }
 
-export function startProxy(attempt = 0) {
-  if (proxyServer) return;
-  if (retryTimer) {
-    try { clearTimeout(retryTimer); } catch {}
-    retryTimer = null;
-  }
-  const gen = proxyGeneration;
-  const server = createServer(async (req, res) => {
+function createProxyServer() {
+  return createServer(async (req, res) => {
     // 红线 4：HTTP 请求回调，任何未捕获异常会杀死整个宿主 → 整体 try/catch
     try {
       await handleRequest(req, res);
@@ -242,6 +335,16 @@ export function startProxy(attempt = 0) {
       try { sendJson(res, 500, { error: { message: "反代内部错误（已记录日志）", type: "internal_error" } }); } catch {}
     }
   });
+}
+
+export function startProxy(attempt = 0) {
+  if (proxyServer) return;
+  if (retryTimer) {
+    try { clearTimeout(retryTimer); } catch {}
+    retryTimer = null;
+  }
+  const gen = proxyGeneration;
+  const server = createProxyServer();
   proxyServer = server;
   server.on("error", (e) => {
     try {
@@ -279,7 +382,43 @@ export function startProxy(attempt = 0) {
     proxyError = null;
     proxyAttempt = 0;
     log(`反代已启动: http://127.0.0.1:${PROXY_PORT} → 网关 ${GATEWAY_PORT}`);
+    try { if (loadConfig().lanProxy) startLanProxy(); } catch {}
   });
+}
+
+// 可选 LAN 反代入口：监听 0.0.0.0:3487，复用同一套密钥 / 白名单 / 日志
+export function startLanProxy() {
+  if (lanProxyServer && lanProxyServer.listening) return { ok: true, port: LAN_PROXY_PORT };
+  try {
+    if (lanProxyServer) { try { lanProxyServer.close(); } catch {} lanProxyServer = null; }
+    const s = createProxyServer();
+    lanProxyServer = s;
+    lanProxyError = null;
+    s.on("error", (e) => {
+      try {
+        lanProxyError = e?.message || String(e);
+        log(`LAN 反代启动失败: ${lanProxyError}（端口 ${LAN_PROXY_PORT}）`);
+        try { s.close(); } catch {}
+        if (lanProxyServer === s) lanProxyServer = null;
+      } catch {}
+    });
+    s.listen(LAN_PROXY_PORT, "0.0.0.0", () => {
+      log(`LAN 反代已启动: http://0.0.0.0:${LAN_PROXY_PORT}（局域网设备需使用 ph- 密钥）`);
+    });
+    return { ok: true, port: LAN_PROXY_PORT };
+  } catch (e) {
+    lanProxyError = String(e?.message || e).slice(0, 200);
+    return { ok: false, error: lanProxyError };
+  }
+}
+
+export function stopLanProxy() {
+  if (lanProxyServer) {
+    try { lanProxyServer.close(); } catch {}
+    lanProxyServer = null;
+    log("LAN 反代已停止");
+  }
+  lanProxyError = null;
 }
 
 async function handleRequest(req, res) {
@@ -291,11 +430,30 @@ async function handleRequest(req, res) {
     const pathFixed = normalizedPath !== rawPath;
     if (pathFixed) url.pathname = normalizedPath;
     const ua = req.headers["user-agent"] || "";
-    const ip = req.socket?.remoteAddress || "";
+    const ip = getClientIp(req);
+    const cfg = loadConfig();
+    if (cfg.corsEnabled) {
+      res.setHeader("access-control-allow-origin", "*");
+      res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
+      res.setHeader("access-control-allow-headers", "authorization, content-type, x-api-key, x-goog-api-key, anthropic-version, anthropic-beta");
+      res.setHeader("access-control-max-age", "600");
+    }
+    if (req.method === "OPTIONS" && cfg.corsEnabled) {
+      res.writeHead(204, { "content-length": "0" });
+      res.end();
+      return;
+    }
 
     // 健康检查端点（反代自身存活，无需鉴权）
     if (url.pathname === "/portal-hub/health") {
       sendJson(res, 200, { ok: true, ts: new Date().toISOString() });
+      return;
+    }
+
+    // 来源 IP / CIDR 白名单（空 = 不限制；回环地址始终放行）
+    if (!isIpAllowed(ip, cfg.ipAllowlist)) {
+      recordCall({ keyId: null, keyName: "(IP拒绝)", model: "", status: 403, ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname });
+      sendJson(res, 403, { error: { message: "来源 IP 不在 Portal Hub 允许列表中", type: "ip_not_allowed" } });
       return;
     }
 
@@ -477,6 +635,7 @@ export function stopProxy() {
     try { gatewayAgent.destroy(); } catch {}
     gatewayAgent = null;
   }
+  stopLanProxy();
   modelsRawCache = null;
   proxyAttempt = 0;
   proxyError = null;
