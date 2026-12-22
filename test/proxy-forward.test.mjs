@@ -45,7 +45,7 @@ const gateway = createHttpServer((req, res) => {
       let parsed = null;
       try { parsed = JSON.parse(body); } catch {}
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ received: parsed }));
+      res.end(JSON.stringify({ received: parsed, usage: { prompt_tokens: 11, completion_tokens: 22 } }));
     });
     return;
   }
@@ -161,6 +161,8 @@ test("/v1/responses enforces whitelist and aliases rewrite the forwarded model",
   const row = await waitForLog((x) => x.requestedModel === "fast");
   assert.ok(row, "别名改写应记录 requestedModel");
   assert.equal(row.model, "p/real");
+  assert.equal(row.in, 11);
+  assert.equal(row.out, 22);
 });
 
 test("per-key policy restricts models, enforces rpm limit, and blocks disabled/expired keys", async () => {

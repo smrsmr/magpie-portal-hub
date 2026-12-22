@@ -19,12 +19,12 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import os from "node:os";
 
-import { tunnelState, PROXY_PORT, cfStatus, CF_INSTALL_PATH, CF_PROXY } from "./tunnel.mjs";
+import { tunnelState, PROXY_PORT, cfStatus, cfBin, CF_INSTALL_PATH, CF_PROXY } from "./tunnel.mjs";
 import { gradioStatus } from "./gradio.mjs";
 import { getProxyStatus } from "./proxy.mjs";
 import { loadConfig, saveConfig, scanModels, ctxLabel, findStaleModels, pruneAllowedModels } from "./models.mjs";
 import { listKeys, createKey, regenerateKey, renameKey, deleteKey, setKeyIcon, revealKey, setKeyPolicy } from "./keys.mjs";
-import { recentCalls, clearRequests, installIcon, setAgentIcon, renameAgent } from "./requests.mjs";
+import { recentCalls, clearRequests, installIcon, setAgentIcon, renameAgent, filterCalls, summarizeCalls, toCsv } from "./requests.mjs";
 import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret, detectLanIp } from "./lan.mjs";
 import { serviceStatus, refreshServiceStatus, controlService, repairService } from "./cfservice.mjs";
 import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck } from "./control.mjs";
@@ -150,6 +150,80 @@ async function fetchRelease() {
   }
 }
 
+// ---------- cloudflared 版本检测 ----------
+const cfVersionState = { current: "", latest: "", hasUpdate: false, checkedAt: 0, error: "" };
+let cfVersionBusy = false;
+
+function parseCfVersion(s) {
+  const str = String(s || "");
+  const m = str.match(/version\s+v?(\d+\.\d+\.\d+)/i) || str.match(/v?(\d+\.\d+\.\d+)/);
+  return m ? m[1] : "";
+}
+
+function compareSemver(a, b) {
+  const pa = String(a || "").split(".").map((n) => Number(n) || 0);
+  const pb = String(b || "").split(".").map((n) => Number(n) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length, 3); i++) {
+    const x = pa[i] || 0;
+    const y = pb[i] || 0;
+    if (x !== y) return x - y;
+  }
+  return 0;
+}
+
+function getCurrentCfVersion() {
+  return new Promise((resolve) => {
+    const bin = cfBin();
+    if (!bin) return resolve("");
+    try {
+      execFile(bin, ["--version"], { timeout: 5000, windowsHide: true }, (err, stdout) => {
+        if (err) return resolve("");
+        resolve(parseCfVersion(stdout));
+      });
+    } catch { resolve(""); }
+  });
+}
+
+// 低频检查 cloudflared 是否有新版本；失败静默降级，不影响其余功能。
+export function getCfUpdateState() {
+  return { ...cfVersionState };
+}
+
+export async function checkCfUpdate(force = false) {
+  if (!force && cfVersionState.checkedAt && Date.now() - cfVersionState.checkedAt < 6 * 3600 * 1000) {
+    return getCfUpdateState();
+  }
+  if (cfVersionBusy) return getCfUpdateState();
+  cfVersionBusy = true;
+  try {
+    const current = await getCurrentCfVersion();
+    if (!current) {
+      cfVersionState.checkedAt = Date.now();
+      cfVersionState.error = "未检测到 cloudflared";
+      return getCfUpdateState();
+    }
+    let latest = "";
+    let error = "";
+    try {
+      const release = await fetchRelease();
+      latest = parseCfVersion(release?.tag_name || release?.name || "");
+    } catch (e) {
+      error = String(e?.message || e).slice(0, 200);
+    }
+    cfVersionState.current = current || cfVersionState.current;
+    cfVersionState.latest = latest || cfVersionState.latest;
+    cfVersionState.hasUpdate = !!(cfVersionState.current && cfVersionState.latest && compareSemver(cfVersionState.latest, cfVersionState.current) > 0);
+    cfVersionState.checkedAt = Date.now();
+    cfVersionState.error = error;
+  } catch (e) {
+    cfVersionState.checkedAt = Date.now();
+    cfVersionState.error = String(e?.message || e).slice(0, 200);
+  } finally {
+    cfVersionBusy = false;
+  }
+  return getCfUpdateState();
+}
+
 async function downloadAsset(url, tmp) {
   const ctrl = new AbortController();
   let timer = setTimeout(function () { ctrl.abort(); }, 20000);
@@ -268,6 +342,7 @@ async function handleApi(req, res, url) {
   if (method === "GET" && p === "/api/state") {
     const cfg = loadConfig();
     await refreshServiceStatus({ throttleMs: 1500 }).catch(() => {});
+    checkCfUpdate(false).catch(() => {});
     return json(res, {
       tunnel: {
         url: tunnelState.url, alive: tunnelState.alive, permanent: tunnelState.permanent || cfg.permanentDomain,
@@ -277,6 +352,7 @@ async function handleApi(req, res, url) {
       service: serviceStatus(),
       proxy: getProxyStatus(),
       cf: cfStatus(),
+      cfUpdate: getCfUpdateState(),
       install: cfSnapshot(),
       gradio: gradioStatus(),
       lan: getLanStatus(),
@@ -351,7 +427,48 @@ async function handleApi(req, res, url) {
 
   // 最近请求
   if (method === "GET" && p === "/api/requests") {
-    return json(res, { recent: recentCalls(100) });
+    const rows = recentCalls(2000, 2 * 1024 * 1024);
+    const filters = {
+      key: url.searchParams.get("key") || "",
+      model: url.searchParams.get("model") || "",
+      status: url.searchParams.get("status") || "",
+      path: url.searchParams.get("path") || "",
+      hideNoise: url.searchParams.get("hideNoise") || "",
+    };
+    const filtered = filterCalls(rows, filters);
+    return json(res, {
+      recent: filtered.slice(0, 100),
+      matched: filtered.length,
+      aggregate: summarizeCalls(rows),
+    });
+  }
+  if (method === "GET" && p === "/api/requests/export") {
+    const rows = recentCalls(5000, 5 * 1024 * 1024);
+    const filters = {
+      key: url.searchParams.get("key") || "",
+      model: url.searchParams.get("model") || "",
+      status: url.searchParams.get("status") || "",
+      path: url.searchParams.get("path") || "",
+      hideNoise: url.searchParams.get("hideNoise") || "",
+    };
+    const filtered = filterCalls(rows, filters);
+    const format = (url.searchParams.get("format") || "csv").toLowerCase();
+    if (format === "jsonl") {
+      const body = filtered.map((r) => JSON.stringify(r)).join("\n") + (filtered.length ? "\n" : "");
+      res.writeHead(200, {
+        "content-type": "application/x-ndjson; charset=utf-8",
+        "content-disposition": "attachment; filename=\"portal-hub-requests.jsonl\"",
+      });
+      res.end(body);
+      return;
+    }
+    const body = "\uFEFF" + toCsv(filtered);
+    res.writeHead(200, {
+      "content-type": "text/csv; charset=utf-8",
+      "content-disposition": "attachment; filename=\"portal-hub-requests.csv\"",
+    });
+    res.end(body);
+    return;
   }
   if (method === "POST" && p === "/api/requests/clear") {
     return json(res, clearRequests());
@@ -1404,6 +1521,16 @@ input[type="checkbox"] {
     </div>
   </div>
 
+  <div class="notice" id="cfUpdateNotice" hidden>
+    <div class="notice-main">
+      <strong id="cfUpdateTitle">cloudflared 有新版本</strong>
+      <p id="cfUpdateBody"></p>
+    </div>
+    <div class="notice-actions">
+      <button class="btn primary" type="button" id="cfUpdateBtn">更新 cloudflared</button>
+    </div>
+  </div>
+
   <main>
 
     <!-- ① 隧道 -->
@@ -1639,12 +1766,31 @@ input[type="checkbox"] {
         </button>
       </div>
 
-      <p class="hint" style="margin-bottom:8px">最近请求与详细信息（最多 100 条，窗口内可滚动）：来源 IP、请求路径、Token 用量与 User-Agent。</p>
+      <p class="hint" style="margin-bottom:8px">最近请求与详细信息（最多 100 条，窗口内可滚动）：支持按密钥 / 模型 / 状态 / 路径筛选与导出，可折叠探测噪声。来源 IP、请求路径、Token 用量与 User-Agent。</p>
+
+      <div class="filters" style="margin-bottom:8px">
+        <input class="input" id="log-key" placeholder="密钥" style="width:110px" aria-label="按密钥筛选">
+        <input class="input" id="log-model" placeholder="模型" style="width:150px" aria-label="按模型筛选">
+        <select class="input" id="log-status" aria-label="按状态码筛选" style="width:110px">
+          <option value="">全部状态</option>
+          <option value="2xx">2xx</option>
+          <option value="3xx">3xx</option>
+          <option value="4xx">4xx</option>
+          <option value="5xx">5xx</option>
+        </select>
+        <input class="input" id="log-path" placeholder="路径" style="width:120px" aria-label="按路径筛选">
+        <label class="row" style="gap:4px;font-size:12px"><input type="checkbox" id="log-hide-noise" checked> 折叠噪声</label>
+        <button class="chip" type="button" id="log-filter-btn">筛选</button>
+        <button class="chip" type="button" id="log-export-csv">导出 CSV</button>
+        <button class="chip" type="button" id="log-export-jsonl">导出 JSONL</button>
+      </div>
 
       <div class="stats">
         <div class="stat"><b id="log-total">0</b><span>最近请求</span></div>
         <div class="stat"><b id="log-rejected">0</b><span>被拒绝</span></div>
         <div class="stat"><b id="log-avg">—</b><span>平均耗时</span></div>
+        <div class="stat"><b id="log-p95">—</b><span>24h P95</span></div>
+        <div class="stat"><b id="log-tokens">0</b><span>24h Tokens</span></div>
       </div>
 
       <div class="log" id="recent"></div>
@@ -1856,6 +2002,8 @@ input[type="checkbox"] {
 
   const cfInstallBtn = $("cfInstall");
   if (cfInstallBtn) cfInstallBtn.onclick = cfStart;
+  const cfUpdateBtn = $("cfUpdateBtn");
+  if (cfUpdateBtn) cfUpdateBtn.onclick = cfStart;
 
   const cfUseDomain = $("cfUseDomain");
   if (cfUseDomain) {
@@ -2039,6 +2187,16 @@ input[type="checkbox"] {
     const cf = s.cf || {};
     const cfNotice = $("cfNotice");
     if (cfNotice) cfNotice.hidden = !(cf.available === false && !permanent && !isGradio);
+    const cfUp = s.cfUpdate || {};
+    const cfUpdateNotice = $("cfUpdateNotice");
+    if (cfUpdateNotice) {
+      const show = !!cfUp.hasUpdate && cf.available !== false;
+      cfUpdateNotice.hidden = !show;
+      if (show) {
+        $("cfUpdateTitle").textContent = "cloudflared 有新版本";
+        $("cfUpdateBody").textContent = "当前 " + (cfUp.current || "?") + " → 最新 " + (cfUp.latest || "?") + "；更新后需重启 cloudflared 服务生效。";
+      }
+    }
 
     // 刷新页面/重开面板时安装仍在进行：把进度弹窗接回来
     const inst = s.install || {};
@@ -2099,15 +2257,34 @@ input[type="checkbox"] {
     }).join("") || '<tr><td colspan="5" class="muted">暂无</td></tr>';
   }
 
+  function logQueryString() {
+    const params = new URLSearchParams();
+    const key = ($("log-key") && $("log-key").value || "").trim();
+    const model = ($("log-model") && $("log-model").value || "").trim();
+    const status = ($("log-status") && $("log-status").value || "").trim();
+    const path = ($("log-path") && $("log-path").value || "").trim();
+    const hideNoise = $("log-hide-noise") && $("log-hide-noise").checked;
+    if (key) params.set("key", key);
+    if (model) params.set("model", model);
+    if (status) params.set("status", status);
+    if (path) params.set("path", path);
+    if (hideNoise) params.set("hideNoise", "1");
+    return params.toString();
+  }
+
   async function refreshRequests() {
-    const d = await (await fetch("/api/requests")).json();
+    const qs = logQueryString();
+    const d = await (await fetch("/api/requests" + (qs ? "?" + qs : ""))).json();
     const rows = d.recent || [];
+    const agg = d.aggregate || {};
 
     const rejected = rows.filter(function (r) { return (r.status || 0) >= 400; }).length;
     const totalMs = rows.reduce(function (a, r) { return a + (r.ms || 0); }, 0);
     $("log-total").textContent = String(rows.length);
     $("log-rejected").textContent = String(rejected);
     $("log-avg").textContent = rows.length ? (totalMs / rows.length / 1000).toFixed(1) + "s" : "—";
+    if ($("log-p95")) $("log-p95").textContent = agg.total ? ((agg.p95 || 0) / 1000).toFixed(1) + "s" : "—";
+    if ($("log-tokens")) $("log-tokens").textContent = String((agg.inTokens || 0) + (agg.outTokens || 0));
 
     $("recent").innerHTML = rows.map(function (r) {
       const cls = r.status >= 500 ? "s5" : r.status >= 400 ? "s4" : r.status >= 300 ? "s3" : r.status >= 200 ? "s2" : "";
@@ -2116,6 +2293,8 @@ input[type="checkbox"] {
         r.ip ? "IP " + r.ip : "",
         r.path || "",
         (r.in || r.out) ? "tokens " + (r.in || 0) + "→" + (r.out || 0) : "",
+        r.requestedModel ? "别名 " + r.requestedModel : "",
+        r.aborted ? "aborted=" + r.aborted : "",
         r.ua || "",
       ].filter(Boolean).join(" · ");
       return '<div class="logrow"><div class="logline">' +
@@ -2482,6 +2661,27 @@ input[type="checkbox"] {
       toast("清空失败：" + (r.error || "未知错误"));
     }
   };
+
+  const logFilterBtn = $("log-filter-btn");
+  if (logFilterBtn) logFilterBtn.onclick = function () { refreshRequests().catch(function () {}); };
+  ["log-key", "log-model", "log-path"].forEach(function (id) {
+    const el = $(id);
+    if (el) el.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); refreshRequests().catch(function () {}); }
+    });
+  });
+  ["log-status", "log-hide-noise"].forEach(function (id) {
+    const el = $(id);
+    if (el) el.onchange = function () { refreshRequests().catch(function () {}); };
+  });
+  function exportLogs(format) {
+    const qs = logQueryString();
+    window.location.href = "/api/requests/export?format=" + encodeURIComponent(format) + (qs ? "&" + qs : "");
+  }
+  const logExportCsv = $("log-export-csv");
+  if (logExportCsv) logExportCsv.onclick = function () { exportLogs("csv"); };
+  const logExportJsonl = $("log-export-jsonl");
+  if (logExportJsonl) logExportJsonl.onclick = function () { exportLogs("jsonl"); };
 
   /* ---------- Gradio 实验隧道（可选） ---------- */
   const gradioToggleBtn = $("gradioToggle");

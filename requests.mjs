@@ -97,10 +97,10 @@ function tailBytes(path, bytes) {
   } catch { return ""; }
 }
 
-// 最近调用（面板用）
-export function recentCalls(limit = 30) {
+// 最近调用（面板 / 页面用）。bytes 控制读取文件末尾多少字节。
+export function recentCalls(limit = 30, bytes = 128 * 1024) {
   if (!existsSync(REQUESTS_JSONL)) return [];
-  const lines = tailBytes(REQUESTS_JSONL, 128 * 1024).split("\n").filter(Boolean);
+  const lines = tailBytes(REQUESTS_JSONL, bytes).split("\n").filter(Boolean);
   const rows = [];
   for (const line of lines) {
     try {
@@ -110,6 +110,109 @@ export function recentCalls(limit = 30) {
   }
   rows.sort((a, b) => (a.t < b.t ? 1 : -1));
   return rows.slice(0, limit);
+}
+
+// 噪声请求：高频探测 / 无效路径（如 /api/hello）
+export function isNoiseCall(row) {
+  if (!row) return false;
+  const p = String(row.path || "");
+  if (p === "/api/hello") return true;
+  if ((Number(row.status) || 0) === 401 && p.startsWith("/api/") && p !== "/v1/models") return true;
+  return false;
+}
+
+// 按密钥 / 模型 / 状态段 / 路径筛选请求日志
+export function filterCalls(rows, filters = {}) {
+  const list = Array.isArray(rows) ? rows : [];
+  const key = String(filters.key || "").trim().toLowerCase();
+  const model = String(filters.model || "").trim().toLowerCase();
+  const path = String(filters.path || "").trim().toLowerCase();
+  const status = String(filters.status || "").trim().toLowerCase();
+  const hideNoise = filters.hideNoise === true || filters.hideNoise === "1" || filters.hideNoise === "true";
+  return list.filter((r) => {
+    if (!r) return false;
+    if (hideNoise && isNoiseCall(r)) return false;
+    if (key && !String(r.keyName || "").toLowerCase().includes(key) && !String(r.keyId || "").toLowerCase().includes(key)) return false;
+    if (model && !String(r.model || "").toLowerCase().includes(model)) return false;
+    if (path && !String(r.path || "").toLowerCase().includes(path)) return false;
+    if (status) {
+      const st = Number(r.status) || 0;
+      if (/^[1-5]xx$/.test(status)) {
+        if (Math.floor(st / 100) !== Number(status[0])) return false;
+      } else if (String(st) !== status) return false;
+    }
+    return true;
+  });
+}
+
+// 聚合统计（默认最近 24 小时）：请求数、错误率、P50/P95、Token、按密钥 / 模型 Top
+// 纯函数，供页面快照与面板 API 共用。
+export function summarizeCalls(rows, opts = {}) {
+  const now = Number(opts.now) || Date.now();
+  const windowMs = Math.max(60_000, Number(opts.windowMs) || 24 * 3600 * 1000);
+  const list = (Array.isArray(rows) ? rows : []).filter((r) => {
+    const t = Date.parse(r?.t || "");
+    return Number.isFinite(t) && now - t <= windowMs;
+  });
+  const lat = [];
+  let errors = 0;
+  let inTokens = 0;
+  let outTokens = 0;
+  const byKey = new Map();
+  const byModel = new Map();
+  for (const r of list) {
+    const st = Number(r.status) || 0;
+    const isErr = st >= 400;
+    if (isErr) errors += 1;
+    const ms = Number(r.ms) || 0;
+    lat.push(ms);
+    const i = Number(r.in) || 0;
+    const o = Number(r.out) || 0;
+    inTokens += i;
+    outTokens += o;
+    const keyName = r.keyName || r.keyId || "(未知)";
+    const k = byKey.get(keyName) || { name: keyName, count: 0, errors: 0, inTokens: 0, outTokens: 0, totalMs: 0 };
+    k.count += 1; if (isErr) k.errors += 1; k.inTokens += i; k.outTokens += o; k.totalMs += ms;
+    byKey.set(keyName, k);
+    const model = r.model || "(未指定)";
+    const m = byModel.get(model) || { model, count: 0, errors: 0, inTokens: 0, outTokens: 0, totalMs: 0 };
+    m.count += 1; if (isErr) m.errors += 1; m.inTokens += i; m.outTokens += o; m.totalMs += ms;
+    byModel.set(model, m);
+  }
+  const sorted = lat.slice().sort((a, b) => a - b);
+  const pct = (p) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))] : 0;
+  const finalize = (x, nameKey) => {
+    const { totalMs, ...rest } = x;
+    return { ...rest, avgMs: x.count ? Math.round(totalMs / x.count) : 0 };
+  };
+  return {
+    windowHours: Math.round(windowMs / 3600_000),
+    total: list.length,
+    errors,
+    errorRate: list.length ? Math.round((errors / list.length) * 1000) / 10 : 0,
+    avgMs: lat.length ? Math.round(lat.reduce((a, b) => a + b, 0) / lat.length) : 0,
+    p50: pct(0.5),
+    p95: pct(0.95),
+    p99: pct(0.99),
+    inTokens,
+    outTokens,
+    byKey: Array.from(byKey.values()).map((x) => finalize(x)).sort((a, b) => b.count - a.count).slice(0, 10),
+    byModel: Array.from(byModel.values()).map((x) => finalize(x)).sort((a, b) => b.count - a.count).slice(0, 10),
+  };
+}
+
+// 导出 CSV（不含 BOM；调用方可自行加 BOM 以兼容 Excel）
+export function toCsv(rows) {
+  const cols = ["t", "keyId", "keyName", "model", "requestedModel", "status", "ms", "in", "out", "ip", "path", "aborted", "error", "ua"];
+  const esc = (v) => {
+    const s = v == null ? "" : String(v);
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const lines = [cols.join(",")];
+  for (const r of Array.isArray(rows) ? rows : []) {
+    lines.push(cols.map((c) => esc(r?.[c])).join(","));
+  }
+  return lines.join("\n") + "\n";
 }
 
 // 清空面板日志（只清插件自己的请求记录，不动 Magpie usage.jsonl）

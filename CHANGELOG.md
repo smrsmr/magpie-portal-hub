@@ -1,5 +1,18 @@
 # 更新记录
 
+## 1.8.0 — 2026-12-22
+
+**观测能力：真实 Token 提取、24h 聚合、日志筛选导出与告警提示**
+
+- 反代新增旁路 Token 用量提取（`extractUsageFromResponse`）：支持 JSON 与 SSE，兼容 OpenAI `prompt_tokens/completion_tokens`、Anthropic `input_tokens/output_tokens` 与 Responses `response.usage`；仅收集有限头部 / 尾部文本，不缓冲、不阻塞主响应流，提取失败静默回退为 0。
+- 请求日志新增 `summarizeCalls`（默认最近 24 小时）：总请求数、错误率、平均 / P50 / P95 / P99 延迟、输入 / 输出 Token、按密钥 / 模型 Top 排行；Magpie 页面看板新增「用量统计」卡片。
+- 请求日志新增 `filterCalls`（密钥 / 模型 / 状态段 / 路径 / 折叠噪声）与 `toCsv` 导出；独立面板日志区新增筛选栏、噪声折叠开关、导出 CSV / JSONL 按钮；`/api/requests` 返回筛选结果与聚合统计，新增 `/api/requests/export`。
+- 噪声折叠：页面快照默认过滤 `/api/hello` 等高频探测噪声并单独统计 `stats.noise`；日志行显示 Token、别名与客户端断开标记。
+- cloudflared 新版本检测：面板与页面低频检查 GitHub 最新 release（失败静默降级），有新版本时面板顶部提示并提供更新入口（复用 SHA256 校验安装流程），页面看板异常横幅同步提醒。
+- 看板异常横幅统一汇总：连续探测失败、近 15 分钟高频 429/502、失效白名单模型、已过期密钥、cloudflared 新版本。
+- 新增 `test/observability.test.mjs`，并扩展 `test/proxy-forward.test.mjs`（共 33 项测试）。
+- 版本升至 `1.8.0`。
+
 ## 1.7.0 — 2026-12-22
 
 **单密钥策略、接入引导与端到端自检**

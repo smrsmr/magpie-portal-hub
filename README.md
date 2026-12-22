@@ -410,7 +410,7 @@ node --check page/requests.js
 **自动化测试**（隔离临时目录，不触碰真实配置）
 
 ```bash
-node --test test/page.test.mjs test/proxy-retry.test.mjs test/storage.test.mjs test/proxy-forward.test.mjs test/models.test.mjs test/selfcheck.test.mjs
+node --test test/page.test.mjs test/proxy-retry.test.mjs test/storage.test.mjs test/proxy-forward.test.mjs test/models.test.mjs test/selfcheck.test.mjs test/observability.test.mjs
 ```
 
 **标识符双向核对**（本项目历史上两次宿主级崩溃都源于「调用了从未定义的函数」）
@@ -432,7 +432,7 @@ node --input-type=module -e "import('./index.mjs').then(m => console.log(Object.
 # 期望输出：[ 'PortalHubPlugin' ]
 ```
 
-> 仓库已包含自动化测试脚本（`npm test` / `node --test test/page.test.mjs test/proxy-retry.test.mjs test/storage.test.mjs test/proxy-forward.test.mjs test/models.test.mjs test/selfcheck.test.mjs`），测试使用隔离临时目录，不会触碰真实配置。端到端验证仍需在真实 Magpie 宿主里进行：启用插件后确认 `[portal-hub]` 日志里出现「反代已启动」「面板已启动」，并在面板点「立即探测」看探测结果。
+> 仓库已包含自动化测试脚本（`npm test` / `node --test test/page.test.mjs test/proxy-retry.test.mjs test/storage.test.mjs test/proxy-forward.test.mjs test/models.test.mjs test/selfcheck.test.mjs test/observability.test.mjs`），测试使用隔离临时目录，不会触碰真实配置。端到端验证仍需在真实 Magpie 宿主里进行：启用插件后确认 `[portal-hub]` 日志里出现「反代已启动」「面板已启动」，并在面板点「立即探测」看探测结果。
 
 **改代码前请注意**（本插件与全机所有 Magpie 插件共用一个宿主进程）
 

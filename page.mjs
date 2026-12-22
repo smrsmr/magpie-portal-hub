@@ -23,11 +23,11 @@ import { tunnelState, saveTunnelState, log } from "./tunnel.mjs";
 import { getProxyStatus } from "./proxy.mjs";
 import { gradioStatus } from "./gradio.mjs";
 import { listKeys, createKey, regenerateKey, renameKey, deleteKey, revealKey, setKeyPolicy } from "./keys.mjs";
-import { recentCalls, clearRequests } from "./requests.mjs";
+import { recentCalls, clearRequests, isNoiseCall, summarizeCalls } from "./requests.mjs";
 import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret } from "./lan.mjs";
 import { serviceStatus, controlService, repairService } from "./cfservice.mjs";
 import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck } from "./control.mjs";
-import { openPanelNow } from "./panel.mjs";
+import { openPanelNow, getCfUpdateState, checkCfUpdate } from "./panel.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const HOME = process.env.USERPROFILE || os.homedir();
@@ -667,13 +667,16 @@ async function handlePageRequestNow(request) {
 // ---------- 快照 ----------
 
 export function buildPageSnapshot() {
+  const now = Date.now();
   const cfg = loadConfig();
   const keys = listKeys();
-  const requests = recentCalls(100);
+  const aggRows = recentCalls(2000, 2 * 1024 * 1024);
+  const noiseCount = aggRows.filter(isNoiseCall).length;
+  const requests = aggRows.filter((r) => !isNoiseCall(r)).slice(0, 100);
   const rejected = requests.filter((r) => (r.status || 0) >= 400).length;
   const totalMs = requests.reduce((a, r) => a + (r.ms || 0), 0);
+  const aggregate = summarizeCalls(aggRows, { now });
   const state = loadPageState();
-  const now = Date.now();
   pruneSecrets(now);
 
   const receipts = state.receipts.slice(0, 20).map((r) => {
@@ -725,6 +728,7 @@ export function buildPageSnapshot() {
     service: serviceStatus(),
     proxy: getProxyStatus(),
     gradio: gradioStatus(),
+    cfUpdate: getCfUpdateState(),
     lan: getLanStatus(),
     keys,
     models: {
@@ -738,6 +742,8 @@ export function buildPageSnapshot() {
       recent: requests.length,
       rejected,
       avgMs: requests.length ? Math.round(totalMs / requests.length) : 0,
+      noise: noiseCount,
+      aggregate,
     },
     net: {
       samples: netSamples.slice(),
@@ -782,6 +788,7 @@ let snapshotRunning = false;
 let snapshotDirty = false;
 let lastStableKey = null;
 let lastWriteAt = 0;
+let lastCfCheckKick = 0;
 
 async function runSnapshotLoop() {
   try {
@@ -803,6 +810,11 @@ async function runSnapshotLoop() {
       // 模型列表过期时后台刷新，完成后自动再写一次快照
       if (Date.now() - (modelsCache.at || 0) >= 60_000 && !modelsCache.scanning) {
         refreshModelsCache(false).then(() => { scheduleSnapshot(); }).catch(() => {});
+      }
+      // 低频检查 cloudflared 新版本（失败静默降级）
+      if (Date.now() - lastCfCheckKick >= 60_000) {
+        lastCfCheckKick = Date.now();
+        checkCfUpdate(false).then(() => { scheduleSnapshot(); }).catch(() => {});
       }
     } while (snapshotDirty);
     return true;

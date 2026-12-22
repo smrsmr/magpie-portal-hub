@@ -692,6 +692,25 @@
       n.hidden = false;
       n.className = "banner warn";
       n.textContent = "后台快照已 " + Math.round(age / 1000) + " 秒未更新，请确认 Magpie 中的 Portal Hub 插件仍在运行。";
+      return;
+    }
+    const alerts = [];
+    const netStats = s.net && s.net.stats;
+    if (netStats && netStats.samples >= 3 && netStats.success < 50) {
+      alerts.push("隧道探测成功率偏低（" + netStats.success + "%）");
+    }
+    const bad = (s.requests || []).filter((r) => r && (r.status === 429 || r.status === 502)).length;
+    if (bad >= 5) alerts.push("最近出现 " + bad + " 次 429/502 错误");
+    const stale = (s.models && s.models.stale) || [];
+    if (stale.length) alerts.push("白名单有 " + stale.length + " 个失效模型");
+    const expiredKeys = (s.keys || []).filter((k) => k && k.expiresAt && Date.parse(k.expiresAt) <= Date.now());
+    if (expiredKeys.length) alerts.push(expiredKeys.length + " 个密钥已过期");
+    const cfUp = s.cfUpdate || {};
+    if (cfUp.hasUpdate) alerts.push("cloudflared 有新版本 " + cfUp.current + " → " + cfUp.latest);
+    if (alerts.length) {
+      n.hidden = false;
+      n.className = "banner warn";
+      n.textContent = alerts.join("；");
     } else {
       n.hidden = true;
       n.textContent = "";
@@ -1273,6 +1292,35 @@
     recentCard.append(rHead, requestRows(s, 5));
     panel.append(recentCard);
 
+    // 最近 24 小时聚合统计
+    const agg = (s.stats && s.stats.aggregate) || {};
+    const aggCard = el("section", "card");
+    const aHead = el("div", "card-head");
+    const aTitle = el("h2", "card-title");
+    append(aTitle, icon("activity"), " 用量统计");
+    aHead.append(aTitle, pill("最近 " + (agg.windowHours || 24) + " 小时", ""));
+    aggCard.append(aHead);
+    const aDetail = el("div", "detail");
+    const addAgg = (label, value) => {
+      const item = el("div", "detail-item");
+      item.append(el("span", null, label), el("b", null, String(value)));
+      aDetail.append(item);
+    };
+    addAgg("请求数", agg.total || 0);
+    addAgg("错误率", (agg.errorRate || 0) + "%");
+    addAgg("P50 延迟", fmtMs(agg.p50 || 0));
+    addAgg("P95 延迟", fmtMs(agg.p95 || 0));
+    addAgg("输入 Token", agg.inTokens || 0);
+    addAgg("输出 Token", agg.outTokens || 0);
+    aggCard.append(aDetail);
+    if (agg.byKey && agg.byKey.length) {
+      aggCard.append(el("p", "hint", "按密钥：" + agg.byKey.slice(0, 3).map((k) => (k.name || "—") + " " + k.count + " 次").join(" · ")));
+    }
+    if (agg.byModel && agg.byModel.length) {
+      aggCard.append(el("p", "hint", "按模型：" + agg.byModel.slice(0, 3).map((m) => (m.model || "—") + " " + m.count + " 次").join(" · ")));
+    }
+    panel.append(aggCard);
+
     // 图表需在挂载 DOM 后测量宽度
     drawNetChart(netCard);
   }
@@ -1659,7 +1707,7 @@
     const headLeft = el("div");
     const title = el("h2", "card-title");
     append(title, icon("list"), " 最近请求");
-    headLeft.append(title, el("p", "card-sub", "最近 " + (stats.recent || 0) + " 条 · 被拒 " + (stats.rejected || 0) + " · 平均 " + fmtMs(stats.avgMs || 0)));
+    headLeft.append(title, el("p", "card-sub", "最近 " + (stats.recent || 0) + " 条 · 被拒 " + (stats.rejected || 0) + " · 平均 " + fmtMs(stats.avgMs || 0) + (stats.noise ? " · 已折叠噪声 " + stats.noise : "")));
     const clearBtn = btn("清空日志", "sm danger", async () => {
       await confirmAndSubmit("logs-clear", {}, {
         title: "清空调用日志？",
@@ -1686,7 +1734,7 @@
           pill(r.keyName || "未命名密钥", ""),
           el("span", "log-time", fmtMs(r.ms) + " · " + fmtTime(r.t))
         );
-        const meta = el("div", "log-meta", (r.ip || "—") + " · " + (r.path || "—") + (r.ua ? " · " + r.ua : ""));
+        const meta = el("div", "log-meta", (r.ip || "—") + " · " + (r.path || "—") + ((r.in || r.out) ? " · tokens " + (r.in || 0) + "→" + (r.out || 0) : "") + (r.requestedModel ? " · 别名 " + r.requestedModel : "") + (r.aborted ? " · aborted=" + r.aborted : "") + (r.ua ? " · " + r.ua : ""));
         item.append(top, meta);
         scroll.append(item);
       }

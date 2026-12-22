@@ -106,6 +106,44 @@ function parseJsonBody(bodyBuf) {
   catch { return null; }
 }
 
+// 尝试从响应内容中提取 Token 用量（支持 OpenAI / Anthropic / Responses 的 JSON 与 SSE）
+// 不阻塞主响应流：调用方仅旁路收集有限头部/尾部文本。
+function pickUsage(u, acc) {
+  if (!u || typeof u !== "object") return;
+  const inTok = Number(u.input_tokens ?? u.prompt_tokens);
+  const outTok = Number(u.output_tokens ?? u.completion_tokens);
+  if (Number.isFinite(inTok) && inTok > acc.inTokens) acc.inTokens = inTok;
+  if (Number.isFinite(outTok) && outTok > acc.outTokens) acc.outTokens = outTok;
+}
+
+export function extractUsageFromResponse(contentType, bodyText) {
+  const acc = { inTokens: 0, outTokens: 0 };
+  const text = String(bodyText || "");
+  if (!text) return acc;
+  const ct = String(contentType || "").toLowerCase();
+  if (ct.includes("text/event-stream")) {
+    for (const rawLine of text.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line.startsWith("data:")) continue;
+      const data = line.slice(5).trim();
+      if (!data || data === "[DONE]") continue;
+      try {
+        const j = JSON.parse(data);
+        pickUsage(j?.usage, acc);
+        pickUsage(j?.response?.usage, acc);
+        pickUsage(j?.message?.usage, acc);
+      } catch {}
+    }
+    return acc;
+  }
+  try {
+    const j = JSON.parse(text);
+    pickUsage(j?.usage, acc);
+    pickUsage(j?.response?.usage, acc);
+  } catch {}
+  return acc;
+}
+
 function fetchGatewayModelsRaw() {
   return new Promise((resolve, reject) => {
     const req = httpRequest({
@@ -368,6 +406,25 @@ async function handleRequest(req, res) {
         if (done) { try { fwdRes.resume(); } catch {} return; }
         // ④ 流式 pipe 回客户端（SSE 不能缓冲）
         res.writeHead(fwdRes.statusCode || 502, fwdRes.headers);
+
+        // 旁路采集有限头部 / 尾部文本用于提取 Token 用量，不影响主响应流
+        const contentType = String(fwdRes.headers["content-type"] || "");
+        const isSse = contentType.toLowerCase().includes("text/event-stream");
+        const HEAD_CAP = isSse ? 16 * 1024 : 0;
+        const TAIL_CAP = isSse ? 128 * 1024 : 1024 * 1024;
+        let capturedHead = "";
+        let capturedTail = "";
+        fwdRes.on("data", (chunk) => {
+          try {
+            const s = typeof chunk === "string" ? chunk : chunk.toString("utf8");
+            if (HEAD_CAP && capturedHead.length < HEAD_CAP) {
+              capturedHead += s.slice(0, HEAD_CAP - capturedHead.length);
+            }
+            capturedTail += s;
+            if (capturedTail.length > TAIL_CAP) capturedTail = capturedTail.slice(-TAIL_CAP);
+          } catch {}
+        });
+
         fwdRes.pipe(res);
 
         fwdRes.on("aborted", () => {
@@ -381,9 +438,9 @@ async function handleRequest(req, res) {
           finish({ status: fwdRes.statusCode || 502, aborted: "upstream", error: e?.message });
         });
 
-        // 记录（流式没有总 token，记录状态+耗时；tokens 从 body 抽，见下）
         fwdRes.on("end", () => {
-          finish({ status: fwdRes.statusCode || 0 });
+          const usage = extractUsageFromResponse(contentType, isSse ? `${capturedHead}\n${capturedTail}` : capturedTail);
+          finish({ status: fwdRes.statusCode || 0, inTokens: usage.inTokens, outTokens: usage.outTokens });
         });
       }
     );
