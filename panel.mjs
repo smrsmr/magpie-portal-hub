@@ -2704,7 +2704,7 @@ input[type="checkbox"] {
       $("policy-title").textContent = "密钥策略 · " + (k.name || k.id);
       $("pol-enabled").checked = k.enabled !== false;
       $("pol-expires").value = k.expiresAt || "";
-      $("pol-models").value = (k.allowedModels || []).join("\n");
+      $("pol-models").value = (k.allowedModels || []).join("\\n");
       $("pol-rpm").value = k.rpmLimit || 0;
       $("pol-daily").value = k.dailyLimit || 0;
       $("policy-modal").hidden = false;
@@ -2742,7 +2742,7 @@ input[type="checkbox"] {
   if (policySave) {
     policySave.onclick = async function () {
       if (!POLICY_KEY_ID) return;
-      const models = ($("pol-models").value || "").split(/[\n,]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+      const models = ($("pol-models").value || "").split(/[\\n,]+/).map(function (s) { return s.trim(); }).filter(Boolean);
       const r = await post("/api/keys/policy", {
         id: POLICY_KEY_ID,
         enabled: !!$("pol-enabled").checked,
@@ -2798,7 +2798,7 @@ input[type="checkbox"] {
   const accessSave = $("access-save");
   if (accessSave) {
     accessSave.onclick = async function () {
-      const list = ($("access-ip").value || "").split(/[\n,]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+      const list = ($("access-ip").value || "").split(/[\\n,]+/).map(function (s) { return s.trim(); }).filter(Boolean);
       const r = await post("/api/access", { ipAllowlist: list, corsEnabled: !!$("access-cors").checked });
       toast(r.ok ? "访问控制已保存" : (r.error || "保存失败"));
       await refresh();
