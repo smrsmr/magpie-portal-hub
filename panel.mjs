@@ -1889,6 +1889,7 @@ input[type="checkbox"] {
       <div class="stats">
         <div class="stat"><b id="log-total">0</b><span>最近请求</span></div>
         <div class="stat"><b id="log-rejected">0</b><span>被拒绝</span></div>
+        <div class="stat"><b id="log-canceled">0</b><span>客户端取消</span></div>
         <div class="stat"><b id="log-avg">—</b><span>平均耗时</span></div>
         <div class="stat"><b id="log-p95">—</b><span>24h P95</span></div>
         <div class="stat"><b id="log-tokens">0</b><span>24h Tokens</span></div>
@@ -2402,10 +2403,12 @@ input[type="checkbox"] {
     const rows = d.recent || [];
     const agg = d.aggregate || {};
 
-    const rejected = rows.filter(function (r) { return (r.status || 0) >= 400; }).length;
+    const rejected = rows.filter(function (r) { return (r.status || 0) >= 400 && r.status !== 499; }).length;
+    const canceled = rows.filter(function (r) { return r.status === 499; }).length;
     const totalMs = rows.reduce(function (a, r) { return a + (r.ms || 0); }, 0);
     $("log-total").textContent = String(rows.length);
     $("log-rejected").textContent = String(rejected);
+    if ($("log-canceled")) $("log-canceled").textContent = String(canceled);
     $("log-avg").textContent = rows.length ? (totalMs / rows.length / 1000).toFixed(1) + "s" : "—";
     if ($("log-p95")) $("log-p95").textContent = agg.total ? ((agg.p95 || 0) / 1000).toFixed(1) + "s" : "—";
     if ($("log-tokens")) $("log-tokens").textContent = String((agg.inTokens || 0) + (agg.outTokens || 0));
@@ -2418,7 +2421,7 @@ input[type="checkbox"] {
         r.path || "",
         (r.in || r.out) ? "tokens " + (r.in || 0) + "→" + (r.out || 0) : "",
         r.requestedModel ? "别名 " + r.requestedModel : "",
-        r.aborted ? "aborted=" + r.aborted : "",
+        r.aborted ? "aborted=" + r.aborted + (r.phase ? "(" + r.phase + ")" : "") : "",
         r.ua || "",
       ].filter(Boolean).join(" · ");
       return '<div class="logrow"><div class="logline">' +

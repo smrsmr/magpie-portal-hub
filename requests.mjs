@@ -76,6 +76,7 @@ export function recordCall(entry) {
     if (entry.pathFixed) row.pathFixed = true;
     if (entry.requestedModel) row.requestedModel = entry.requestedModel;
     if (entry.aborted) row.aborted = entry.aborted;
+    if (entry.phase) row.phase = entry.phase;
     if (entry.error) row.error = String(entry.error).slice(0, 200);
     appendFileSync(REQUESTS_JSONL, JSON.stringify(row) + "\n");
   } catch (e) { log(`记录请求失败: ${e?.message}`); }
@@ -156,40 +157,54 @@ export function summarizeCalls(rows, opts = {}) {
   });
   const lat = [];
   let errors = 0;
+  let canceled = 0;
   let inTokens = 0;
   let outTokens = 0;
   const byKey = new Map();
   const byModel = new Map();
   for (const r of list) {
     const st = Number(r.status) || 0;
-    const isErr = st >= 400;
+    const isCanceled = st === 499;
+    const isErr = st >= 400 && !isCanceled;
+    if (isCanceled) canceled += 1;
     if (isErr) errors += 1;
     const ms = Number(r.ms) || 0;
-    lat.push(ms);
+    if (!isCanceled) lat.push(ms);
     const i = Number(r.in) || 0;
     const o = Number(r.out) || 0;
     inTokens += i;
     outTokens += o;
     const keyName = r.keyName || r.keyId || "(未知)";
-    const k = byKey.get(keyName) || { name: keyName, count: 0, errors: 0, inTokens: 0, outTokens: 0, totalMs: 0 };
-    k.count += 1; if (isErr) k.errors += 1; k.inTokens += i; k.outTokens += o; k.totalMs += ms;
+    const k = byKey.get(keyName) || { name: keyName, count: 0, errors: 0, canceled: 0, inTokens: 0, outTokens: 0, totalMs: 0, latCount: 0 };
+    k.count += 1;
+    if (isCanceled) k.canceled += 1;
+    else { k.totalMs += ms; k.latCount += 1; }
+    if (isErr) k.errors += 1;
+    k.inTokens += i; k.outTokens += o;
     byKey.set(keyName, k);
     const model = r.model || "(未指定)";
-    const m = byModel.get(model) || { model, count: 0, errors: 0, inTokens: 0, outTokens: 0, totalMs: 0 };
-    m.count += 1; if (isErr) m.errors += 1; m.inTokens += i; m.outTokens += o; m.totalMs += ms;
+    const m = byModel.get(model) || { model, count: 0, errors: 0, canceled: 0, inTokens: 0, outTokens: 0, totalMs: 0, latCount: 0 };
+    m.count += 1;
+    if (isCanceled) m.canceled += 1;
+    else { m.totalMs += ms; m.latCount += 1; }
+    if (isErr) m.errors += 1;
+    m.inTokens += i; m.outTokens += o;
     byModel.set(model, m);
   }
   const sorted = lat.slice().sort((a, b) => a - b);
   const pct = (p) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))] : 0;
   const finalize = (x, nameKey) => {
-    const { totalMs, ...rest } = x;
-    return { ...rest, avgMs: x.count ? Math.round(totalMs / x.count) : 0 };
+    const { totalMs, latCount, ...rest } = x;
+    return { ...rest, avgMs: latCount ? Math.round(totalMs / latCount) : 0 };
   };
+  const completed = list.length - canceled;
   return {
     windowHours: Math.round(windowMs / 3600_000),
     total: list.length,
     errors,
-    errorRate: list.length ? Math.round((errors / list.length) * 1000) / 10 : 0,
+    canceled,
+    errorRate: completed > 0 ? Math.round((errors / completed) * 1000) / 10 : 0,
+    canceledRate: list.length ? Math.round((canceled / list.length) * 1000) / 10 : 0,
     avgMs: lat.length ? Math.round(lat.reduce((a, b) => a + b, 0) / lat.length) : 0,
     p50: pct(0.5),
     p95: pct(0.95),
@@ -203,7 +218,7 @@ export function summarizeCalls(rows, opts = {}) {
 
 // 导出 CSV（不含 BOM；调用方可自行加 BOM 以兼容 Excel）
 export function toCsv(rows) {
-  const cols = ["t", "keyId", "keyName", "model", "requestedModel", "status", "ms", "in", "out", "ip", "path", "aborted", "error", "ua"];
+  const cols = ["t", "keyId", "keyName", "model", "requestedModel", "status", "ms", "in", "out", "ip", "path", "aborted", "phase", "error", "ua"];
   const esc = (v) => {
     const s = v == null ? "" : String(v);
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;

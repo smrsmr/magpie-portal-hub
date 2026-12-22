@@ -68,6 +68,25 @@ test("summarizeCalls aggregates 24h window, percentiles, tokens and top keys/mod
   assert.equal(s.byModel[0].model, "p/a");
 });
 
+test("summarizeCalls separates 499 client cancels from errors and latency", () => {
+  const now = Date.parse("2026-12-22T12:00:00Z");
+  const rows = [
+    { t: "2026-12-22T11:59:00Z", keyName: "手机", model: "p/a", status: 200, ms: 100, in: 1, out: 1 },
+    { t: "2026-12-22T11:58:00Z", keyName: "手机", model: "p/a", status: 500, ms: 300, in: 0, out: 0 },
+    { t: "2026-12-22T11:57:00Z", keyName: "手机", model: "p/a", status: 499, ms: 8000, aborted: "client", phase: "upload" },
+  ];
+  const s = requests.summarizeCalls(rows, { now, windowMs: 24 * 3600 * 1000 });
+  assert.equal(s.total, 3);
+  assert.equal(s.canceled, 1);
+  assert.equal(s.errors, 1, "499 不应计入错误数");
+  assert.equal(s.errorRate, 50);
+  assert.equal(s.canceledRate, 33.3);
+  assert.equal(s.avgMs, 200, "499 的上传/等待耗时不应污染平均延迟");
+  assert.equal(s.p95, 300);
+  assert.equal(s.byKey[0].canceled, 1);
+  assert.equal(s.byKey[0].errors, 1);
+});
+
 test("filterCalls supports key/model/status/path and noise folding; toCsv escapes fields", () => {
   const rows = [
     { t: "2026-12-22T11:00:00Z", keyName: "手机", model: "p/a", status: 200, ms: 10, path: "/v1/chat/completions" },

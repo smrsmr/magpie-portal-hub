@@ -690,7 +690,8 @@ export function buildPageSnapshot() {
   const aggRows = recentCalls(2000, 2 * 1024 * 1024);
   const noiseCount = aggRows.filter(isNoiseCall).length;
   const requests = aggRows.filter((r) => !isNoiseCall(r)).slice(0, 100);
-  const rejected = requests.filter((r) => (r.status || 0) >= 400).length;
+  const rejected = requests.filter((r) => { const st = r.status || 0; return st >= 400 && st !== 499; }).length;
+  const canceled = requests.filter((r) => (r.status || 0) === 499).length;
   const totalMs = requests.reduce((a, r) => a + (r.ms || 0), 0);
   const aggregate = summarizeCalls(aggRows, { now });
   const state = loadPageState();
@@ -761,6 +762,7 @@ export function buildPageSnapshot() {
     stats: {
       recent: requests.length,
       rejected,
+      canceled,
       avgMs: requests.length ? Math.round(totalMs / requests.length) : 0,
       noise: noiseCount,
       aggregate,

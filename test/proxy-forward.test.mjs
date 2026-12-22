@@ -16,6 +16,7 @@ process.env.PORTAL_HUB_UPSTREAM_TIMEOUT_MS = "5000";
 
 let gatewayConnections = 0;
 let slowResponse = false;
+let gatewayChatRequests = 0;
 
 const gateway = createHttpServer((req, res) => {
   if (req.url === "/v1/slow") {
@@ -39,6 +40,7 @@ const gateway = createHttpServer((req, res) => {
     return;
   }
   if (req.url === "/v1/responses" || req.url === "/v1/chat/completions") {
+    if (req.url === "/v1/chat/completions") gatewayChatRequests += 1;
     let body = "";
     req.on("data", (c) => { body += c; });
     req.on("end", () => {
@@ -218,6 +220,23 @@ test("access control enforces IP allowlist and CORS preflight", async () => {
   assert.equal(allowed.headers["access-control-allow-origin"], "*");
 
   writeFileSync(cfgPath, JSON.stringify(prev), "utf8");
+});
+
+test("client abort during upload is recorded as 499 upload and partial body is not forwarded", async () => {
+  const before = gatewayChatRequests;
+  await new Promise((resolve) => {
+    const req = httpRequest({
+      host: "127.0.0.1", port: proxyPort, path: "/v1/chat/completions", method: "POST",
+      headers: { authorization: auth, "content-type": "application/json", "content-length": "1000" },
+    });
+    req.on("error", () => resolve());
+    req.write('{"model":"p/m"');
+    setTimeout(() => { try { req.destroy(); } catch {} resolve(); }, 80);
+  });
+  const row = await waitForLog((r) => r.status === 499 && r.aborted === "client" && r.path === "/v1/chat/completions");
+  assert.ok(row, "上传中断应记为 499");
+  assert.equal(row.phase, "upload");
+  assert.equal(gatewayChatRequests, before, "不完整 body 不应转发给上游");
 });
 
 test("client disconnect is recorded as 499 instead of 502", async () => {

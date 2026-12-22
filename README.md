@@ -63,7 +63,7 @@
 - **单密钥策略** — 支持停用/启用、过期时间、单密钥模型白名单、每分钟（RPM）与每日调用上限；停用/过期返回 `403`，超限返回 `429`，策略与全局白名单叠加生效。
 - **模型白名单闭环** — 面板扫描 Magpie 已启用模型（带 免费 / 倍率 / 上下文 徽标），反代对 `chat/completions`、`completions`、`messages`、`responses`、`embeddings` 校验并拒绝未放行模型（`403`）；`GET /v1/models` 按当前权限过滤后返回；支持失效模型检测与一键清理、模型别名映射（`modelAliases`）。
 - **Magpie 原生开关叠加收窄** — 供应商卡片 → *Plugin options* 的「只允许免费模型」「只允许路由组」在白名单之上再收窄，改动实时生效（每次校验实时读取，无需重启）。
-- **请求日志与观测** — 反代记录每个请求（时间 / 客户端密钥 / 模型 / 状态 / 耗时 / Token / 来源 IP / 路径 / User-Agent / 别名 / 断开标记）；旁路提取真实 Token 用量（JSON 与 SSE，兼容 OpenAI / Anthropic / Responses），提供最近 24h 聚合统计（错误率 / P50 / P95 / Token / 按密钥与模型 Top）、日志筛选、噪声折叠与 CSV / JSONL 导出。
+- **请求日志与观测** — 反代记录每个请求（时间 / 客户端密钥 / 模型 / 状态 / 耗时 / Token / 来源 IP / 路径 / User-Agent / 别名 / 断开标记）；旁路提取真实 Token 用量（JSON 与 SSE，兼容 OpenAI / Anthropic / Responses），提供最近 24h 聚合统计（错误率 / P50 / P95 / Token / 按密钥与模型 Top）、日志筛选、噪声折叠与 CSV / JSONL 导出；客户端主动取消（`499`）单独计数，不计入错误率与延迟分位。
 - **接入引导与自检** — 密钥明文弹窗提供 curl / Claude Code 环境变量 / OpenAI SDK 接入片段；Magpie 页面看板内置本地二维码弹窗（无外网请求）与端到端自检（本地反代 → 隧道健康 → 公网鉴权与模型可见性）。
 - **局域网共享** — 面板内嵌 LAN 控件：总开关、网关密钥、LAN 地址、加入链接；可选「经反代共享」（`0.0.0.0:3487`，复用 `ph-` 密钥 / 白名单 / 日志）。
 - **访问控制** — 可选来源 IP / CIDR 白名单（IPv4 / IPv6）与 CORS 开关（默认关闭）；真实客户端 IP 优先取 `cf-connecting-ip` / `x-forwarded-for`。

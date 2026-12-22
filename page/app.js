@@ -1314,6 +1314,7 @@
     };
     addAgg("请求数", agg.total || 0);
     addAgg("错误率", (agg.errorRate || 0) + "%");
+    addAgg("客户端取消", (agg.canceled || 0) + (agg.canceledRate ? "（" + agg.canceledRate + "%）" : ""));
     addAgg("P50 延迟", fmtMs(agg.p50 || 0));
     addAgg("P95 延迟", fmtMs(agg.p95 || 0));
     addAgg("输入 Token", agg.inTokens || 0);
@@ -1713,7 +1714,7 @@
     const headLeft = el("div");
     const title = el("h2", "card-title");
     append(title, icon("list"), " 最近请求");
-    headLeft.append(title, el("p", "card-sub", "最近 " + (stats.recent || 0) + " 条 · 被拒 " + (stats.rejected || 0) + " · 平均 " + fmtMs(stats.avgMs || 0) + (stats.noise ? " · 已折叠噪声 " + stats.noise : "")));
+    headLeft.append(title, el("p", "card-sub", "最近 " + (stats.recent || 0) + " 条 · 被拒 " + (stats.rejected || 0) + " · 取消 " + (stats.canceled || 0) + " · 平均 " + fmtMs(stats.avgMs || 0) + (stats.noise ? " · 已折叠噪声 " + stats.noise : "")));
     const clearBtn = btn("清空日志", "sm danger", async () => {
       await confirmAndSubmit("logs-clear", {}, {
         title: "清空调用日志？",

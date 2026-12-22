@@ -185,17 +185,35 @@ function extractKey(req, url) {
 }
 
 // 从请求体里读 model 字段（需缓冲 body；对 chat/completions 等小体积 JSON 安全）
+// 返回 { body, aborted, tooLarge }：客户端上传中途断开时 aborted=true，不再把不完整 body 转发给上游
 function readBody(req) {
   return new Promise((resolve) => {
     const chunks = [];
     let size = 0;
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
     req.on("data", (c) => {
+      if (settled) return;
       size += c.length;
-      if (size > 5 * 1024 * 1024) { resolve(Buffer.concat(chunks)); req.destroy(); return; }
+      if (size > 5 * 1024 * 1024) {
+        finish({ body: Buffer.alloc(0), aborted: false, tooLarge: true });
+        try { req.resume(); } catch {}
+        return;
+      }
       chunks.push(c);
     });
-    req.on("end", () => resolve(Buffer.concat(chunks)));
-    req.on("error", () => resolve(Buffer.concat(chunks)));
+    req.on("end", () => finish({ body: Buffer.concat(chunks), aborted: false, tooLarge: false }));
+    req.on("aborted", () => finish({ body: Buffer.concat(chunks), aborted: true, tooLarge: false }));
+    req.on("error", () => finish({ body: Buffer.concat(chunks), aborted: true, tooLarge: false }));
+    req.on("close", () => {
+      if (!settled) {
+        finish({ body: Buffer.concat(chunks), aborted: req.complete === false || !req.complete, tooLarge: false });
+      }
+    });
   });
 }
 
@@ -484,7 +502,29 @@ async function handleRequest(req, res) {
     }
 
     // 缓冲请求体（为了读 model 做白名单校验；转发时再发出去）
-    let bodyBuf = await readBody(req);
+    const bodyRead = await readBody(req);
+    if (bodyRead.aborted) {
+      // 客户端在上传阶段就断开：记为 499，不把不完整 body 转发给网关
+      recordCall({
+        keyId: keyInfo.id, keyName: keyInfo.name, model: "", status: 499,
+        ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname,
+        ...(pathFixed ? { rawPath, pathFixed: true } : {}),
+        aborted: "client", phase: "upload",
+      });
+      return;
+    }
+    if (bodyRead.tooLarge) {
+      recordCall({
+        keyId: keyInfo.id, keyName: keyInfo.name, model: "", status: 413,
+        ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname,
+        ...(pathFixed ? { rawPath, pathFixed: true } : {}),
+        error: "request body too large",
+      });
+      sendJson(res, 413, { error: { message: "请求体超过 5 MB 上限", type: "request_too_large" } });
+      try { req.destroy(); } catch {}
+      return;
+    }
+    let bodyBuf = bodyRead.body;
     const parsedBody = parseJsonBody(bodyBuf);
     const requestedModel = parsedBody && typeof parsedBody === "object" && !Array.isArray(parsedBody)
       && typeof parsedBody.model === "string" ? parsedBody.model : "";
@@ -554,7 +594,7 @@ async function handleRequest(req, res) {
       if (done || res.writableEnded) return;
       clientGone = true;
       try { fwdReq?.destroy(); } catch {}
-      finish({ status: 499, aborted: "client" });
+      finish({ status: 499, aborted: "client", phase: "response" });
     };
     res.on("close", onClientClose);
 
