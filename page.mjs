@@ -18,7 +18,7 @@ import os from "node:os";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 
-import { loadConfig, saveConfig, scanModels } from "./models.mjs";
+import { loadConfig, saveConfig, scanModels, findStaleModels, pruneAllowedModels } from "./models.mjs";
 import { tunnelState, saveTunnelState, log } from "./tunnel.mjs";
 import { getProxyStatus } from "./proxy.mjs";
 import { gradioStatus } from "./gradio.mjs";
@@ -60,6 +60,8 @@ const ACTION_LIST = [
   "service-repair",
   "service-auto",
   "whitelist",
+  "whitelist-prune",
+  "model-alias",
   "models-refresh",
   "key-create",
   "key-regenerate",
@@ -332,6 +334,21 @@ function cleanPayload(action, request) {
       }
       return { payload: { allowed, enforceWhitelist: request.enforceWhitelist !== false } };
     }
+    case "model-alias": {
+      if (!request.aliases || typeof request.aliases !== "object" || Array.isArray(request.aliases)) {
+        return { error: "模型别名格式无效" };
+      }
+      const entries = Object.entries(request.aliases);
+      if (entries.length > 100) return { error: "模型别名数量超过上限" };
+      const aliases = {};
+      for (const [k, v] of entries) {
+        const key = str(k, 200);
+        const val = str(v, 200);
+        if (!key || !val) return { error: "模型别名包含无效条目" };
+        aliases[key] = val;
+      }
+      return { payload: { aliases } };
+    }
     case "key-create": {
       if (request.name !== undefined && typeof request.name !== "string") return { error: "名称格式无效" };
       return { payload: { name: request.name ? str(request.name, 60) || "" : "" } };
@@ -445,6 +462,21 @@ async function dispatchPageAction({ action, payload }) {
         cfg.enforceWhitelist = payload.enforceWhitelist;
         saveConfig(cfg);
         return { ok: true, message: `白名单已保存（${payload.allowed.length} 个模型）` };
+      }
+      case "whitelist-prune": {
+        const cache = await refreshModelsCache(true);
+        const r = pruneAllowedModels(cache.list);
+        return {
+          ok: true,
+          message: r.removed.length ? `已清理 ${r.removed.length} 个失效模型` : "没有失效模型需要清理",
+          removed: r.removed,
+        };
+      }
+      case "model-alias": {
+        const cfg = loadConfig();
+        cfg.modelAliases = payload.aliases;
+        saveConfig(cfg);
+        return { ok: true, message: `模型别名已保存（${Object.keys(payload.aliases).length} 条）` };
       }
       case "models-refresh": {
         const cache = await refreshModelsCache(true);
@@ -613,6 +645,7 @@ export function buildPageSnapshot() {
       tunnelMode: cfg.tunnelMode,
       enforceWhitelist: cfg.enforceWhitelist !== false,
       allowedModels: Array.isArray(cfg.allowedModels) ? cfg.allowedModels : [],
+      modelAliases: cfg.modelAliases || {},
       serviceAutoMaintain: cfg.serviceAutoMaintain !== false,
       serviceDesired: cfg.serviceDesired === "stopped" ? "stopped" : "running",
     },
@@ -635,6 +668,7 @@ export function buildPageSnapshot() {
       list: modelsCache.list,
       at: modelsCache.at || null,
       scanning: !!modelsCache.scanning,
+      stale: findStaleModels(cfg.allowedModels, modelsCache.list),
     },
     requests,
     stats: {

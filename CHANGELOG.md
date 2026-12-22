@@ -1,5 +1,16 @@
 # 更新记录
 
+## 1.6.0 — 2026-12-22
+
+**模型白名单闭环：`/v1/models` 过滤、`/v1/responses` 校验、失效清理与模型别名**
+
+- 反代对 `GET /v1/models` 按当前白名单 / Magpie 原生开关（只允许免费 / 只允许路由组）过滤响应，并为允许的别名补充模型条目；上游原始响应带 5 秒短缓存（`PORTAL_HUB_MODELS_CACHE_MS` 可调，0 关闭）。
+- 模型白名单校验端点补齐 `/v1/responses`（Codex CLI 等协议）。
+- 新增模型别名映射（`portal-hub-config.json` 的 `modelAliases`）：转发前改写请求体 `model` 字段，白名单按改写后的实际模型校验，请求日志记录 `requestedModel`；独立面板「供应商列表」提供别名 JSON 编辑，Magpie 页面新增 `model-alias` 动作。
+- 新增失效模型检测与清理：快照 / `/api/models` 返回 `stale`（白名单中已不存在的模型），面板与 Magpie 页面均可一键清理（`whitelist-prune` / `/api/whitelist/prune`）；模型列表为空时不误判。
+- 新增 `test/models.test.mjs`，并扩展 `test/proxy-forward.test.mjs`、`test/page.test.mjs`。
+- 版本升至 `1.6.0`。
+
 ## 1.5.3 — 2026-12-22
 
 **热路径性能与反代健壮性优化**

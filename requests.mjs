@@ -74,6 +74,7 @@ export function recordCall(entry) {
     };
     if (entry.rawPath) row.rawPath = entry.rawPath;
     if (entry.pathFixed) row.pathFixed = true;
+    if (entry.requestedModel) row.requestedModel = entry.requestedModel;
     if (entry.aborted) row.aborted = entry.aborted;
     if (entry.error) row.error = String(entry.error).slice(0, 200);
     appendFileSync(REQUESTS_JSONL, JSON.stringify(row) + "\n");

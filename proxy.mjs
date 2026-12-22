@@ -16,7 +16,7 @@
 import { createServer, request as httpRequest, Agent } from "node:http";
 import { PROXY_PORT, log } from "./tunnel.mjs";
 import { validateKey } from "./keys.mjs";
-import { isModelAllowed } from "./models.mjs";
+import { isModelAllowed, resolveModelAlias, filterGatewayModels } from "./models.mjs";
 import { recordCall } from "./requests.mjs";
 
 const GATEWAY_HOST = "127.0.0.1";
@@ -24,6 +24,11 @@ const GATEWAY_HOST = "127.0.0.1";
 const GATEWAY_PORT = Number(process.env.PORTAL_HUB_GATEWAY_PORT || 3425);
 // 上游空闲超时（毫秒）：流式响应只要持续有数据就不会触发；默认 5 分钟。
 const UPSTREAM_TIMEOUT_MS = Math.max(1000, Number(process.env.PORTAL_HUB_UPSTREAM_TIMEOUT_MS) || 300000);
+// /v1/models 上游原始响应短缓存（毫秒）；0 表示不缓存。
+const MODELS_CACHE_MS = process.env.PORTAL_HUB_MODELS_CACHE_MS !== undefined
+  ? Math.max(0, Number(process.env.PORTAL_HUB_MODELS_CACHE_MS) || 0)
+  : 5000;
+let modelsRawCache = null;
 
 let proxyServer = null;
 let gatewayAgent = null;
@@ -95,12 +100,82 @@ function readBody(req) {
   });
 }
 
-// 尝试从 body 解析 model
-function parseModel(bodyBuf) {
+// 尝试从 body 解析 JSON（用于读取 model 与别名改写）
+function parseJsonBody(bodyBuf) {
+  try { return JSON.parse(bodyBuf.toString("utf8")); }
+  catch { return null; }
+}
+
+function fetchGatewayModelsRaw() {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({
+      host: GATEWAY_HOST, port: GATEWAY_PORT, method: "GET", path: "/v1/models",
+      headers: { host: `${GATEWAY_HOST}:${GATEWAY_PORT}`, accept: "application/json", "accept-encoding": "identity" },
+      agent: getGatewayAgent(), timeout: UPSTREAM_TIMEOUT_MS,
+    }, (up) => {
+      const chunks = [];
+      up.on("data", (c) => chunks.push(c));
+      up.on("end", () => resolve({ status: up.statusCode || 502, headers: up.headers || {}, body: Buffer.concat(chunks) }));
+      up.on("error", reject);
+    });
+    req.on("timeout", () => req.destroy(new Error("上游网关响应超时")));
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+// GET /v1/models：按当前白名单 / 原生开关 / 别名过滤后返回，带短缓存
+async function handleModelsList(req, res, ctx) {
+  const { keyInfo, ua, ip, startedAt, rawPath, pathFixed } = ctx;
+  let recorded = false;
+  const finish = (status, extra = {}) => {
+    if (recorded) return;
+    recorded = true;
+    try {
+      recordCall({
+        keyId: keyInfo.id, keyName: keyInfo.name, model: "",
+        status, ms: Date.now() - startedAt, userAgent: ua, ip, path: "/v1/models",
+        ...(pathFixed ? { rawPath, pathFixed: true } : {}),
+        ...extra,
+      });
+    } catch {}
+  };
   try {
-    const j = JSON.parse(bodyBuf.toString("utf8"));
-    return typeof j?.model === "string" ? j.model : "";
-  } catch { return ""; }
+    const now = Date.now();
+    let raw = MODELS_CACHE_MS > 0 && modelsRawCache && now - modelsRawCache.at < MODELS_CACHE_MS
+      ? modelsRawCache : null;
+    if (!raw) {
+      const r = await fetchGatewayModelsRaw();
+      raw = { at: Date.now(), status: r.status, headers: r.headers, body: r.body };
+      if (r.status === 200) modelsRawCache = raw;
+    }
+    if (raw.status !== 200) {
+      finish(raw.status, { error: "models upstream status" });
+      if (!res.headersSent) {
+        res.writeHead(raw.status, {
+          "content-type": raw.headers["content-type"] || "application/json",
+          "content-length": raw.body.length,
+        });
+      }
+      res.end(raw.body);
+      return;
+    }
+    const payload = parseJsonBody(raw.body);
+    if (!payload || typeof payload !== "object" || !Array.isArray(payload.data)) {
+      finish(200);
+      res.writeHead(200, { "content-type": "application/json", "content-length": raw.body.length });
+      res.end(raw.body);
+      return;
+    }
+    const body = Buffer.from(JSON.stringify(filterGatewayModels(payload)), "utf8");
+    finish(200);
+    res.writeHead(200, { "content-type": "application/json", "content-length": body.length });
+    res.end(body);
+  } catch (e) {
+    log(`获取模型列表失败: ${e?.message}`);
+    finish(502, { error: e?.message });
+    sendJson(res, 502, { error: { message: `转发到 Magpie 网关失败: ${e?.message}`, type: "bad_gateway" } });
+  }
 }
 
 function sendJson(res, status, obj) {
@@ -195,18 +270,39 @@ async function handleRequest(req, res) {
       return;
     }
 
+    // GET /v1/models：返回按当前权限过滤后的模型列表
+    if (req.method === "GET" && url.pathname === "/v1/models") {
+      await handleModelsList(req, res, { keyInfo, ua, ip, startedAt, rawPath, pathFixed });
+      return;
+    }
+
     // 缓冲请求体（为了读 model 做白名单校验；转发时再发出去）
-    const bodyBuf = await readBody(req);
-    const model = parseModel(bodyBuf);
+    let bodyBuf = await readBody(req);
+    const parsedBody = parseJsonBody(bodyBuf);
+    const requestedModel = parsedBody && typeof parsedBody === "object" && !Array.isArray(parsedBody)
+      && typeof parsedBody.model === "string" ? parsedBody.model : "";
+    let model = requestedModel;
+    if (model) {
+      const resolved = resolveModelAlias(model);
+      if (resolved && resolved !== model) {
+        model = resolved;
+        if (parsedBody && typeof parsedBody === "object" && !Array.isArray(parsedBody)) {
+          parsedBody.model = resolved;
+          bodyBuf = Buffer.from(JSON.stringify(parsedBody), "utf8");
+        }
+      }
+    }
+    const aliasApplied = !!requestedModel && model !== requestedModel;
+    const aliasMeta = aliasApplied ? { requestedModel } : {};
 
     // ② 校验模型白名单（只对"选模型"的推理端点生效）
-    //    /v1/models、/v1/responses 列表等元端点无 model 字段 → 放行；
+    //    /v1/models 等元端点无 model 字段 → 放行；
     //    仅当请求体里真的带了 model 时才校验白名单。
-    const MODEL_ENFORCING_PATH = /\/(chat\/completions|completions|messages|embeddings)$/;
+    const MODEL_ENFORCING_PATH = /\/(chat\/completions|completions|messages|responses|embeddings)$/;
     const needsModelCheck = MODEL_ENFORCING_PATH.test(url.pathname);
     if (needsModelCheck && model && !isModelAllowed(model)) {
-      recordCall({ keyId: keyInfo.id, keyName: keyInfo.name, model, status: 403, ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname });
-      sendJson(res, 403, { error: { message: `模型 ${model} 未在 Portal Hub 白名单中。请在插件面板勾选允许的模型。`, type: "model_not_allowed" } });
+      recordCall({ keyId: keyInfo.id, keyName: keyInfo.name, model, ...aliasMeta, status: 403, ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname });
+      sendJson(res, 403, { error: { message: `模型 ${model}${aliasApplied ? `（别名 ${requestedModel}）` : ""} 未在 Portal Hub 白名单中。请在插件面板勾选允许的模型。`, type: "model_not_allowed" } });
       return;
     }
 
@@ -240,7 +336,7 @@ async function handleRequest(req, res) {
       done = true;
       try {
         recordCall({
-          keyId: keyInfo.id, keyName: keyInfo.name, model,
+          keyId: keyInfo.id, keyName: keyInfo.name, model, ...aliasMeta,
           ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname,
           ...(pathFixed ? { rawPath, pathFixed: true } : {}),
           ...entry,
@@ -313,6 +409,7 @@ export function stopProxy() {
     try { gatewayAgent.destroy(); } catch {}
     gatewayAgent = null;
   }
+  modelsRawCache = null;
   proxyAttempt = 0;
   proxyError = null;
   if (had) log("反代已停止");

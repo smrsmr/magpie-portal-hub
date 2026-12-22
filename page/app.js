@@ -31,6 +31,8 @@
     "service-repair": "修复服务",
     "service-auto": "更新自动维护",
     whitelist: "保存白名单",
+    "whitelist-prune": "清理失效模型",
+    "model-alias": "保存模型别名",
     "models-refresh": "刷新模型",
     "key-create": "签发密钥",
     "key-regenerate": "重新生成密钥",
@@ -1478,6 +1480,19 @@
     enforceLabel.append(enforceBox, document.createTextNode("强制白名单"));
     toolbar.append(enforceLabel);
     card.append(toolbar);
+
+    const stale = (s.models && s.models.stale) || [];
+    if (stale.length) {
+      const staleNote = el("p", "hint", "白名单中有 " + stale.length + " 个失效模型（当前模型列表已不存在）：" + stale.join("、"));
+      staleNote.style.cssText = "color:#c2410c;margin:6px 0;";
+      const pruneBtn = actionButton("清理失效模型", "", "whitelist-prune", {}, {
+        title: "清理失效模型？",
+        body: "将从白名单移除以下失效条目：" + stale.join("、"),
+        okLabel: "清理",
+        danger: true,
+      }, "trash", "sm ghost");
+      card.append(staleNote, pruneBtn);
+    }
 
     const grid = el("div", "models");
     const filtered = models.filter((m) => !state.filterOnlySelected || draft.allowed.has(m.id));

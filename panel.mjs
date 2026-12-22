@@ -22,7 +22,7 @@ import os from "node:os";
 import { tunnelState, PROXY_PORT, cfStatus, CF_INSTALL_PATH, CF_PROXY } from "./tunnel.mjs";
 import { gradioStatus } from "./gradio.mjs";
 import { getProxyStatus } from "./proxy.mjs";
-import { loadConfig, saveConfig, scanModels, ctxLabel } from "./models.mjs";
+import { loadConfig, saveConfig, scanModels, ctxLabel, findStaleModels, pruneAllowedModels } from "./models.mjs";
 import { listKeys, createKey, regenerateKey, renameKey, deleteKey, setKeyIcon, revealKey } from "./keys.mjs";
 import { recentCalls, clearRequests, installIcon, setAgentIcon, renameAgent } from "./requests.mjs";
 import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret, detectLanIp } from "./lan.mjs";
@@ -280,7 +280,7 @@ async function handleApi(req, res, url) {
       install: cfSnapshot(),
       gradio: gradioStatus(),
       lan: getLanStatus(),
-      config: { permanentDomain: cfg.permanentDomain, enforceWhitelist: cfg.enforceWhitelist, tunnelMode: cfg.tunnelMode },
+      config: { permanentDomain: cfg.permanentDomain, enforceWhitelist: cfg.enforceWhitelist, tunnelMode: cfg.tunnelMode, modelAliases: cfg.modelAliases || {} },
       keys: listKeys(),
     });
   }
@@ -300,7 +300,7 @@ async function handleApi(req, res, url) {
   if (method === "GET" && p === "/api/models") {
     const cfg = loadConfig();
     const models = await scanModels();
-    return json(res, { models, allowed: cfg.allowedModels, enforceWhitelist: cfg.enforceWhitelist });
+    return json(res, { models, allowed: cfg.allowedModels, enforceWhitelist: cfg.enforceWhitelist, stale: findStaleModels(cfg.allowedModels, models), aliases: cfg.modelAliases || {} });
   }
 
   // 保存白名单
@@ -311,6 +311,25 @@ async function handleApi(req, res, url) {
     if (typeof body.enforceWhitelist === "boolean") cfg.enforceWhitelist = body.enforceWhitelist;
     saveConfig(cfg);
     return json(res, { ok: true, allowed: cfg.allowedModels, enforceWhitelist: cfg.enforceWhitelist });
+  }
+
+  // 清理白名单中的失效模型
+  if (method === "POST" && p === "/api/whitelist/prune") {
+    const models = await scanModels();
+    const r = pruneAllowedModels(models);
+    return json(res, { ok: true, removed: r.removed, allowed: r.allowed });
+  }
+
+  // 模型别名映射
+  if (method === "POST" && p === "/api/model-aliases") {
+    const body = await readJsonBody(req);
+    if (!body || typeof body.aliases !== "object" || Array.isArray(body.aliases)) {
+      return json(res, { ok: false, error: "模型别名格式无效" });
+    }
+    const cfg = loadConfig();
+    cfg.modelAliases = body.aliases;
+    saveConfig(cfg);
+    return json(res, { ok: true, aliases: cfg.modelAliases });
   }
 
   // 永久域名配置
@@ -1514,11 +1533,21 @@ input[type="checkbox"] {
         <button class="chip" type="button" data-mf="none">全不选</button>
         <button class="chip" type="button" data-mf="free">只选免费</button>
         <button class="chip" type="button" id="m-only">仅所选</button>
+        <button class="chip" type="button" id="m-prune" style="display:none">清理失效模型</button>
         <span class="spacer" style="margin-left:auto"></span>
         <span class="tag" id="m-count">已选 0/0</span>
       </div>
 
+      <p class="hint" id="m-stale" style="display:none;color:#c2410c;margin-bottom:6px"></p>
+
       <div class="mgrid" id="models">加载中…</div>
+
+      <details style="margin-top:12px">
+        <summary class="hint" style="cursor:pointer">模型别名映射（可选）</summary>
+        <p class="hint" style="margin:6px 0">JSON 对象：客户端请求的模型名 → 实际网关模型 ID，例如 {"claude-fast":"provider/model"}。</p>
+        <textarea id="m-aliases" rows="4" style="width:100%;font-family:monospace;font-size:12px" placeholder='{"alias":"provider/model"}'></textarea>
+        <div style="margin-top:6px"><button class="btn" type="button" id="m-aliases-save">保存别名</button> <span class="muted" id="m-aliases-msg" style="font-size:11px"></span></div>
+      </details>
     </section>
 
     <!-- ④ 局域网共享 -->
@@ -2062,13 +2091,17 @@ input[type="checkbox"] {
   let ALLOWED = [];
   let ENFORCE = true;
   let ONLY_SELECTED = false;
+  let STALE = [];
 
   async function refreshModels() {
     const d = await (await fetch("/api/models")).json();
     MODELS = d.models || [];
     ALLOWED = d.allowed || [];
     ENFORCE = d.enforceWhitelist;
+    STALE = d.stale || [];
     $("enforce").checked = ENFORCE;
+    const aliasBox = $("m-aliases");
+    if (aliasBox) aliasBox.value = Object.keys(d.aliases || {}).length ? JSON.stringify(d.aliases, null, 2) : "";
     renderModels();
   }
 
@@ -2091,6 +2124,18 @@ input[type="checkbox"] {
     $("m-count").textContent = (ONLY_SELECTED ? "仅所选 " : "已选 ") + ALLOWED.length + "/" + MODELS.length;
     const onlyBtn = $("m-only");
     if (onlyBtn) onlyBtn.classList.toggle("on", ONLY_SELECTED);
+    const pruneBtn = $("m-prune");
+    const staleNote = $("m-stale");
+    if (staleNote) {
+      if (STALE.length) {
+        staleNote.style.display = "block";
+        staleNote.textContent = "白名单中有 " + STALE.length + " 个失效模型（当前模型列表已不存在）：" + STALE.join("、");
+      } else {
+        staleNote.style.display = "none";
+        staleNote.textContent = "";
+      }
+    }
+    if (pruneBtn) pruneBtn.style.display = STALE.length ? "inline-flex" : "none";
 
     Array.prototype.forEach.call(document.querySelectorAll("[data-mid]"), function (el) {
       el.onclick = function (e) {
@@ -2139,6 +2184,35 @@ input[type="checkbox"] {
     $("m-msg").textContent = r.ok ? "已保存（" + r.allowed.length + " 个）" : "保存失败";
     setTimeout(function () { $("m-msg").textContent = ""; }, 2000);
   };
+
+  const pruneBtn = $("m-prune");
+  if (pruneBtn) {
+    pruneBtn.onclick = async function () {
+      const r = await post("/api/whitelist/prune", {});
+      $("m-msg").textContent = r.ok ? (r.removed && r.removed.length ? "已清理 " + r.removed.length + " 个失效模型" : "没有失效模型") : "清理失败";
+      await refreshModels();
+      setTimeout(function () { $("m-msg").textContent = ""; }, 2500);
+    };
+  }
+
+  const aliasesSave = $("m-aliases-save");
+  if (aliasesSave) {
+    aliasesSave.onclick = async function () {
+      const raw = ($("m-aliases").value || "").trim();
+      let aliases = {};
+      if (raw) {
+        try { aliases = JSON.parse(raw); }
+        catch (e) { $("m-aliases-msg").textContent = "JSON 格式无效"; return; }
+      }
+      if (!aliases || typeof aliases !== "object" || Array.isArray(aliases)) {
+        $("m-aliases-msg").textContent = "请填写 JSON 对象";
+        return;
+      }
+      const r = await post("/api/model-aliases", { aliases });
+      $("m-aliases-msg").textContent = r.ok ? "已保存别名" : (r.error || "保存失败");
+      setTimeout(function () { $("m-aliases-msg").textContent = ""; }, 2500);
+    };
+  }
 
   /* ---------- 隧道 ---------- */
   $("pd-save").onclick = async function () {

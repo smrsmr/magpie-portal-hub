@@ -39,6 +39,14 @@ function writeJsonAtomic(path, obj) {
 
 export function loadConfig() {
   const c = readJson(CONFIG_FILE) || {};
+  const aliases = {};
+  if (c.modelAliases && typeof c.modelAliases === "object" && !Array.isArray(c.modelAliases)) {
+    for (const [k, v] of Object.entries(c.modelAliases)) {
+      if (typeof k === "string" && k.trim() && typeof v === "string" && v.trim()) {
+        aliases[k.trim()] = v.trim();
+      }
+    }
+  }
   return {
     allowedModels: Array.isArray(c.allowedModels) ? c.allowedModels : [],
     permanentDomain: typeof c.permanentDomain === "string" ? c.permanentDomain : "",
@@ -50,6 +58,8 @@ export function loadConfig() {
     serviceAutoMaintain: c.serviceAutoMaintain !== false,
     // 用户期望的服务状态：手动停止后为 "stopped"，其余为 "running"
     serviceDesired: c.serviceDesired === "stopped" ? "stopped" : "running",
+    // 模型别名映射：客户端请求名 → 实际网关模型 ID
+    modelAliases: aliases,
   };
 }
 
@@ -166,6 +176,60 @@ function fetchGatewayModels() {
   });
 }
 
+// 去掉 provider/ 前缀后的裸模型 ID
+export function bareModelId(id) {
+  return String(id || "").replace(/^[^/]+\//, "");
+}
+
+// 找出白名单中已不存在于当前模型列表的失效条目
+export function findStaleModels(allowed, models) {
+  if (!Array.isArray(allowed) || !allowed.length) return [];
+  if (!Array.isArray(models) || !models.length) return [];
+  const exact = new Set();
+  const bare = new Set();
+  for (const m of models) {
+    const id = typeof m === "string" ? m : m?.id;
+    if (!id) continue;
+    exact.add(id);
+    bare.add(bareModelId(id));
+  }
+  return allowed.filter((a) => !exact.has(a) && !bare.has(bareModelId(a)));
+}
+
+// 从配置白名单中移除失效模型；models 为空时不清理（避免网关暂时不可用时误清）
+export function pruneAllowedModels(models) {
+  const cfg = loadConfig();
+  const stale = findStaleModels(cfg.allowedModels, models);
+  if (stale.length) {
+    const staleSet = new Set(stale);
+    cfg.allowedModels = cfg.allowedModels.filter((a) => !staleSet.has(a));
+    saveConfig(cfg);
+  }
+  return { removed: stale, allowed: cfg.allowedModels };
+}
+
+// 将客户端请求的模型名按别名映射为实际网关模型 ID
+export function resolveModelAlias(modelId, cfg = loadConfig()) {
+  if (!modelId || typeof modelId !== "string") return modelId;
+  const map = cfg.modelAliases || {};
+  return Object.prototype.hasOwnProperty.call(map, modelId) ? map[modelId] : modelId;
+}
+
+// 过滤 /v1/models 响应：只返回当前允许访问的模型，并补充可用的别名条目
+export function filterGatewayModels(payload, cfg = loadConfig()) {
+  if (!payload || typeof payload !== "object") return payload;
+  const data = Array.isArray(payload.data) ? payload.data : [];
+  const filtered = data.filter((m) => m && typeof m.id === "string" && isModelAllowed(m.id, cfg));
+  const seen = new Set(filtered.map((m) => m.id));
+  for (const [alias, target] of Object.entries(cfg.modelAliases || {})) {
+    if (!alias || seen.has(alias)) continue;
+    if (!isModelAllowed(target, cfg)) continue;
+    filtered.push({ id: alias, object: "model", created: 0, owned_by: "portal-hub-alias" });
+    seen.add(alias);
+  }
+  return { ...payload, data: filtered };
+}
+
 // ---------- 白名单校验（反代调用） ----------
 
 // Magpie 原生开关（plugin options）的取值来源。index.mjs 在 init 时注入
@@ -191,7 +255,7 @@ export function isModelAllowed(modelId, cfg = loadConfig()) {
     if (!optionOn("only_free") && !optionOn("only_groups")) return true;
   }
   if (!modelId) return false;
-  const bare = (s) => String(s).replace(/^[^/]+\//, "");
+  const bare = (s) => bareModelId(s);
   const reqBare = bare(modelId);
 
   if (cfg.allowedModels.length > 0) {

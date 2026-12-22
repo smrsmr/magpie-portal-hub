@@ -285,6 +285,7 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 | `PORTAL_HUB_KEYS_FLUSH_MS` | `3000` | 密钥调用计数防抖落盘间隔（ms，最小 50，测试 / 高级用） |
 | `PORTAL_HUB_REQUESTS_MAX_BYTES` | `5242880` | 请求日志单文件轮转阈值（字节，最小 1024） |
 | `PORTAL_HUB_UPSTREAM_TIMEOUT_MS` | `300000` | 反代转发上游网关的空闲超时（ms，最小 1000） |
+| `PORTAL_HUB_MODELS_CACHE_MS` | `5000` | 反代 `/v1/models` 上游原始响应缓存（ms，0 关闭） |
 
 **Magpie 原生开关**（供应商卡片 → *Plugin options*）
 
@@ -409,7 +410,7 @@ node --check page/requests.js
 **自动化测试**（隔离临时目录，不触碰真实配置）
 
 ```bash
-node --test test/page.test.mjs test/proxy-retry.test.mjs test/storage.test.mjs test/proxy-forward.test.mjs
+node --test test/page.test.mjs test/proxy-retry.test.mjs test/storage.test.mjs test/proxy-forward.test.mjs test/models.test.mjs
 ```
 
 **标识符双向核对**（本项目历史上两次宿主级崩溃都源于「调用了从未定义的函数」）
@@ -431,7 +432,7 @@ node --input-type=module -e "import('./index.mjs').then(m => console.log(Object.
 # 期望输出：[ 'PortalHubPlugin' ]
 ```
 
-> 仓库已包含自动化测试脚本（`npm test` / `node --test test/page.test.mjs test/proxy-retry.test.mjs test/storage.test.mjs test/proxy-forward.test.mjs`），测试使用隔离临时目录，不会触碰真实配置。端到端验证仍需在真实 Magpie 宿主里进行：启用插件后确认 `[portal-hub]` 日志里出现「反代已启动」「面板已启动」，并在面板点「立即探测」看探测结果。
+> 仓库已包含自动化测试脚本（`npm test` / `node --test test/page.test.mjs test/proxy-retry.test.mjs test/storage.test.mjs test/proxy-forward.test.mjs test/models.test.mjs`），测试使用隔离临时目录，不会触碰真实配置。端到端验证仍需在真实 Magpie 宿主里进行：启用插件后确认 `[portal-hub]` 日志里出现「反代已启动」「面板已启动」，并在面板点「立即探测」看探测结果。
 
 **改代码前请注意**（本插件与全机所有 Magpie 插件共用一个宿主进程）
 

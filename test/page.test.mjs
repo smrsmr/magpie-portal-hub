@@ -360,6 +360,30 @@ test("key-reveal returns the stored secret ephemerally with request id", async (
   assert.match(missingParam.error, /密钥 ID 无效/);
 });
 
+test("model-alias action persists aliases and snapshot exposes stale models", async () => {
+  const bad = page.validatePageRequest({
+    id: "req_alias_bad_0001",
+    action: "model-alias",
+    at: Date.now(),
+    aliases: [],
+  });
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /别名/);
+
+  const id = "req_alias_ok_0001";
+  const receipt = await page.handlePageRequest({
+    id,
+    action: "model-alias",
+    at: Date.now(),
+    aliases: { fast: "p/real" },
+  });
+  assert.equal(receipt.ok, true);
+  await page.scheduleSnapshot(true);
+  const snap = readSnapshotFile();
+  assert.equal(snap.config.modelAliases.fast, "p/real");
+  assert.ok(Array.isArray(snap.models.stale));
+});
+
 test("requests.js keeps reserved envelope fields from being overwritten by payload", async () => {
   const { readFileSync: read } = await import("node:fs");
   const vm = await import("node:vm");

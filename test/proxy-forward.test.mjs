@@ -3,7 +3,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer as createHttpServer, request as httpRequest } from "node:http";
 import { createServer as createNetServer } from "node:net";
-import { mkdtempSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -32,7 +32,21 @@ const gateway = createHttpServer((req, res) => {
   }
   if (req.url === "/v1/models") {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ object: "list", data: [{ id: "p/m" }] }));
+    res.end(JSON.stringify({
+      object: "list",
+      data: [{ id: "p/m" }, { id: "p/real" }, { id: "p/other" }],
+    }));
+    return;
+  }
+  if (req.url === "/v1/responses" || req.url === "/v1/chat/completions") {
+    let body = "";
+    req.on("data", (c) => { body += c; });
+    req.on("end", () => {
+      let parsed = null;
+      try { parsed = JSON.parse(body); } catch {}
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ received: parsed }));
+    });
     return;
   }
   res.writeHead(404, { "content-type": "application/json" });
@@ -58,7 +72,7 @@ const key = keys.createKey("转发测试");
 const auth = `Bearer ${key.secret}`;
 const requestsFile = join(tempHome, ".cache", "magpie", "portal-hub-requests.jsonl");
 
-function proxyRequest(path, headers = {}, method = "GET") {
+function proxyRequest(path, headers = {}, method = "GET", body = null) {
   return new Promise((resolve, reject) => {
     const req = httpRequest({
       host: "127.0.0.1", port: proxyPort, path, method,
@@ -70,6 +84,7 @@ function proxyRequest(path, headers = {}, method = "GET") {
     });
     req.on("error", reject);
     req.on("timeout", () => req.destroy(new Error("timeout")));
+    if (body != null) req.write(typeof body === "string" ? body : JSON.stringify(body));
     req.end();
   });
 }
@@ -116,6 +131,36 @@ test("proxy forwards requests, reuses upstream keep-alive socket, and logs norma
   const r2 = await proxyRequest("/v1/models");
   assert.equal(r2.status, 200);
   assert.equal(gatewayConnections, 1, "连续请求应复用上游 keep-alive 连接");
+});
+
+test("models list is filtered by whitelist and includes allowed aliases", async () => {
+  mkdirSync(join(tempHome, ".cache", "magpie"), { recursive: true });
+  writeFileSync(join(tempHome, ".cache", "magpie", "portal-hub-config.json"), JSON.stringify({
+    allowedModels: ["p/m", "p/real"],
+    enforceWhitelist: true,
+    modelAliases: { fast: "p/real", bad: "p/other" },
+  }), "utf8");
+
+  const r = await proxyRequest("/v1/models");
+  assert.equal(r.status, 200);
+  const ids = JSON.parse(r.body).data.map((m) => m.id).sort();
+  assert.deepEqual(ids, ["fast", "p/m", "p/real"]);
+});
+
+test("/v1/responses enforces whitelist and aliases rewrite the forwarded model", async () => {
+  const denied = await proxyRequest("/v1/responses", { "content-type": "application/json" }, "POST", { model: "p/other" });
+  assert.equal(denied.status, 403);
+  assert.match(denied.body, /model_not_allowed/);
+
+  const allowed = await proxyRequest("/v1/responses", { "content-type": "application/json" }, "POST", { model: "p/m", input: "hi" });
+  assert.equal(allowed.status, 200);
+
+  const aliased = await proxyRequest("/v1/chat/completions", { "content-type": "application/json" }, "POST", { model: "fast", messages: [] });
+  assert.equal(aliased.status, 200);
+  assert.equal(JSON.parse(aliased.body).received.model, "p/real");
+  const row = await waitForLog((x) => x.requestedModel === "fast");
+  assert.ok(row, "别名改写应记录 requestedModel");
+  assert.equal(row.model, "p/real");
 });
 
 test("client disconnect is recorded as 499 instead of 502", async () => {
