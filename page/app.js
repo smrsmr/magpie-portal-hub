@@ -39,6 +39,8 @@
     "key-reveal": "查看密钥",
     "key-rename": "重命名密钥",
     "key-delete": "删除密钥",
+    "key-policy": "更新密钥策略",
+    "self-check": "端到端自检",
     "logs-clear": "清空日志",
     "lan-enable": "切换局域网共享",
     "lan-key-reset": "重置 LAN 密钥",
@@ -80,6 +82,7 @@
     modelsDraft: null,
     modelsDraftDirty: false,
     filterOnlySelected: false,
+    policyKeyId: null,
     shownSecrets: new Set(),
     secretModal: null,
     secretCopied: false,
@@ -288,13 +291,93 @@
     $("ph-secret-copy").disabled = false;
     $("ph-secret-copy").textContent = "复制明文";
     updateSecretNote();
+    renderSecretSnippets(receipt.secret);
     $("ph-secret-modal").hidden = false;
+  }
+
+  // 接入配置片段：使用当前调用地址、密钥明文与首个白名单模型生成
+  function buildAccessSnippets(secret) {
+    const s = state.snapshot || {};
+    const root = s.tunnel && s.tunnel.url ? String(s.tunnel.url).replace(/\/+$/, "") : "https://<你的域名>";
+    const base = root + "/v1";
+    const allowed = (s.config && Array.isArray(s.config.allowedModels)) ? s.config.allowedModels : [];
+    const model = allowed[0] || "<provider/model>";
+    return [
+      {
+        label: "复制 curl",
+        text: `curl -sS "${base}/chat/completions" -H "Authorization: Bearer ${secret}" -H "Content-Type: application/json" -d '{"model":"${model}","messages":[{"role":"user","content":"你好"}]}'`,
+      },
+      {
+        label: "复制 Claude Code 环境变量",
+        text: `export ANTHROPIC_BASE_URL="${root}"\nexport ANTHROPIC_API_KEY="${secret}"\nexport ANTHROPIC_MODEL="${model}"`,
+      },
+      {
+        label: "复制 OpenAI SDK",
+        text: `from openai import OpenAI\nclient = OpenAI(base_url="${base}", api_key="${secret}")\nresp = client.chat.completions.create(model="${model}", messages=[{"role":"user","content":"你好"}])`,
+      },
+    ];
+  }
+
+  function renderSecretSnippets(secret) {
+    const box = $("ph-secret-snippets");
+    if (!box) return;
+    clearNode(box);
+    if (!secret) return;
+    for (const item of buildAccessSnippets(secret)) {
+      const b = btn(item.label, "sm ghost", async () => { await copyText(item.text, "已复制 " + item.label.replace(/^复制\s*/, "")); });
+      box.append(b);
+    }
+  }
+
+  function openPolicyModal(k) {
+    if (!k) return;
+    if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+    state.policyKeyId = k.id;
+    $("ph-policy-title").textContent = "密钥策略 · " + (k.name || k.id);
+    $("ph-policy-enabled").checked = k.enabled !== false;
+    $("ph-policy-expires").value = k.expiresAt || "";
+    $("ph-policy-models").value = (k.allowedModels || []).join("\n");
+    $("ph-policy-rpm").value = k.rpmLimit || 0;
+    $("ph-policy-daily").value = k.dailyLimit || 0;
+    $("ph-policy-modal").hidden = false;
+  }
+
+  function closePolicyModal() {
+    $("ph-policy-modal").hidden = true;
+    state.policyKeyId = null;
+  }
+
+  function openQrModal() {
+    const s = state.snapshot || {};
+    const url = s.tunnel && s.tunnel.url ? String(s.tunnel.url).replace(/\/+$/, "") + "/v1" : "";
+    if (!url) { toast("暂无隧道地址，无法生成二维码"); return; }
+    $("ph-qr-url").textContent = url;
+    const box = clearNode($("ph-qr-box"));
+    try {
+      if (typeof qrcode === "function") {
+        const q = qrcode(0, "M");
+        q.addData(url);
+        q.make();
+        box.innerHTML = q.createSvgTag({ cellSize: 4, margin: 1 });
+      } else {
+        box.textContent = "二维码组件未加载";
+      }
+    } catch (e) {
+      box.textContent = "二维码生成失败";
+    }
+    $("ph-qr-modal").hidden = false;
+  }
+
+  function closeQrModal() {
+    $("ph-qr-modal").hidden = true;
   }
 
   function closeSecretModal() {
     $("ph-secret-modal").hidden = true;
     state.secretModal = null;
     state.secretCopied = false;
+    const box = $("ph-secret-snippets");
+    if (box) clearNode(box);
   }
 
   function maybeShowSecret(receipt) {
@@ -317,6 +400,8 @@
         $("ph-secret-copy").disabled = true;
       }
       $("ph-secret-note").textContent = "明文已过期或已移除，请重新点击" + secretRevealHint() + "或操作生成。";
+      const box = $("ph-secret-snippets");
+      if (box) clearNode(box);
       return;
     }
     state.secretModal.secret = found.secret;
@@ -327,6 +412,8 @@
 
   function closeTopModal() {
     if (!$("ph-secret-modal").hidden) { closeSecretModal(); return true; }
+    if (!$("ph-policy-modal").hidden) { closePolicyModal(); return true; }
+    if (!$("ph-qr-modal").hidden) { closeQrModal(); return true; }
     if (!$("ph-input-modal").hidden) { finishInput(null); return true; }
     if (!$("ph-confirm-modal").hidden) { finishConfirm(false); return true; }
     return false;
@@ -1133,7 +1220,9 @@
       quickTile("probe", "tone-orange", "立即探测", "检查隧道连通性", () => { if (!requests.status().locked) confirmAndSubmit("probe", {}); }),
       quickTile("copy", "tone-blue", "复制调用地址", "OpenAI 兼容 /v1", () => copyText(tunnel.url ? tunnel.url.replace(/\/+$/, "") + "/v1" : "", "已复制调用地址")),
       quickTile("chip", "tone-purple", "刷新模型", "重新扫描可用模型", () => { if (!requests.status().locked) confirmAndSubmit("models-refresh", {}); }),
-      quickTile("external", "tone-green", "打开独立面板", "二维码 / 图标上传", () => { if (!requests.status().locked) confirmAndSubmit("open-panel", {}); })
+      quickTile("external", "tone-green", "打开独立面板", "图标上传 / 高级设置", () => { if (!requests.status().locked) confirmAndSubmit("open-panel", {}); }),
+      quickTile("cloud", "tone-blue", "接入二维码", "扫码获取调用地址", () => openQrModal()),
+      quickTile("shield", "tone-green", "端到端自检", "本地 / 隧道 / 公网鉴权", () => { if (!requests.status().locked) confirmAndSubmit("self-check", {}); })
     );
 
     // 通栏服务启停磁贴
@@ -1343,6 +1432,11 @@
           await confirmAndSubmit("key-rename", { keyId: k.id, name: trimmed });
         });
         append(titleRow, nameBtn, " ", pill(((k.callCount || 0)) + " 次调用", ""));
+        if (k.enabled === false) titleRow.append(" ", pill("已停用", "warn"));
+        if (k.expiresAt && Date.parse(k.expiresAt) <= Date.now()) titleRow.append(" ", pill("已过期", "danger"));
+        if (k.allowedModels && k.allowedModels.length) titleRow.append(" ", pill(k.allowedModels.length + " 模型", ""));
+        if (k.rpmLimit) titleRow.append(" ", pill(k.rpmLimit + "/分", ""));
+        if (k.dailyLimit) titleRow.append(" ", pill(k.dailyLimit + "/日", ""));
         const sub = el("div", "row-sub key-mask-row");
         const mask = el("span", "mask-chip", k.masked || "****");
         sub.append(mask);
@@ -1361,6 +1455,10 @@
         renameBtn.setAttribute("aria-label", "重命名");
         renameBtn.title = "重命名";
         renameBtn.disabled = locked;
+        const policyBtn = btn("", "sm ghost", () => openPolicyModal(k), "wrench");
+        policyBtn.setAttribute("aria-label", "密钥策略");
+        policyBtn.title = "密钥策略";
+        policyBtn.disabled = locked;
         const revealBtn = btn("", "sm ghost", async () => {
           await confirmAndSubmit("key-reveal", { keyId: k.id });
         }, "eye");
@@ -1387,7 +1485,7 @@
         delBtn.setAttribute("aria-label", "删除");
         delBtn.title = "删除";
         delBtn.disabled = locked;
-        side.append(renameBtn, revealBtn, regenBtn, delBtn);
+        side.append(renameBtn, policyBtn, revealBtn, regenBtn, delBtn);
         rowEl.append(main, side);
         list.append(rowEl);
       });
@@ -1731,6 +1829,43 @@
       $("ph-secret-copy").disabled = true;
       $("ph-secret-copy").textContent = "已复制";
       updateSecretNote();
+      const box = $("ph-secret-snippets");
+      if (box) clearNode(box);
+    });
+
+    $("ph-policy-cancel").addEventListener("click", closePolicyModal);
+    $("ph-policy-modal").addEventListener("click", (e) => {
+      if (e.target === $("ph-policy-modal")) closePolicyModal();
+    });
+    $("ph-policy-ok").addEventListener("click", async () => {
+      const keyId = state.policyKeyId;
+      if (!keyId) return;
+      const expiresRaw = $("ph-policy-expires").value.trim();
+      if (expiresRaw && !Number.isFinite(Date.parse(expiresRaw))) {
+        toast("过期时间格式无效，请使用 ISO 时间（如 2026-12-31T23:59）");
+        return;
+      }
+      const models = $("ph-policy-models").value.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
+      const rpm = Number($("ph-policy-rpm").value || 0);
+      const daily = Number($("ph-policy-daily").value || 0);
+      if (!Number.isFinite(rpm) || rpm < 0 || !Number.isFinite(daily) || daily < 0) {
+        toast("限流参数无效");
+        return;
+      }
+      closePolicyModal();
+      await confirmAndSubmit("key-policy", {
+        keyId,
+        enabled: !!$("ph-policy-enabled").checked,
+        expiresAt: expiresRaw || null,
+        allowedModels: models,
+        rpmLimit: Math.floor(rpm),
+        dailyLimit: Math.floor(daily),
+      });
+    });
+
+    $("ph-qr-close").addEventListener("click", closeQrModal);
+    $("ph-qr-modal").addEventListener("click", (e) => {
+      if (e.target === $("ph-qr-modal")) closeQrModal();
     });
 
     document.addEventListener("keydown", (e) => {

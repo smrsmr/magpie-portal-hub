@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>鹊枢</title>
   <script src="_magpie/bridge.js"></script>
-  <link rel="stylesheet" href="style.css?v=1.5.1">
-  <script src="requests.js?v=1.5.1" defer></script>
-  <script src="app.js?v=1.5.1" defer></script>
+  <link rel="stylesheet" href="style.css?v=1.7.0">
+  <script src="qrcode.js?v=1.7.0" defer></script>
+  <script src="requests.js?v=1.7.0" defer></script>
+  <script src="app.js?v=1.7.0" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -146,9 +147,40 @@
     <p id="ph-secret-desc">明文仅在弹窗中临时显示（约 60 秒后自动从快照移除），请及时复制保存；关闭或过期后可重新查看。</p>
     <div class="secret-box" id="ph-secret-value"></div>
     <p id="ph-secret-note"></p>
+    <div class="row" id="ph-secret-snippets" style="flex-wrap:wrap;gap:6px;margin-top:10px"></div>
     <div class="modal-actions">
       <button class="btn ghost" type="button" id="ph-secret-close">关闭</button>
       <button class="btn primary" type="button" id="ph-secret-copy">复制明文</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="ph-policy-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ph-policy-title">
+    <h3 id="ph-policy-title">密钥策略</h3>
+    <p>单密钥限制与全局白名单叠加生效；留空表示不限制。</p>
+    <label class="ph-check-label" style="display:flex;align-items:center;gap:6px;margin:10px 0 6px;font-size:13px"><input type="checkbox" id="ph-policy-enabled"> 启用此密钥</label>
+    <input class="input" id="ph-policy-expires" type="text" placeholder="过期时间（可选，如 2026-12-31T23:59）" style="width:100%;margin-bottom:6px">
+    <textarea class="input" id="ph-policy-models" rows="3" placeholder="允许的模型（每行或逗号分隔，留空继承全局）" style="width:100%;margin-bottom:6px;resize:vertical"></textarea>
+    <div class="row" style="gap:8px">
+      <input class="input" id="ph-policy-rpm" type="number" min="0" placeholder="每分钟上限（0 不限）">
+      <input class="input" id="ph-policy-daily" type="number" min="0" placeholder="每日上限（0 不限）">
+    </div>
+    <div class="modal-actions">
+      <button class="btn ghost" type="button" id="ph-policy-cancel">取消</button>
+      <button class="btn primary" type="button" id="ph-policy-ok">保存策略</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="ph-qr-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ph-qr-title">
+    <h3 id="ph-qr-title">接入二维码</h3>
+    <p id="ph-qr-url"></p>
+    <div id="ph-qr-box" style="display:flex;justify-content:center;margin:14px 0;padding:12px;border-radius:16px;background:#fff"></div>
+    <p class="hint" style="text-align:center">扫码获取调用地址；密钥请使用「查看」复制后填入客户端。</p>
+    <div class="modal-actions">
+      <button class="btn primary" type="button" id="ph-qr-close">关闭</button>
     </div>
   </div>
 </div>

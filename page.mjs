@@ -22,11 +22,11 @@ import { loadConfig, saveConfig, scanModels, findStaleModels, pruneAllowedModels
 import { tunnelState, saveTunnelState, log } from "./tunnel.mjs";
 import { getProxyStatus } from "./proxy.mjs";
 import { gradioStatus } from "./gradio.mjs";
-import { listKeys, createKey, regenerateKey, renameKey, deleteKey, revealKey } from "./keys.mjs";
+import { listKeys, createKey, regenerateKey, renameKey, deleteKey, revealKey, setKeyPolicy } from "./keys.mjs";
 import { recentCalls, clearRequests } from "./requests.mjs";
 import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret } from "./lan.mjs";
 import { serviceStatus, controlService, repairService } from "./cfservice.mjs";
-import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode } from "./control.mjs";
+import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck } from "./control.mjs";
 import { openPanelNow } from "./panel.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -68,6 +68,8 @@ const ACTION_LIST = [
   "key-reveal",
   "key-rename",
   "key-delete",
+  "key-policy",
+  "self-check",
   "logs-clear",
   "lan-enable",
   "lan-key-reset",
@@ -367,6 +369,57 @@ function cleanPayload(action, request) {
       if (!name) return { error: "名称不能为空" };
       return { payload: { keyId, name } };
     }
+    case "key-policy": {
+      const keyId = str(request.keyId, 100);
+      if (!keyId) return { error: "密钥 ID 无效" };
+      const payload = { keyId };
+      if (request.enabled !== undefined) {
+        if (typeof request.enabled !== "boolean") return { error: "enabled 必须为布尔值" };
+        payload.enabled = request.enabled;
+      }
+      if (request.expiresAt !== undefined) {
+        if (request.expiresAt === null || request.expiresAt === "") payload.expiresAt = null;
+        else {
+          const exp = str(request.expiresAt, 80);
+          if (!exp || !Number.isFinite(Date.parse(exp))) return { error: "过期时间格式无效" };
+          payload.expiresAt = exp;
+        }
+      }
+      if (request.allowedModels !== undefined) {
+        if (!Array.isArray(request.allowedModels) || request.allowedModels.length > 300) {
+          return { error: "模型列表格式无效" };
+        }
+        const list = [];
+        for (const item of request.allowedModels) {
+          const id = str(item, 200);
+          if (!id) return { error: "模型列表包含无效模型 ID" };
+          if (!list.includes(id)) list.push(id);
+        }
+        payload.allowedModels = list;
+      }
+      for (const field of ["rpmLimit", "dailyLimit"]) {
+        if (request[field] !== undefined) {
+          const n = Number(request[field]);
+          if (!Number.isFinite(n) || n < 0 || n > 1e7) return { error: "限流参数无效" };
+          payload[field] = Math.floor(n);
+        }
+      }
+      return { payload };
+    }
+    case "self-check": {
+      const payload = {};
+      if (request.keyId !== undefined) {
+        const keyId = str(request.keyId, 100);
+        if (!keyId) return { error: "密钥 ID 无效" };
+        payload.keyId = keyId;
+      }
+      if (request.model !== undefined) {
+        const model = str(request.model, 200);
+        if (!model) return { error: "模型 ID 无效" };
+        payload.model = model;
+      }
+      return { payload };
+    }
     default:
       return { payload: {} };
   }
@@ -503,6 +556,16 @@ async function dispatchPageAction({ action, payload }) {
       case "key-delete": {
         deleteKey(payload.keyId);
         return { ok: true, message: "密钥已删除" };
+      }
+      case "key-policy": {
+        const { keyId, ...patch } = payload;
+        const r = setKeyPolicy(keyId, patch);
+        if (!r.ok) return { ok: false, message: r.error || "更新密钥策略失败" };
+        return { ok: true, message: `密钥「${r.key?.name || keyId}」策略已更新` };
+      }
+      case "self-check": {
+        const r = await runSelfCheck({ keyId: payload.keyId || "", model: payload.model || "" });
+        return { ok: r.ok, message: r.summary };
       }
       case "logs-clear": {
         const r = clearRequests();

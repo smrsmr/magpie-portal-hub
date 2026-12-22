@@ -51,12 +51,26 @@ function secretHash(s) {
   return createHash("sha256").update(s).digest("hex");
 }
 
+function normalizeKey(k) {
+  if (!k || typeof k !== "object") return k;
+  return {
+    ...k,
+    enabled: k.enabled !== false,
+    expiresAt: typeof k.expiresAt === "string" && k.expiresAt ? k.expiresAt : null,
+    allowedModels: Array.isArray(k.allowedModels)
+      ? k.allowedModels.map((x) => String(x).trim()).filter(Boolean)
+      : [],
+    rpmLimit: Number.isFinite(Number(k.rpmLimit)) && Number(k.rpmLimit) > 0 ? Math.floor(Number(k.rpmLimit)) : 0,
+    dailyLimit: Number.isFinite(Number(k.dailyLimit)) && Number(k.dailyLimit) > 0 ? Math.floor(Number(k.dailyLimit)) : 0,
+  };
+}
+
 export function loadKeys() {
   const sig = fileSignature();
   if (keysCache && keysCache.mtimeMs === sig.mtimeMs && keysCache.size === sig.size) {
     return keysCache.keys;
   }
-  const keys = readKeysFromDisk();
+  const keys = readKeysFromDisk().map(normalizeKey);
   keysCache = { keys, ...sig };
   return keys;
 }
@@ -113,6 +127,11 @@ export function listKeys() {
     createdAt: k.createdAt,
     lastUsed: k.lastUsed || null,
     callCount: k.callCount || 0,
+    enabled: k.enabled !== false,
+    expiresAt: k.expiresAt || null,
+    allowedModels: Array.isArray(k.allowedModels) ? k.allowedModels : [],
+    rpmLimit: Number(k.rpmLimit) > 0 ? Math.floor(Number(k.rpmLimit)) : 0,
+    dailyLimit: Number(k.dailyLimit) > 0 ? Math.floor(Number(k.dailyLimit)) : 0,
   }));
 }
 
@@ -134,6 +153,11 @@ export function createKey(name) {
     createdAt: new Date().toISOString(),
     lastUsed: null,
     callCount: 0,
+    enabled: true,
+    expiresAt: null,
+    allowedModels: [],
+    rpmLimit: 0,
+    dailyLimit: 0,
   };
   k.hash = secretHash(k.secret);
   keys.push(k);
@@ -152,6 +176,8 @@ export function regenerateKey(id) {
   k.hash = secretHash(secret);
   k.callCount = 0;
   k.lastUsed = null;
+  rateRpm.delete(id);
+  rateDaily.delete(id);
   saveKeys(keys);
   log(`重新生成 key: ${k.name} (${k.id})`);
   return { ok: true, id: k.id, secret, masked: mask(secret) };
@@ -181,6 +207,8 @@ export function setKeyIcon(id, iconData) {
 // 删除 key
 export function deleteKey(id) {
   const keys = loadKeys().filter((x) => x.id !== id);
+  rateRpm.delete(id);
+  rateDaily.delete(id);
   saveKeys(keys);
   return { ok: true };
 }
@@ -198,19 +226,122 @@ export function revealKey(id) {
   return { ok: true, id: k.id, name: k.name, secret: k.secret, masked: mask(k.secret) };
 }
 
-// 校验：客户端带来的 key 是否有效。命中则更新用量，返回 key 条目（供请求记录归属）。
-export function validateKey(provided) {
-  if (!provided || typeof provided !== "string") return null;
+// 更新单密钥策略（只修改传入字段）
+export function setKeyPolicy(id, patch = {}) {
   const keys = loadKeys();
-  // 支持 "Bearer ph-xxx" 或裸 secret
+  const k = keys.find((x) => x.id === id);
+  if (!k) return { ok: false, error: "key 不存在" };
+  if (patch.enabled !== undefined) {
+    if (typeof patch.enabled !== "boolean") return { ok: false, error: "enabled 必须为布尔值" };
+    k.enabled = patch.enabled;
+  }
+  if (patch.expiresAt !== undefined) {
+    if (patch.expiresAt === null || patch.expiresAt === "") {
+      k.expiresAt = null;
+    } else {
+      const t = Date.parse(String(patch.expiresAt));
+      if (!Number.isFinite(t)) return { ok: false, error: "过期时间格式无效" };
+      k.expiresAt = new Date(t).toISOString();
+    }
+  }
+  if (patch.allowedModels !== undefined) {
+    if (!Array.isArray(patch.allowedModels)) return { ok: false, error: "模型列表格式无效" };
+    const list = [];
+    for (const item of patch.allowedModels) {
+      const s = String(item || "").trim();
+      if (!s) continue;
+      if (!list.includes(s)) list.push(s);
+      if (list.length > 300) return { ok: false, error: "单密钥模型数量超过上限" };
+    }
+    k.allowedModels = list;
+  }
+  if (patch.rpmLimit !== undefined) {
+    const n = Number(patch.rpmLimit);
+    if (!Number.isFinite(n) || n < 0) return { ok: false, error: "RPM 限制无效" };
+    k.rpmLimit = Math.floor(n);
+  }
+  if (patch.dailyLimit !== undefined) {
+    const n = Number(patch.dailyLimit);
+    if (!Number.isFinite(n) || n < 0) return { ok: false, error: "每日调用上限无效" };
+    k.dailyLimit = Math.floor(n);
+  }
+  saveKeys(keys);
+  return { ok: true, key: listKeys().find((x) => x.id === id) };
+}
+
+const rateRpm = new Map();   // keyId -> [timestamps]
+const rateDaily = new Map(); // keyId -> { day, count }
+
+// 校验密钥并返回详细结果（invalid / disabled / expired / rate_limited / ok）
+export function validateKeyDetailed(provided) {
+  if (!provided || typeof provided !== "string") {
+    return { ok: false, code: "invalid", status: 401, message: "无效或缺失的 Portal Hub 密钥。请在插件面板获取固定密钥。" };
+  }
   const token = provided.replace(/^Bearer\s+/i, "").trim();
+  const keys = loadKeys();
   const k = keys.find((x) => x.secret === token || (x.hash && x.hash === secretHash(token)));
-  if (!k) return null;
+  if (!k) {
+    return { ok: false, code: "invalid", status: 401, message: "无效或缺失的 Portal Hub 密钥。请在插件面板获取固定密钥。" };
+  }
+  const key = {
+    id: k.id,
+    name: k.name,
+    enabled: k.enabled !== false,
+    expiresAt: k.expiresAt || null,
+    allowedModels: Array.isArray(k.allowedModels) ? k.allowedModels : [],
+    rpmLimit: k.rpmLimit || 0,
+    dailyLimit: k.dailyLimit || 0,
+  };
+  if (k.enabled === false) {
+    return { ok: false, code: "disabled", status: 403, key, message: `密钥「${k.name}」已停用` };
+  }
+  if (k.expiresAt) {
+    const exp = Date.parse(k.expiresAt);
+    if (Number.isFinite(exp) && exp <= Date.now()) {
+      return { ok: false, code: "expired", status: 403, key, message: `密钥「${k.name}」已过期` };
+    }
+  }
+  const now = Date.now();
+  if (k.rpmLimit > 0) {
+    const arr = (rateRpm.get(k.id) || []).filter((t) => now - t < 60_000);
+    if (arr.length >= k.rpmLimit) {
+      rateRpm.set(k.id, arr);
+      return { ok: false, code: "rate_limited", status: 429, key, message: `密钥「${k.name}」超出每分钟调用上限（${k.rpmLimit} 次）` };
+    }
+    rateRpm.set(k.id, arr);
+  }
+  if (k.dailyLimit > 0) {
+    const day = new Date(now).toISOString().slice(0, 10);
+    let ds = rateDaily.get(k.id);
+    if (!ds || ds.day !== day) { ds = { day, count: 0 }; rateDaily.set(k.id, ds); }
+    if (ds.count >= k.dailyLimit) {
+      return { ok: false, code: "rate_limited", status: 429, key, message: `密钥「${k.name}」超出每日调用上限（${k.dailyLimit} 次）` };
+    }
+  }
+  // 通过校验后才计入调用次数与限流窗口
+  if (k.rpmLimit > 0) {
+    const arr = rateRpm.get(k.id) || [];
+    arr.push(now);
+    rateRpm.set(k.id, arr);
+  }
+  if (k.dailyLimit > 0) {
+    const day = new Date(now).toISOString().slice(0, 10);
+    let ds = rateDaily.get(k.id);
+    if (!ds || ds.day !== day) { ds = { day, count: 0 }; rateDaily.set(k.id, ds); }
+    ds.count += 1;
+    rateDaily.set(k.id, ds);
+  }
   k.lastUsed = new Date().toISOString();
   k.callCount = (k.callCount || 0) + 1;
   // 热路径不逐请求同步写盘：先更新内存缓存，防抖批量落盘
   scheduleKeysFlush();
-  return { id: k.id, name: k.name };
+  return { ok: true, key };
+}
+
+// 校验：客户端带来的 key 是否有效。命中则更新用量，返回 key 条目（供请求记录归属）。
+export function validateKey(provided) {
+  const r = validateKeyDetailed(provided);
+  return r.ok ? r.key : null;
 }
 
 // 确保至少有一个 key（首次启动自动建一个「默认」）

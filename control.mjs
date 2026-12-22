@@ -4,9 +4,12 @@
 // 保证 panel.mjs 的 HTTP API 与 page.mjs 的 Magpie 请求处理行为一致。
 
 import { loadConfig, saveConfig } from "./models.mjs";
-import { tunnelState, saveTunnelState, stopTunnel, startTunnel, rawProbe, log } from "./tunnel.mjs";
+import { tunnelState, saveTunnelState, stopTunnel, startTunnel, rawProbe, log, PROXY_PORT } from "./tunnel.mjs";
 import { stopGradioTunnel, startGradioTunnel, startGradioProbe, gradioStatus } from "./gradio.mjs";
 import { tryStartServiceNoElevate, tryStopServiceNoElevate, serviceStatus } from "./cfservice.mjs";
+import { listKeys, getKeySecret } from "./keys.mjs";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 
 export async function probeTunnelNow() {
   const cfg = loadConfig();
@@ -92,4 +95,119 @@ export async function enableAutoMode() {
   tunnelState.permanent = cfg.permanentDomain || null;
   startTunnel(null);
   return { mode: "auto" };
+}
+
+// ---------- 端到端自检 ----------
+
+function requestJson(urlStr, opts = {}) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    let settled = false;
+    const done = (r) => {
+      if (settled) return;
+      settled = true;
+      resolve({ ms: Date.now() - started, status: 0, body: "", error: "", ...r });
+    };
+    try {
+      const u = new URL(urlStr);
+      const mod = u.protocol === "https:" ? httpsRequest : httpRequest;
+      const req = mod(u, {
+        method: opts.method || "GET",
+        headers: opts.headers || {},
+        timeout: opts.timeout || 6000,
+      }, (res) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => done({
+          ok: res.statusCode >= 200 && res.statusCode < 300,
+          status: res.statusCode || 0,
+          body: Buffer.concat(chunks).toString("utf8"),
+        }));
+      });
+      req.on("timeout", () => req.destroy(new Error("请求超时")));
+      req.on("error", (e) => done({ ok: false, error: e?.message || String(e) }));
+      if (opts.body) req.write(opts.body);
+      req.end();
+    } catch (e) {
+      done({ ok: false, error: e?.message || String(e) });
+    }
+  });
+}
+
+// 端到端自检：本地反代健康 → 公网隧道健康 → 指定/首个可用密钥公网 /v1/models
+// 返回分段耗时与失败归因，供页面 / 面板排障使用。
+export async function runSelfCheck(opts = {}) {
+  const cfg = loadConfig();
+  const tunnelUrl = cfg.tunnelMode === "gradio"
+    ? (gradioStatus().url || "")
+    : (tunnelState.permanent || cfg.permanentDomain || tunnelState.url || "");
+  const stages = [];
+
+  const local = await requestJson(`http://127.0.0.1:${PROXY_PORT}/portal-hub/health`, { timeout: 3000 });
+  stages.push({
+    id: "local", label: "本地反代", ok: !!local.ok, ms: local.ms, status: local.status,
+    detail: local.ok ? "健康检查通过" : (local.error || `HTTP ${local.status}`),
+  });
+
+  let tunnelOk = false;
+  if (tunnelUrl) {
+    const t = await requestJson(`${tunnelUrl.replace(/\/+$/, "")}/portal-hub/health`, { timeout: 6000 });
+    tunnelOk = !!t.ok;
+    stages.push({
+      id: "tunnel", label: "隧道健康", ok: tunnelOk, ms: t.ms, status: t.status,
+      detail: tunnelOk ? "公网健康检查通过" : (t.error || `HTTP ${t.status}`),
+    });
+  } else {
+    stages.push({ id: "tunnel", label: "隧道健康", ok: false, ms: 0, status: 0, detail: "没有可用的隧道地址" });
+  }
+
+  let key = null;
+  if (opts.keyId) {
+    key = listKeys().find((k) => k.id === opts.keyId) || null;
+  } else {
+    key = listKeys().find((k) => k.enabled !== false && (!k.expiresAt || Date.parse(k.expiresAt) > Date.now())) || null;
+  }
+  const secret = key ? getKeySecret(key.id) : null;
+  if (!tunnelUrl || !secret) {
+    stages.push({
+      id: "auth", label: "公网鉴权", ok: false, ms: 0, status: 0,
+      detail: !tunnelUrl ? "无隧道地址，无法测试公网鉴权" : "没有可用密钥",
+    });
+  } else {
+    const r = await requestJson(`${tunnelUrl.replace(/\/+$/, "")}/v1/models`, {
+      timeout: 8000,
+      headers: { authorization: `Bearer ${secret}`, accept: "application/json" },
+    });
+    let modelCount = 0;
+    let modelFound = null;
+    let parseError = "";
+    try {
+      const j = JSON.parse(r.body || "{}");
+      const ids = Array.isArray(j?.data) ? j.data.map((m) => String(m?.id || "")) : [];
+      modelCount = ids.length;
+      if (opts.model) {
+        const bare = (s) => String(s).replace(/^[^/]+\//, "");
+        modelFound = ids.some((id) => id === opts.model || bare(id) === bare(opts.model));
+      }
+    } catch { parseError = "响应不是合法 JSON"; }
+    let ok = !!r.ok;
+    let detail = ok ? `模型列表 ${modelCount} 个` : (r.error || `HTTP ${r.status}${r.body ? `：${r.body.slice(0, 120)}` : ""}`);
+    if (ok && parseError) { ok = false; detail = parseError; }
+    if (ok && opts.model && modelFound === false) {
+      ok = false;
+      detail = `模型 ${opts.model} 不在当前密钥可见列表中（共 ${modelCount} 个）`;
+    }
+    stages.push({ id: "auth", label: "公网鉴权", ok, ms: r.ms, status: r.status, detail });
+  }
+
+  const ok = stages.every((s) => s.ok);
+  const parts = stages.map((s) => `${s.label}${s.ok ? "✓" : "✗"}${s.ms ? ` ${s.ms}ms` : ""}${s.ok ? (s.id === "auth" ? `（${s.detail}）` : "") : `（${s.detail}）`}`);
+  return {
+    ok,
+    at: new Date().toISOString(),
+    tunnelUrl: tunnelUrl || null,
+    keyName: key?.name || null,
+    stages,
+    summary: `${ok ? "自检通过" : "自检失败"}：${parts.join(" · ")}`,
+  };
 }

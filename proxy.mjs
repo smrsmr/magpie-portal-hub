@@ -15,8 +15,8 @@
 
 import { createServer, request as httpRequest, Agent } from "node:http";
 import { PROXY_PORT, log } from "./tunnel.mjs";
-import { validateKey } from "./keys.mjs";
-import { isModelAllowed, resolveModelAlias, filterGatewayModels } from "./models.mjs";
+import { validateKeyDetailed } from "./keys.mjs";
+import { isModelAllowedForKey, resolveModelAlias, filterGatewayModels } from "./models.mjs";
 import { recordCall } from "./requests.mjs";
 
 const GATEWAY_HOST = "127.0.0.1";
@@ -167,7 +167,7 @@ async function handleModelsList(req, res, ctx) {
       res.end(raw.body);
       return;
     }
-    const body = Buffer.from(JSON.stringify(filterGatewayModels(payload)), "utf8");
+    const body = Buffer.from(JSON.stringify(filterGatewayModels(payload, undefined, keyInfo)), "utf8");
     finish(200);
     res.writeHead(200, { "content-type": "application/json", "content-length": body.length });
     res.end(body);
@@ -263,12 +263,23 @@ async function handleRequest(req, res) {
 
     // ① 校验 portal-hub key
     const provided = extractKey(req, url);
-    const keyInfo = validateKey(provided);
-    if (!keyInfo) {
-      recordCall({ keyId: null, keyName: "(无效key)", model: "", status: 401, ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname });
-      sendJson(res, 401, { error: { message: "无效或缺失的 Portal Hub 密钥。请在插件面板获取固定密钥。", type: "invalid_api_key" } });
+    const auth = validateKeyDetailed(provided);
+    if (!auth.ok) {
+      const denied = auth.key || null;
+      recordCall({
+        keyId: denied?.id || null,
+        keyName: denied?.name || "(无效key)",
+        model: "", status: auth.status || 401,
+        ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname,
+      });
+      const type = auth.code === "invalid" ? "invalid_api_key"
+        : auth.code === "rate_limited" ? "rate_limit_exceeded"
+        : auth.code === "disabled" ? "key_disabled"
+        : auth.code === "expired" ? "key_expired" : "key_rejected";
+      sendJson(res, auth.status || 401, { error: { message: auth.message || "密钥不可用", type } });
       return;
     }
+    const keyInfo = auth.key;
 
     // GET /v1/models：返回按当前权限过滤后的模型列表
     if (req.method === "GET" && url.pathname === "/v1/models") {
@@ -300,7 +311,7 @@ async function handleRequest(req, res) {
     //    仅当请求体里真的带了 model 时才校验白名单。
     const MODEL_ENFORCING_PATH = /\/(chat\/completions|completions|messages|responses|embeddings)$/;
     const needsModelCheck = MODEL_ENFORCING_PATH.test(url.pathname);
-    if (needsModelCheck && model && !isModelAllowed(model)) {
+    if (needsModelCheck && model && !isModelAllowedForKey(model, keyInfo)) {
       recordCall({ keyId: keyInfo.id, keyName: keyInfo.name, model, ...aliasMeta, status: 403, ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname });
       sendJson(res, 403, { error: { message: `模型 ${model}${aliasApplied ? `（别名 ${requestedModel}）` : ""} 未在 Portal Hub 白名单中。请在插件面板勾选允许的模型。`, type: "model_not_allowed" } });
       return;

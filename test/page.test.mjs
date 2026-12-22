@@ -360,6 +360,39 @@ test("key-reveal returns the stored secret ephemerally with request id", async (
   assert.match(missingParam.error, /密钥 ID 无效/);
 });
 
+test("key-policy action updates per-key restrictions", async () => {
+  const createId = "req_key_policy_create";
+  const created = await page.handlePageRequest({ id: createId, action: "key-create", at: Date.now(), name: "策略测试" });
+  assert.equal(created.ok, true);
+  const keysRaw = JSON.parse(readFileSync(join(tempHome, ".cache", "magpie", "portal-hub-keys.json"), "utf8"));
+  const target = keysRaw.find((k) => k.name === "策略测试");
+  assert.ok(target);
+
+  const id = "req_key_policy_0001";
+  const receipt = await page.handlePageRequest({
+    id,
+    action: "key-policy",
+    at: Date.now(),
+    keyId: target.id,
+    enabled: false,
+    allowedModels: ["p/m", "p/m", "p/real"],
+    rpmLimit: 5,
+    dailyLimit: 100,
+  });
+  assert.equal(receipt.ok, true);
+  await page.scheduleSnapshot(true);
+  const snap = readSnapshotFile();
+  const k = snap.keys.find((x) => x.id === target.id);
+  assert.equal(k.enabled, false);
+  assert.deepEqual(k.allowedModels, ["p/m", "p/real"]);
+  assert.equal(k.rpmLimit, 5);
+  assert.equal(k.dailyLimit, 100);
+
+  const bad = page.validatePageRequest({ id: "req_key_policy_bad1", action: "key-policy", at: Date.now(), keyId: target.id, expiresAt: "not-a-date" });
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /过期时间/);
+});
+
 test("model-alias action persists aliases and snapshot exposes stale models", async () => {
   const bad = page.validatePageRequest({
     id: "req_alias_bad_0001",

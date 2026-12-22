@@ -1,5 +1,17 @@
 # 更新记录
 
+## 1.7.0 — 2026-12-22
+
+**单密钥策略、接入引导与端到端自检**
+
+- 密钥新增策略字段（向后兼容旧 `portal-hub-keys.json`）：`enabled`（停用 / 启用，停用返回 `403 key_disabled`）、`expiresAt`（过期返回 `403 key_expired`）、`allowedModels`（单密钥模型白名单，与全局白名单叠加）、`rpmLimit` / `dailyLimit`（进程内滑动窗口 / 每日上限，超限返回 `429 rate_limit_exceeded`）。
+- 反代改用 `validateKeyDetailed` 区分无效 / 停用 / 过期 / 限流；`/v1/models` 过滤与推理白名单校验均按单密钥权限叠加。
+- 独立面板密钥列表新增「策略」弹窗与状态标签（已停用 / 已过期 / 限制摘要）；Magpie 页面密钥列表新增策略按钮、策略弹窗与状态胶囊，并新增 `key-policy` 动作。
+- Magpie 页面密钥明文弹窗新增接入片段按钮（curl / Claude Code 环境变量 / OpenAI SDK）；看板新增「接入二维码」弹窗（本地 `page/qrcode.js`，无外网请求，符合 CSP）。
+- 新增端到端自检 `runSelfCheck`：依次检查本地反代 `/portal-hub/health` → 公网隧道 `/portal-hub/health` → 指定/首个可用密钥公网 `/v1/models`（可校验指定模型是否可见），返回分段耗时与失败归因；面板新增 `POST /api/self-check`，Magpie 页面新增 `self-check` 动作与看板快捷磁贴。
+- 新增 `test/selfcheck.test.mjs`，扩展 `test/page.test.mjs` 与 `test/proxy-forward.test.mjs`（共 29 项测试）。
+- 版本升至 `1.7.0`。
+
 ## 1.6.0 — 2026-12-22
 
 **模型白名单闭环：`/v1/models` 过滤、`/v1/responses` 校验、失效清理与模型别名**

@@ -163,6 +163,37 @@ test("/v1/responses enforces whitelist and aliases rewrite the forwarded model",
   assert.equal(row.model, "p/real");
 });
 
+test("per-key policy restricts models, enforces rpm limit, and blocks disabled/expired keys", async () => {
+  const k2 = keys.createKey("受限客户端");
+  keys.setKeyPolicy(k2.id, { allowedModels: ["p/m"], rpmLimit: 4 });
+  const auth2 = `Bearer ${k2.secret}`;
+
+  const listRes = await proxyRequest("/v1/models", { authorization: auth2 });
+  assert.equal(listRes.status, 200);
+  assert.deepEqual(JSON.parse(listRes.body).data.map((m) => m.id), ["p/m"]);
+
+  const denied = await proxyRequest("/v1/chat/completions", { authorization: auth2, "content-type": "application/json" }, "POST", { model: "p/real" });
+  assert.equal(denied.status, 403);
+
+  const ok1 = await proxyRequest("/v1/chat/completions", { authorization: auth2, "content-type": "application/json" }, "POST", { model: "p/m" });
+  assert.equal(ok1.status, 200);
+  const ok2 = await proxyRequest("/v1/chat/completions", { authorization: auth2, "content-type": "application/json" }, "POST", { model: "p/m" });
+  assert.equal(ok2.status, 200);
+  const limited = await proxyRequest("/v1/chat/completions", { authorization: auth2, "content-type": "application/json" }, "POST", { model: "p/m" });
+  assert.equal(limited.status, 429);
+  assert.match(limited.body, /rate_limit_exceeded/);
+
+  keys.setKeyPolicy(k2.id, { enabled: false });
+  const disabled = await proxyRequest("/v1/models", { authorization: auth2 });
+  assert.equal(disabled.status, 403);
+  assert.match(disabled.body, /key_disabled/);
+
+  keys.setKeyPolicy(k2.id, { enabled: true, expiresAt: "2000-01-01T00:00:00Z" });
+  const expired = await proxyRequest("/v1/models", { authorization: auth2 });
+  assert.equal(expired.status, 403);
+  assert.match(expired.body, /key_expired/);
+});
+
 test("client disconnect is recorded as 499 instead of 502", async () => {
   slowResponse = false;
   await new Promise((resolve, reject) => {

@@ -216,14 +216,14 @@ export function resolveModelAlias(modelId, cfg = loadConfig()) {
 }
 
 // 过滤 /v1/models 响应：只返回当前允许访问的模型，并补充可用的别名条目
-export function filterGatewayModels(payload, cfg = loadConfig()) {
+export function filterGatewayModels(payload, cfg = loadConfig(), keyInfo = null) {
   if (!payload || typeof payload !== "object") return payload;
   const data = Array.isArray(payload.data) ? payload.data : [];
-  const filtered = data.filter((m) => m && typeof m.id === "string" && isModelAllowed(m.id, cfg));
+  const filtered = data.filter((m) => m && typeof m.id === "string" && isModelAllowedForKey(m.id, keyInfo, cfg));
   const seen = new Set(filtered.map((m) => m.id));
   for (const [alias, target] of Object.entries(cfg.modelAliases || {})) {
     if (!alias || seen.has(alias)) continue;
-    if (!isModelAllowed(target, cfg)) continue;
+    if (!isModelAllowedForKey(target, keyInfo, cfg)) continue;
     filtered.push({ id: alias, object: "model", created: 0, owned_by: "portal-hub-alias" });
     seen.add(alias);
   }
@@ -249,6 +249,14 @@ function optionOn(key) {
 // 原生开关（Magpie 供应商卡片 → Plugin options）优先于白名单做进一步收窄：
 //   only_free   只允许免费模型（providers-state 里 free:true）
 //   only_groups 只允许路由组（auto/、group/ 前缀）
+export function isModelAllowedForKey(modelId, keyInfo, cfg = loadConfig()) {
+  if (!isModelAllowed(modelId, cfg)) return false;
+  const list = Array.isArray(keyInfo?.allowedModels) ? keyInfo.allowedModels : [];
+  if (!list.length) return true;
+  const reqBare = bareModelId(modelId);
+  return list.some((a) => a === modelId || bareModelId(a) === reqBare);
+}
+
 export function isModelAllowed(modelId, cfg = loadConfig()) {
   if (!cfg.enforceWhitelist) {
     // 即使不强制白名单，原生开关仍然生效（用户明确在 Magpie 里开了限制）

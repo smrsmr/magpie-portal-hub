@@ -23,11 +23,11 @@ import { tunnelState, PROXY_PORT, cfStatus, CF_INSTALL_PATH, CF_PROXY } from "./
 import { gradioStatus } from "./gradio.mjs";
 import { getProxyStatus } from "./proxy.mjs";
 import { loadConfig, saveConfig, scanModels, ctxLabel, findStaleModels, pruneAllowedModels } from "./models.mjs";
-import { listKeys, createKey, regenerateKey, renameKey, deleteKey, setKeyIcon, revealKey } from "./keys.mjs";
+import { listKeys, createKey, regenerateKey, renameKey, deleteKey, setKeyIcon, revealKey, setKeyPolicy } from "./keys.mjs";
 import { recentCalls, clearRequests, installIcon, setAgentIcon, renameAgent } from "./requests.mjs";
 import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret, detectLanIp } from "./lan.mjs";
 import { serviceStatus, refreshServiceStatus, controlService, repairService } from "./cfservice.mjs";
-import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode } from "./control.mjs";
+import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck } from "./control.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const ICON_SRC = join(ROOT, "assets", "portal-hub.png");
@@ -381,6 +381,21 @@ async function handleApi(req, res, url) {
   if (method === "POST" && p === "/api/keys/delete") {
     const body = await readJsonBody(req);
     return json(res, deleteKey(body.id));
+  }
+  if (method === "POST" && p === "/api/keys/policy") {
+    const body = await readJsonBody(req);
+    const patch = {};
+    for (const k of ["enabled", "expiresAt", "allowedModels", "rpmLimit", "dailyLimit"]) {
+      if (body[k] !== undefined) patch[k] = body[k];
+    }
+    return json(res, setKeyPolicy(body.id, patch));
+  }
+
+  // 端到端自检
+  if (method === "POST" && p === "/api/self-check") {
+    const body = await readJsonBody(req);
+    const r = await runSelfCheck({ keyId: body.keyId || "", model: body.model || "" });
+    return json(res, r);
   }
 
   // 分类/图标
@@ -1498,7 +1513,7 @@ input[type="checkbox"] {
               <th style="width:22%">名称</th>
               <th style="width:40%">密钥</th>
               <th class="num" style="width:64px">调用</th>
-              <th class="actions" style="width:220px"></th>
+              <th class="actions" style="width:280px"></th>
             </tr>
           </thead>
           <tbody id="keys"></tbody>
@@ -1651,6 +1666,24 @@ input[type="checkbox"] {
       <button class="btn primary" type="button" id="secret-copy">复制密钥</button>
     </div>
     <p class="hint" id="secret-note" style="margin-top:8px"></p>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="policy-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="policy-title">
+    <h3 id="policy-title">密钥策略</h3>
+    <p class="hint" style="margin-bottom:8px">单密钥限制会与全局白名单叠加生效；留空表示不限制。</p>
+    <label class="row" style="gap:6px;margin-bottom:6px"><input type="checkbox" id="pol-enabled"> 启用此密钥</label>
+    <div class="field-block" style="margin-bottom:6px"><span class="label">过期时间（可选，ISO 时间）</span><input class="input" id="pol-expires" type="text" placeholder="2026-12-31T23:59:00+08:00"></div>
+    <div class="field-block" style="margin-bottom:6px"><span class="label">允许的模型（每行或逗号分隔，留空继承全局）</span><textarea id="pol-models" rows="3" style="width:100%;font-family:monospace;font-size:12px"></textarea></div>
+    <div class="row" style="gap:8px;margin-bottom:8px">
+      <div class="field-block" style="flex:1"><span class="label">每分钟上限（RPM）</span><input class="input" id="pol-rpm" type="number" min="0" value="0"></div>
+      <div class="field-block" style="flex:1"><span class="label">每日调用上限</span><input class="input" id="pol-daily" type="number" min="0" value="0"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" type="button" id="policy-cancel">取消</button>
+      <button class="btn primary" type="button" id="policy-save">保存策略</button>
+    </div>
   </div>
 </div>
 
@@ -2041,15 +2074,24 @@ input[type="checkbox"] {
       : "加入密码：未设置（建议在主设置里配置后再公开加入链接）";
     $("lan-allow").textContent = L.allowedAddressesNote;
 
+    KEYS = s.keys || [];
     $("keys").innerHTML = s.keys.map(function (k) {
       const initial = (k.name || "?").slice(0, 1);
       const ic = k.icon
         ? '<img class="kicon" src="' + k.icon + '" alt="">'
         : '<span class="kicon">' + esc(initial) + '</span>';
+      const expired = k.expiresAt && Date.parse(k.expiresAt) <= Date.now();
+      const stateTag = k.enabled === false ? ' <span class="btag">已停用</span>' : (expired ? ' <span class="btag">已过期</span>' : '');
+      const policyBits = [];
+      if (k.allowedModels && k.allowedModels.length) policyBits.push(k.allowedModels.length + " 模型");
+      if (k.rpmLimit) policyBits.push(k.rpmLimit + "/分");
+      if (k.dailyLimit) policyBits.push(k.dailyLimit + "/日");
+      const policyTitle = policyBits.join(" · ") || "未设置限制";
       return '<tr><td>' + ic + '</td>' +
-        '<td><span class="kname" data-kid="' + k.id + '" title="点击重命名">' + esc(k.name) + '</span></td>' +
+        '<td><span class="kname" data-kid="' + k.id + '" title="点击重命名">' + esc(k.name) + '</span>' + stateTag + '</td>' +
         '<td><span class="mono">' + k.masked + '</span></td><td class="num">' + (k.callCount || 0) + '</td>' +
         '<td class="actions">' +
+        '<button class="btn" type="button" data-kpolicy="' + k.id + '" title="' + esc(policyTitle) + '">策略</button> ' +
         '<button class="btn" type="button" data-kicon="' + k.id + '">换图标</button> ' +
         '<button class="btn" type="button" data-kreveal="' + k.id + '">查看</button> ' +
         '<button class="btn" type="button" data-kregen="' + k.id + '">重新生成</button> ' +
@@ -2092,6 +2134,8 @@ input[type="checkbox"] {
   let ENFORCE = true;
   let ONLY_SELECTED = false;
   let STALE = [];
+  let KEYS = [];
+  let POLICY_KEY_ID = null;
 
   async function refreshModels() {
     const d = await (await fetch("/api/models")).json();
@@ -2337,6 +2381,20 @@ input[type="checkbox"] {
       return;
     }
 
+    if (t.getAttribute("data-kpolicy")) {
+      const k = KEYS.find(function (x) { return x.id === t.getAttribute("data-kpolicy"); });
+      if (!k) return;
+      POLICY_KEY_ID = k.id;
+      $("policy-title").textContent = "密钥策略 · " + (k.name || k.id);
+      $("pol-enabled").checked = k.enabled !== false;
+      $("pol-expires").value = k.expiresAt || "";
+      $("pol-models").value = (k.allowedModels || []).join("\n");
+      $("pol-rpm").value = k.rpmLimit || 0;
+      $("pol-daily").value = k.dailyLimit || 0;
+      $("policy-modal").hidden = false;
+      return;
+    }
+
     if (t.getAttribute("data-kreveal")) {
       const r = await post("/api/keys/reveal", { id: t.getAttribute("data-kreveal") });
       if (r && r.ok && r.secret) showSecret(r.secret, "密钥 · " + (r.name || ""));
@@ -2358,6 +2416,35 @@ input[type="checkbox"] {
       }
     }
   });
+
+  /* ---------- 密钥策略弹窗 ---------- */
+  const policyCancel = $("policy-cancel");
+  if (policyCancel) {
+    policyCancel.onclick = function () { $("policy-modal").hidden = true; POLICY_KEY_ID = null; };
+  }
+  const policySave = $("policy-save");
+  if (policySave) {
+    policySave.onclick = async function () {
+      if (!POLICY_KEY_ID) return;
+      const models = ($("pol-models").value || "").split(/[\n,]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+      const r = await post("/api/keys/policy", {
+        id: POLICY_KEY_ID,
+        enabled: !!$("pol-enabled").checked,
+        expiresAt: ($("pol-expires").value || "").trim() || null,
+        allowedModels: models,
+        rpmLimit: Number($("pol-rpm").value || 0),
+        dailyLimit: Number($("pol-daily").value || 0),
+      });
+      if (r && r.ok) {
+        $("policy-modal").hidden = true;
+        POLICY_KEY_ID = null;
+        toast("密钥策略已保存");
+        await refresh();
+      } else {
+        toast((r && r.error) || "保存策略失败");
+      }
+    };
+  }
 
   /* ---------- 局域网 ---------- */
   $("lan-on").onclick = async function () {
