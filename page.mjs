@@ -665,6 +665,7 @@ async function handlePageRequestNow(request) {
     const yes = result && result.ok !== false && !result.error;
     const message = result?.message || result?.error || (yes ? "操作完成" : "操作失败");
     const receipt = makeReceipt(request, yes, message, false, Date.now());
+    if (Array.isArray(result?.removed)) receipt.removed = result.removed.map(String);
     if (result?.secret) stashSecret(id, result.secret);
 
     const next = loadPageState();

@@ -162,6 +162,36 @@ test("whitelist action persists config and snapshot reflects it", async () => {
   assert.notEqual(before.generated, undefined);
 });
 
+test("whitelist-prune receipt includes removed entries and snapshot clears stale", async () => {
+  writeFileSync(join(tempHome, ".cache", "magpie", "providers-state.json"), JSON.stringify({
+    version: 1,
+    providers: {
+      providers: [
+        {
+          id: "p",
+          name: "P",
+          chosen: ["m"],
+          models: [{ id: "m", on: true, free: false, context: 1000 }],
+        },
+      ],
+      gateway: { groups: [] },
+    },
+  }), "utf8");
+  const configFile = join(tempHome, ".cache", "magpie", "portal-hub-config.json");
+  writeFileSync(configFile, JSON.stringify({
+    allowedModels: ["p/m", "p/stale"],
+    enforceWhitelist: true,
+  }), "utf8");
+  const id = "req_whitelist_prune_0001";
+  const receipt = await page.handlePageRequest({ id, action: "whitelist-prune", at: Date.now() });
+  assert.equal(receipt.ok, true);
+  assert.deepEqual(receipt.removed, ["p/stale"]);
+  await page.scheduleSnapshot(true);
+  const snap = readSnapshotFile();
+  assert.deepEqual(snap.config.allowedModels, ["p/m"]);
+  assert.deepEqual(snap.models.stale, []);
+});
+
 test("startPageBridge handles an incoming options request and writes snapshot", async () => {
   const id = "bridge_request_0001";
   page.startPageBridge({ request: { id, action: "probe", at: Date.now() } });

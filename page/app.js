@@ -518,6 +518,11 @@
     if (receipt.action === "whitelist" && receipt.ok) {
       state.modelsDraft = null;
       state.modelsDraftDirty = false;
+    } else if (receipt.action === "whitelist-prune" && receipt.ok) {
+      if (state.modelsDraft && Array.isArray(receipt.removed)) {
+        for (const id of receipt.removed) state.modelsDraft.allowed.delete(id);
+      }
+      if (!state.modelsDraftDirty) state.modelsDraft = null;
     }
     toast(receipt.ok ? (receipt.message || "操作完成") : (receipt.message || "操作失败"));
     maybeShowSecret(receipt);
@@ -1565,13 +1570,16 @@
   function renderModels(panel, s) {
     const draft = ensureModelDraft(s);
     const models = (s.models && s.models.list) || [];
+    const modelIds = new Set(models.map((m) => m.id));
+    const selectedValid = Array.from(draft.allowed).filter((id) => modelIds.has(id)).length;
+    const draftStale = models.length ? Array.from(draft.allowed).filter((id) => !modelIds.has(id)) : [];
     const locked = requests.status().locked;
     const card = el("section", "card");
     const head = el("div", "card-head");
     const headLeft = el("div");
     const title = el("h2", "card-title");
     append(title, icon("chip"), " 模型白名单");
-    headLeft.append(title, el("p", "card-sub", "已选 " + draft.allowed.size + " / " + models.length + " 个模型 · 强制白名单" + (draft.enforce ? "开启" : "关闭")));
+    headLeft.append(title, el("p", "card-sub", "已选 " + selectedValid + " / " + models.length + " 个模型" + (draftStale.length ? " · 含 " + draftStale.length + " 个失效" : "") + " · 强制白名单" + (draft.enforce ? "开启" : "关闭")));
     const saveBtn = btn("保存白名单", "tonal", async () => {
       await confirmAndSubmit("whitelist", {
         allowed: Array.from(draft.allowed),
@@ -1592,20 +1600,17 @@
       return b;
     };
     addFilter("全选", () => {
-      for (const m of models) draft.allowed.add(m.id);
+      draft.allowed = new Set(models.map((m) => m.id));
       state.modelsDraftDirty = true;
       render();
     });
     addFilter("全不选", () => {
-      for (const m of models) draft.allowed.delete(m.id);
+      draft.allowed = new Set();
       state.modelsDraftDirty = true;
       render();
     });
     addFilter("只选免费", () => {
-      for (const m of models) {
-        if (m.free) draft.allowed.add(m.id);
-        else draft.allowed.delete(m.id);
-      }
+      draft.allowed = new Set(models.filter((m) => m.free).map((m) => m.id));
       state.modelsDraftDirty = true;
       render();
     });

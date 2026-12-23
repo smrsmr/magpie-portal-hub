@@ -17,6 +17,7 @@ import os from "node:os";
 const HOME = process.env.USERPROFILE || os.homedir();
 const MAGPIE_CACHE = join(HOME, ".cache", "magpie");
 const PROVIDERS_STATE = join(MAGPIE_CACHE, "providers-state.json");
+const PROVIDERS_CONFIG = join(HOME, ".config", "magpie", "providers.json");
 const CONFIG_FILE = join(MAGPIE_CACHE, "portal-hub-config.json");
 const GATEWAY = `http://127.0.0.1:${Number(process.env.PORTAL_HUB_GATEWAY_PORT || 3425)}`;
 
@@ -90,18 +91,150 @@ function rateLabel(r) {
   return `${r}×`;
 }
 
+// 归一化路由组 ID：auto/qwen3-v4.1-flash ↔ auto-qwen3-v4-1-flash
+function normalizeGroupKey(id) {
+  return String(id || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function isRouteGroupId(id) {
+  return /^(auto|group)\//i.test(String(id || ""));
+}
+
+function memberSignature(members) {
+  if (!Array.isArray(members) || !members.length) return "";
+  return members.map(String).sort().join("|");
+}
+
+function buildGroupConfigIndex(pj) {
+  const byId = new Map();
+  const byMembers = new Map();
+  const groups = Array.isArray(pj?.groups) ? pj.groups : [];
+  for (const g of groups) {
+    if (!g || typeof g !== "object" || !g.id) continue;
+    const key = normalizeGroupKey(g.id);
+    if (key) byId.set(key, g);
+    const sig = memberSignature(g.members);
+    if (sig) byMembers.set(sig, g);
+  }
+  return { byId, byMembers };
+}
+
+function findGroupConfig(index, groupId, members) {
+  if (!index) return null;
+  const byId = index.byId.get(normalizeGroupKey(groupId));
+  if (byId) return byId;
+  const sig = memberSignature(members);
+  return sig ? index.byMembers.get(sig) || null : null;
+}
+
+function isFreeEntry(m) {
+  if (!m || typeof m !== "object") return false;
+  if (m.free === true) return true;
+  return m.rate !== null && m.rate !== undefined && Number(m.rate) === 0;
+}
+
+function isZeroPrice(v) {
+  if (v === 0) return true;
+  if (typeof v === "string" && v.trim() !== "") return Number(v) === 0;
+  return false;
+}
+
+function gatewayModelIsFree(m) {
+  if (!m || typeof m !== "object") return false;
+  if (m.free === true) return true;
+  if (m.rate !== null && m.rate !== undefined && Number(m.rate) === 0) return true;
+  const p = m.pricing;
+  if (p && typeof p === "object") {
+    const promptZero = p.prompt !== undefined && isZeroPrice(p.prompt);
+    const completionZero = p.completion !== undefined && isZeroPrice(p.completion);
+    if (promptZero && completionZero) return true;
+  }
+  return false;
+}
+
+function groupConfigIsFree(g) {
+  if (!g || typeof g !== "object") return false;
+  if (String(g.routing || "").toLowerCase() === "free") return true;
+  if (g.free === true) return true;
+  return g.rate !== null && g.rate !== undefined && Number(g.rate) === 0;
+}
+
+function allMembersFree(members, freeMap) {
+  if (!Array.isArray(members) || !members.length) return false;
+  return members.every((id) => freeMap.get(String(id)) === true);
+}
+
+function buildProviderFreeMap(provs) {
+  const map = new Map();
+  if (!Array.isArray(provs)) return map;
+  for (const p of provs) {
+    if (!p || p.off === true) continue;
+    const models = p.models;
+    if (!models || typeof models !== "object") continue;
+    for (const [mid, m] of Object.entries(models)) {
+      if (!m || typeof m !== "object" || m.on === false) continue;
+      const rawId = m.id || mid;
+      const id = String(rawId).includes("/") ? String(rawId) : `${p.id}/${rawId}`;
+      map.set(id, isFreeEntry(m));
+    }
+  }
+  return map;
+}
+
+function collectLocalGroups(ps, pj) {
+  const byKey = new Map();
+  const add = (g) => {
+    if (!g || typeof g !== "object" || !g.id) return;
+    if (g.hidden === true || g.off === true) return;
+    const key = normalizeGroupKey(g.id);
+    if (!key || byKey.has(key)) return;
+    byKey.set(key, g);
+  };
+  const stateGroups = ps?.providers?.gateway?.groups;
+  if (Array.isArray(stateGroups)) for (const g of stateGroups) add(g);
+  const configGroups = Array.isArray(pj?.groups) ? pj.groups : [];
+  for (const g of configGroups) {
+    if (!g || g.hidden === true) continue;
+    if (!Array.isArray(g.members) || !g.members.length) continue;
+    add(g);
+  }
+  return Array.from(byKey.values());
+}
+
+function resolveGroupFree(cfgGroup, members, providerFree) {
+  if (groupConfigIsFree(cfgGroup)) return true;
+  return allMembersFree(members, providerFree);
+}
+
+function buildRouteGroupBadges(free, context) {
+  const b = [];
+  if (free) b.push("免费");
+  const c = ctxLabel(context);
+  if (c) b.push(c);
+  return b;
+}
+
 // 从 providers-state.json 抽出所有可用模型 + 徽标元数据。
 // 供应商模型条目关键字段（已实测确认）：
 //   id, name, free(bool), rate(float 倍率), context(int 上下文), output, on(bool 是否启用)
-// 路由组模型（auto/xxx、group/xxx）单独从 /v1/models 补充。
+// 路由组模型（auto/xxx、group/xxx）优先从 /v1/models 获取，并用本地
+// providers-state / providers.json 兜底，避免网关暂时不可用时把路由组误判为失效。
 export async function scanModels() {
   const out = [];
   const seen = new Set();
+  const seenGroups = new Set();
+
+  const ps = readJson(PROVIDERS_STATE);
+  const pj = readJson(PROVIDERS_CONFIG);
+  const groupConfig = buildGroupConfigIndex(pj);
+  const providerFree = new Map();
 
   // ① 供应商模型（带 free/rate/context 徽标）
-  // 结构（实测）：provider.models = { <modelId>: {id,name,free,rate,context,output,on,...} },
-  //             provider.chosen = [ 选中的 modelId 字符串 ]
-  const ps = readJson(PROVIDERS_STATE);
+  // 结构（实测）：provider.models 可能是数组或对象，条目含
+  //   id, name, free, rate, context, output, on；provider.chosen = [选中的 modelId]
   const providers = ps?.providers?.providers;
   if (Array.isArray(providers)) {
     for (const p of providers) {
@@ -109,15 +242,17 @@ export async function scanModels() {
       const modelsMap = p?.models;
       const chosen = p?.chosen;
       if (!pid || !modelsMap || typeof modelsMap !== "object") continue;
+      if (p.off === true) continue; // 供应商已关闭
       // 只列供应商已启用（on!==false）的模型；若 chosen 非空则只列选中的
       const chosenSet = Array.isArray(chosen) && chosen.length ? new Set(chosen.map(String)) : null;
       for (const [mid, m] of Object.entries(modelsMap)) {
         if (!m || typeof m !== "object") continue;
-        if (m.on === false) continue;                 // 未启用
-        if (chosenSet && !chosenSet.has(String(mid)) && !chosenSet.has(String(m.id))) continue;
+        if (m.on === false) continue; // 未启用
         const rawId = m.id || mid;
         // 网关要求 provider/model 形式调用，白名单存这个规范形式
-        const id = String(rawId).includes("/") ? rawId : `${pid}/${rawId}`;
+        const id = String(rawId).includes("/") ? String(rawId) : `${pid}/${rawId}`;
+        providerFree.set(id, isFreeEntry(m));
+        if (chosenSet && !chosenSet.has(String(mid)) && !chosenSet.has(String(m.id))) continue;
         if (seen.has(id)) continue;
         seen.add(id);
         out.push({
@@ -125,31 +260,79 @@ export async function scanModels() {
           name: m.name || rawId,
           provider: pid,
           providerName: p.name || pid,
-          free: m.free === true,
+          free: isFreeEntry(m),
           rate: Number.isFinite(m.rate) ? m.rate : null,
           context: Number.isFinite(m.context) ? m.context : null,
-          enabled: m.on !== false,
+          enabled: true,
           badges: buildBadges(m),
         });
       }
     }
   }
 
-  // ② 路由组模型（从网关 /v1/models，无 free/rate 徽标）
+  // ② 路由组模型（/v1/models 优先，本地 groups 兜底）
+  const localGroups = collectLocalGroups(ps, pj);
+  const localGroupByKey = new Map();
+  for (const g of localGroups) localGroupByKey.set(normalizeGroupKey(g.id), g);
+
   const gw = await fetchGatewayModels();
   for (const m of gw) {
-    if (seen.has(m.id)) continue;
-    seen.add(m.id);
+    if (!m || typeof m.id !== "string") continue;
+    const id = m.id;
+    const key = normalizeGroupKey(id);
+    const localGroup = localGroupByKey.get(key) || null;
+    const isGroup = isRouteGroupId(id) || !!localGroup || /routing group/i.test(String(m.magpie_label || ""));
+    if (!isGroup) continue;
+    if (seen.has(id) || seenGroups.has(key)) continue;
+    seen.add(id);
+    seenGroups.add(key);
+    const cfgGroup = findGroupConfig(groupConfig, id, localGroup?.members || m.members);
+    const members = Array.isArray(localGroup?.members)
+      ? localGroup.members
+      : (Array.isArray(cfgGroup?.members) ? cfgGroup.members : []);
+    const free = gatewayModelIsFree(m) || resolveGroupFree(cfgGroup, members, providerFree);
+    const context = Number.isFinite(m.context_length)
+      ? m.context_length
+      : (Number.isFinite(localGroup?.context)
+        ? localGroup.context
+        : (Number.isFinite(cfgGroup?.context) ? cfgGroup.context : null));
     out.push({
-      id: m.id,
-      name: m.display_name || m.id,
+      id,
+      name: m.display_name || m.name || localGroup?.name || cfgGroup?.name || id,
       provider: m.owned_by || "gateway",
       providerName: "路由组",
-      free: false,
+      free,
       rate: null,
-      context: Number.isFinite(m.context_length) ? m.context_length : null,
+      context,
       enabled: true,
-      badges: m.context_length ? [ctxLabel(m.context_length)] : [],
+      badges: buildRouteGroupBadges(free, context),
+    });
+  }
+
+  for (const g of localGroups) {
+    const id = String(g.id);
+    const key = normalizeGroupKey(id);
+    if (seen.has(id) || seenGroups.has(key)) continue;
+    seen.add(id);
+    seenGroups.add(key);
+    const cfgGroup = findGroupConfig(groupConfig, id, g.members);
+    const members = Array.isArray(g.members)
+      ? g.members
+      : (Array.isArray(cfgGroup?.members) ? cfgGroup.members : []);
+    const free = groupConfigIsFree(g) || resolveGroupFree(cfgGroup, members, providerFree);
+    const context = Number.isFinite(g.context)
+      ? g.context
+      : (Number.isFinite(cfgGroup?.context) ? cfgGroup.context : null);
+    out.push({
+      id,
+      name: g.name || cfgGroup?.name || id,
+      provider: "gateway",
+      providerName: "路由组",
+      free,
+      rate: null,
+      context,
+      enabled: true,
+      badges: buildRouteGroupBadges(free, context),
     });
   }
 
@@ -158,8 +341,8 @@ export async function scanModels() {
 
 function buildBadges(m) {
   const b = [];
-  if (m.free === true) b.push("免费");
-  if (Number.isFinite(m.rate) && m.rate !== 1) b.push(rateLabel(m.rate));
+  if (isFreeEntry(m)) b.push("免费");
+  if (Number.isFinite(m.rate) && m.rate !== 1 && m.rate !== 0) b.push(rateLabel(m.rate));
   const c = ctxLabel(m.context);
   if (c) b.push(c);
   return b;
@@ -189,6 +372,7 @@ export function bareModelId(id) {
 }
 
 // 找出白名单中已不存在于当前模型列表的失效条目
+// 带 provider 前缀的条目必须精确命中；裸 ID 条目可命中任意供应商的同名模型
 export function findStaleModels(allowed, models) {
   if (!Array.isArray(allowed) || !allowed.length) return [];
   if (!Array.isArray(models) || !models.length) return [];
@@ -197,10 +381,16 @@ export function findStaleModels(allowed, models) {
   for (const m of models) {
     const id = typeof m === "string" ? m : m?.id;
     if (!id) continue;
-    exact.add(id);
-    bare.add(bareModelId(id));
+    const s = String(id);
+    exact.add(s);
+    bare.add(bareModelId(s));
   }
-  return allowed.filter((a) => !exact.has(a) && !bare.has(bareModelId(a)));
+  return allowed.filter((raw) => {
+    const a = String(raw || "");
+    if (!a) return true;
+    if (a.includes("/")) return !exact.has(a);
+    return !exact.has(a) && !bare.has(a);
+  });
 }
 
 // 从配置白名单中移除失效模型；models 为空时不清理（避免网关暂时不可用时误清）
@@ -251,17 +441,28 @@ function optionOn(key) {
   catch { return false; }
 }
 
+// 单条白名单匹配：带 provider 前缀的条目只匹配同供应商；裸 ID 条目兼容任意供应商
+function modelIdMatchesAllowed(requestId, entry) {
+  const req = String(requestId || "");
+  const a = String(entry || "");
+  if (!req || !a) return false;
+  if (a.includes("/")) {
+    if (req.includes("/")) return a === req;
+    return bareModelId(a) === req;
+  }
+  return bareModelId(req) === a;
+}
+
 // 判断某模型是否放行。网关可能用 `provider/model` 或裸 id，白名单也可能存任一形式。
-// 统一按「去掉 provider 前缀后的裸 id」比对，兼容所有组合。
+// 带 provider 前缀的条目精确匹配同供应商；裸 ID 条目兼容任意供应商。
 // 原生开关（Magpie 供应商卡片 → Plugin options）优先于白名单做进一步收窄：
-//   only_free   只允许免费模型（providers-state 里 free:true）
+//   only_free   只允许免费模型（providers-state 里 free:true / 路由组 routing:free）
 //   only_groups 只允许路由组（auto/、group/ 前缀）
 export function isModelAllowedForKey(modelId, keyInfo, cfg = loadConfig()) {
   if (!isModelAllowed(modelId, cfg)) return false;
   const list = Array.isArray(keyInfo?.allowedModels) ? keyInfo.allowedModels : [];
   if (!list.length) return true;
-  const reqBare = bareModelId(modelId);
-  return list.some((a) => a === modelId || bareModelId(a) === reqBare);
+  return list.some((a) => modelIdMatchesAllowed(modelId, a));
 }
 
 export function isModelAllowed(modelId, cfg = loadConfig()) {
@@ -270,13 +471,11 @@ export function isModelAllowed(modelId, cfg = loadConfig()) {
     if (!optionOn("only_free") && !optionOn("only_groups")) return true;
   }
   if (!modelId) return false;
-  const bare = (s) => bareModelId(s);
-  const reqBare = bare(modelId);
 
   if (cfg.allowedModels.length > 0) {
     let listed = false;
     for (const a of cfg.allowedModels) {
-      if (a === modelId || bare(a) === reqBare) { listed = true; break; }
+      if (modelIdMatchesAllowed(modelId, a)) { listed = true; break; }
     }
     if (!listed) return false;
   }
@@ -285,19 +484,52 @@ export function isModelAllowed(modelId, cfg = loadConfig()) {
   return true;
 }
 
-// 查某模型是否免费（读 providers-state.json 的 free 字段）
+// 查某模型是否免费（供应商模型读 providers-state 的 free/rate；路由组读 providers.json 的 routing）
 function isFreeModel(modelId) {
+  const id = String(modelId || "");
+  if (!id) return false;
   try {
     const ps = readJson(PROVIDERS_STATE);
     const provs = ps?.providers?.providers;
+    const pj = readJson(PROVIDERS_CONFIG);
+    const key = normalizeGroupKey(id);
+    const cfgGroups = Array.isArray(pj?.groups) ? pj.groups : [];
+    const cfgGroup = cfgGroups.find((g) => g && normalizeGroupKey(g.id) === key) || null;
+    const stateGroups = Array.isArray(ps?.providers?.gateway?.groups) ? ps.providers.gateway.groups : [];
+    const stateGroup = stateGroups.find((g) => g && normalizeGroupKey(g.id) === key) || null;
+    if (isRouteGroupId(id) || cfgGroup || stateGroup) {
+      if (groupConfigIsFree(cfgGroup) || groupConfigIsFree(stateGroup)) return true;
+      const members = Array.isArray(stateGroup?.members)
+        ? stateGroup.members
+        : (Array.isArray(cfgGroup?.members) ? cfgGroup.members : []);
+      return allMembersFree(members, buildProviderFreeMap(provs));
+    }
     if (!Array.isArray(provs)) return false;
-    const bare = String(modelId).replace(/^[^/]+\//, "");
+    const slash = id.indexOf("/");
+    if (slash > 0) {
+      const pid = id.slice(0, slash);
+      const bare = id.slice(slash + 1);
+      const p = provs.find((x) => x && String(x.id) === pid);
+      if (!p) return false;
+      const models = p.models;
+      if (!models || typeof models !== "object") return false;
+      for (const [mid, m] of Object.entries(models)) {
+        if (!m || typeof m !== "object" || m.on === false) continue;
+        const midStr = String(m.id || mid);
+        if (midStr === bare || String(mid) === bare || midStr === id) return isFreeEntry(m);
+      }
+      return false;
+    }
     for (const p of provs) {
-      const models = p?.models;
+      if (!p || p.off === true) continue;
+      const models = p.models;
       if (!models || typeof models !== "object") continue;
       for (const [mid, m] of Object.entries(models)) {
-        const id = m?.id || mid;
-        if (String(id) === bare || String(mid) === bare) return m?.free === true;
+        if (!m || typeof m !== "object" || m.on === false) continue;
+        const midStr = String(m.id || mid);
+        if (midStr === id || String(mid) === id) {
+          if (isFreeEntry(m)) return true;
+        }
       }
     }
   } catch {}

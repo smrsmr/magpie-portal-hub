@@ -2471,7 +2471,7 @@ input[type="checkbox"] {
         '<span class="badges">' + badges + '</span></div>';
     }).join("") || '<div class="hint">' + (ONLY_SELECTED ? "尚未选择任何模型" : "未扫描到模型") + '</div>';
 
-    $("m-count").textContent = (ONLY_SELECTED ? "仅所选 " : "已选 ") + ALLOWED.length + "/" + MODELS.length;
+    $("m-count").textContent = (ONLY_SELECTED ? "仅所选 " : "已选 ") + ALLOWED.filter(function (id) { return MODELS.some(function (m) { return m.id === id; }); }).length + "/" + MODELS.length + (STALE.length ? " · 失效 " + STALE.length : "");
     const onlyBtn = $("m-only");
     if (onlyBtn) onlyBtn.classList.toggle("on", ONLY_SELECTED);
     const pruneBtn = $("m-prune");

@@ -19,7 +19,7 @@
 
 > 徽章说明：本项目尚无 CI workflow，因此**不提供构建状态徽章**；npm 徽章取自 registry，License 徽章指向仓库根目录的 `LICENSE`（MIT）。
 
-> **当前版本 2.0.0**：在 1.5.x 的小米 HyperOS 页面、密钥查看与 `/v1/v1` 路径兼容基础上，新增模型白名单闭环（`/v1/models` 过滤、`/v1/responses` 校验、失效模型清理、模型别名）、单密钥策略（停用 / 过期 / 单密钥模型 / RPM 与每日上限）、接入片段 / 二维码 / 端到端自检、真实 Token 旁路提取与 24h 聚合统计、日志筛选 / 导出 / 噪声折叠、cloudflared 新版本检测与异常横幅；新增 LAN 反代入口、来源 IP/CIDR 与 CORS 访问控制、永久域名配置体检、Linux systemd / macOS launchd 服务管理、配置导入导出，并接线 Agent 分类 / 图标高级入口。详见 [CHANGELOG.md](CHANGELOG.md)。
+> **当前版本 2.0.2**：在 1.5.x 的小米 HyperOS 页面、密钥查看与 `/v1/v1` 路径兼容基础上，新增模型白名单闭环（`/v1/models` 过滤、`/v1/responses` 校验、失效模型清理、模型别名）、单密钥策略（停用 / 过期 / 单密钥模型 / RPM 与每日上限）、接入片段 / 二维码 / 端到端自检、真实 Token 旁路提取与 24h 聚合统计、日志筛选 / 导出 / 噪声折叠、cloudflared 新版本检测与异常横幅；新增 LAN 反代入口、来源 IP/CIDR 与 CORS 访问控制、永久域名配置体检、Linux systemd / macOS launchd 服务管理、配置导入导出，并接线 Agent 分类 / 图标高级入口。详见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 插件页面截图
 
@@ -61,7 +61,7 @@
 - **Gradio 实验隧道（可选）** — 面板可切到 Gradio 公共中继（`gradio.live`），地址随机、约1周失效，仅作临时备用；默认不启用。
 - **固定密钥（`ph-…`）** — 插件自签发，密钥固定不变，只有点「重新生成」才换，旧密钥立即失效。每个密钥=一个客户端身份，用于日志归属与调用计数；列表默认掩码显示，可随时点「查看」临时查看明文。
 - **单密钥策略** — 支持停用/启用、过期时间、单密钥模型白名单、每分钟（RPM）与每日调用上限；停用/过期返回 `403`，超限返回 `429`，策略与全局白名单叠加生效。
-- **模型白名单闭环** — 面板扫描 Magpie 已启用模型（带 免费 / 倍率 / 上下文 徽标），反代对 `chat/completions`、`completions`、`messages`、`responses`、`embeddings` 校验并拒绝未放行模型（`403`）；`GET /v1/models` 按当前权限过滤后返回；支持失效模型检测与一键清理、模型别名映射（`modelAliases`）。
+- **模型白名单闭环** — 面板扫描 Magpie 已启用模型（带 免费 / 倍率 / 上下文 徽标），反代对 `chat/completions`、`completions`、`messages`、`responses`、`embeddings` 校验并拒绝未放行模型（`403`）；`GET /v1/models` 按当前权限过滤后返回；支持失效模型检测与一键清理、模型别名映射（`modelAliases`）。路由组（`auto/`、`group/`）在网关 `/v1/models` 不可用时从本地配置兜底扫描，并识别 `routing: "free"` 的免费路由组。
 - **Magpie 原生开关叠加收窄** — 供应商卡片 → *Plugin options* 的「只允许免费模型」「只允许路由组」在白名单之上再收窄，改动实时生效（每次校验实时读取，无需重启）。
 - **请求日志与观测** — 反代记录每个请求（时间 / 客户端密钥 / 模型 / 状态 / 耗时 / Token / 来源 IP / 路径 / User-Agent / 别名 / 断开标记）；旁路提取真实 Token 用量（JSON 与 SSE，兼容 OpenAI / Anthropic / Responses），提供最近 24h 聚合统计（错误率 / P50 / P95 / Token / 按密钥与模型 Top）、日志筛选、噪声折叠与 CSV / JSONL 导出；客户端主动取消（`499`）单独计数，不计入错误率与延迟分位。
 - **接入引导与自检** — 密钥明文弹窗提供 curl / Claude Code 环境变量 / OpenAI SDK 接入片段；Magpie 页面看板内置本地二维码弹窗（无外网请求）与端到端自检（本地反代 → 隧道健康 → 公网鉴权与模型可见性）。
@@ -297,7 +297,7 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 
 | 开关 | 效果 |
 |---|---|
-| 只允许免费模型 | 在面板白名单基础上再收窄：只放行 `providers-state.json` 中 `free: true` 的模型 |
+| 只允许免费模型 | 在面板白名单基础上再收窄：只放行 `providers-state.json` 中 `free: true` 的模型，以及 `providers.json` 中 `routing: "free"` 的路由组 |
 | 只允许路由组 | 只放行 `auto/`、`group/` 开头的路由组模型，不直接暴露单品模型 |
 
 两个开关都在每次校验时实时读取，**改动立即生效，无需重启**。即使面板关掉了「强制白名单」，这两个开关依然生效。
@@ -346,7 +346,7 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 - **请求体会被缓冲**（为了读 `model` 做白名单校验），上限 5 MB；响应流式直传不缓冲，SSE 不受影响。
 - **Token 用量为旁路提取**：非流式 JSON 与 SSE 均会尝试解析 usage（OpenAI / Anthropic / Responses），只采集有限头部 / 尾部文本；若上游不返回 usage 或响应过大被截断，则记为 0，不影响转发。
 - **白名单校验只对带 `model` 字段的推理端点生效**；`/v1/models` 这类元端点按当前密钥权限过滤返回（仍需通过密钥校验）。
-- **白名单按「去掉 provider 前缀后的裸 ID」比对**，因此 `provider/model` 与裸 `model` 两种写法都能命中。
+- **白名单匹配规则**：带 provider 前缀的条目（如 `provider/model`）精确匹配同供应商模型，避免跨供应商同名模型互相掩盖；裸 ID 条目（如 `model`）仍可命中任意供应商的同名模型。失效检测与清理使用同一规则。
 - **临时隧道地址可能因 Cloudflare 限流而变化**：短时间内反复创建临时隧道会触发 IP 级 429，插件会进入长退避（60s / 180s / 600s）。根治办法是在面板填永久域名。
 - **本机可能解析不了 `trycloudflare.com`**（国内网络常见），所以临时隧道模式**不靠公网探测判活**，而用「cloudflared 进程存活 + 日志出现 `Registered tunnel connection`」判活，避免误杀好隧道。永久域名模式才走公网探测。
 - **LAN 监听地址需要重启 Magpie 才生效**；CIDR 白名单面板只读。
