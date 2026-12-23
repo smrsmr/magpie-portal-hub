@@ -27,7 +27,8 @@ import { listKeys, createKey, regenerateKey, renameKey, deleteKey, setKeyIcon, r
 import { recentCalls, clearRequests, installIcon, setAgentIcon, renameAgent, filterCalls, summarizeCalls, toCsv } from "./requests.mjs";
 import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret, detectLanIp } from "./lan.mjs";
 import { serviceStatus, refreshServiceStatus, controlService, repairService } from "./cfservice.mjs";
-import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck, checkDomainConfig } from "./control.mjs";
+import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck, checkDomainConfig, applyEdgeConfig } from "./control.mjs";
+import { runEdgeSpeedTest, getEdgeOverview } from "./edge.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const ICON_SRC = join(ROOT, "assets", "portal-hub.png");
@@ -356,9 +357,10 @@ async function handleApi(req, res, url) {
       install: cfSnapshot(),
       gradio: gradioStatus(),
       lan: getLanStatus(),
-      config: { permanentDomain: cfg.permanentDomain, enforceWhitelist: cfg.enforceWhitelist, tunnelMode: cfg.tunnelMode, modelAliases: cfg.modelAliases || {}, lanProxy: cfg.lanProxy === true, ipAllowlist: cfg.ipAllowlist || [], corsEnabled: cfg.corsEnabled === true },
+      config: { permanentDomain: cfg.permanentDomain, enforceWhitelist: cfg.enforceWhitelist, tunnelMode: cfg.tunnelMode, modelAliases: cfg.modelAliases || {}, lanProxy: cfg.lanProxy === true, ipAllowlist: cfg.ipAllowlist || [], corsEnabled: cfg.corsEnabled === true, edgeConfig: cfg.edgeConfig },
       keys: listKeys(),
       concurrency: getConcurrencyStatus(),
+      edge: getEdgeOverview(),
     });
   }
 
@@ -662,6 +664,30 @@ async function handleApi(req, res, url) {
   // 立即探测隧道
   if (method === "POST" && p === "/api/probe") {
     return json(res, await probeTunnelNow());
+  }
+
+  // 边缘 IP 优选（cloudflared → Cloudflare 7844）
+  if (method === "GET" && p === "/api/edge") {
+    return json(res, { ok: true, ...getEdgeOverview() });
+  }
+  if (method === "POST" && p === "/api/edge/speedtest") {
+    const body = await readJsonBody(req);
+    const r = await runEdgeSpeedTest({
+      timeoutMs: Number(body && body.timeoutMs) || 900,
+      concurrency: Number(body && body.concurrency) || 48,
+      limit: Number(body && body.limit) || 20,
+    });
+    return json(res, r);
+  }
+  if (method === "POST" && p === "/api/edge/config") {
+    const body = await readJsonBody(req);
+    const r = await applyEdgeConfig({
+      protocol: body && body.protocol,
+      ipVersion: body && body.ipVersion,
+      region1Ip: body && body.region1Ip,
+      region2Ip: body && body.region2Ip,
+    });
+    return json(res, r);
   }
 
   res.writeHead(404, { "content-type": "application/json" });
@@ -1702,6 +1728,35 @@ input[type="checkbox"] {
             <span class="hint" id="svc-hint">…</span>
           </div>
 
+          <div class="field-block" id="edge-block">
+            <span class="label">边缘 IP 优选（cloudflared 连接 Cloudflare 边缘 7844）</span>
+            <div class="line">
+              <span class="hint" id="edge-status">…</span>
+              <div class="acts">
+                <button class="btn act" type="button" id="edge-test">测速</button>
+                <button class="btn act" type="button" id="edge-apply">应用并重启</button>
+                <button class="btn act" type="button" id="edge-clear">清除优选</button>
+              </div>
+            </div>
+            <div class="line" style="margin-top:6px">
+              <input type="text" id="edge-r1" placeholder="region1 优选 IP（198.41.192.x）" aria-label="region1 优选 IP">
+              <input type="text" id="edge-r2" placeholder="region2 优选 IP（198.41.200.x）" aria-label="region2 优选 IP">
+            </div>
+            <div class="line" style="margin-top:6px">
+              <select class="input" id="edge-proto" aria-label="隧道协议">
+                <option value="auto">协议：自动</option>
+                <option value="http2">协议：http2（TCP 7844）</option>
+                <option value="quic">协议：quic（UDP 7844）</option>
+              </select>
+              <select class="input" id="edge-ipver" aria-label="边缘 IP 版本">
+                <option value="auto">IP 版本：自动</option>
+                <option value="4">IPv4</option>
+                <option value="6">IPv6</option>
+              </select>
+            </div>
+            <div class="hint" id="edge-result">尚未测速（扫描 198.41.192.0/24 与 198.41.200.0/24 的 7844 端口）</div>
+          </div>
+
           <div class="field-block">
             <span class="label">实验隧道</span>
             <div class="line">
@@ -2310,6 +2365,46 @@ input[type="checkbox"] {
     if (hint) hint.textContent = h;
   }
 
+  let EDGE_RESULTS = [];
+  function renderEdge(edge) {
+    edge = edge || {};
+    const cfg = edge.config || {};
+    const st = $("edge-status");
+    const r1 = $("edge-r1");
+    const r2 = $("edge-r2");
+    const proto = $("edge-proto");
+    const ver = $("edge-ipver");
+    const resBox = $("edge-result");
+    if (r1 && document.activeElement !== r1) r1.value = cfg.region1Ip || "";
+    if (r2 && document.activeElement !== r2) r2.value = cfg.region2Ip || "";
+    if (proto && document.activeElement !== proto) proto.value = cfg.protocol || "auto";
+    if (ver && document.activeElement !== ver) ver.value = cfg.ipVersion || "auto";
+    const test = edge.test || {};
+    if (st) {
+      if (test.running) st.textContent = "测速中… 已测 " + (test.tested || 0) + " / " + (test.total || 0);
+      else if (cfg.enabled) st.textContent = "已配置：region1=" + (cfg.region1Ip || "自动") + " · region2=" + (cfg.region2Ip || "自动") + " · 协议=" + (cfg.protocol || "auto") + " · IP=" + (cfg.ipVersion || "auto");
+      else st.textContent = "未启用（hosts 路径：" + (edge.hostsPath || "—") + "）";
+    }
+    EDGE_RESULTS = Array.isArray(test.results) ? test.results : [];
+    if (!resBox) return;
+    if (test.running) {
+      resBox.textContent = "正在扫描 198.41.192.0/24 与 198.41.200.0/24 的 7844 端口…";
+      return;
+    }
+    if (!EDGE_RESULTS.length) {
+      resBox.textContent = test.error ? ("测速失败：" + test.error) : "尚未测速（扫描 198.41.192.0/24 与 198.41.200.0/24 的 7844 端口）";
+      return;
+    }
+    let html = "最快 " + EDGE_RESULTS.length + " 个（共测 " + (test.total || 0) + " 个，耗时 " + (test.elapsedMs || 0) + "ms）：";
+    html += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">';
+    EDGE_RESULTS.slice(0, 12).forEach(function (r) {
+      const region = r.ip.indexOf("198.41.200.") === 0 ? "2" : "1";
+      html += '<button class="btn act" type="button" data-edge-ip="' + esc(r.ip) + '" data-edge-region="' + region + '" title="点击填入对应 region">' + esc(r.ip) + ' · ' + r.ms + 'ms</button>';
+    });
+    html += "</div>";
+    resBox.innerHTML = html;
+  }
+
   function renderConcurrency(c) {
     c = c || {};
     const list = Array.isArray(c.list) ? c.list : [];
@@ -2432,6 +2527,7 @@ input[type="checkbox"] {
 
     $("pd-input").value = s.config.permanentDomain || "";
     renderService(s.service);
+    renderEdge(s.edge);
     renderConcurrency(s.concurrency);
     if (activeUrl) qr($("t-qr"), activeUrl + "/v1");
     else $("t-qr").innerHTML = "";
@@ -2739,6 +2835,74 @@ input[type="checkbox"] {
     await post("/api/probe");
     await refresh();
   };
+
+  /* ---------- 边缘 IP 优选 ---------- */
+  const edgeTestBtn = $("edge-test");
+  if (edgeTestBtn) {
+    edgeTestBtn.onclick = async function () {
+      if (edgeTestBtn.disabled) return;
+      edgeTestBtn.disabled = true;
+      const oldTxt = edgeTestBtn.textContent;
+      edgeTestBtn.textContent = "测速中…";
+      toast("正在测速 198.41.192.0/24 与 198.41.200.0/24 的 7844 端口…");
+      try {
+        const r = await post("/api/edge/speedtest", { timeoutMs: 900, concurrency: 48, limit: 20 });
+        if (r && r.ok) toast("测速完成：最快 " + (r.results[0] ? r.results[0].ip + " " + r.results[0].ms + "ms" : "无可用结果"));
+        else toast((r && r.error) || "测速失败");
+        await refresh();
+      } catch (e) {
+        toast("测速失败：" + String((e && e.message) || e));
+      } finally {
+        edgeTestBtn.disabled = false;
+        edgeTestBtn.textContent = oldTxt || "测速";
+      }
+    };
+  }
+  const edgeApplyBtn = $("edge-apply");
+  if (edgeApplyBtn) {
+    edgeApplyBtn.onclick = async function () {
+      const payload = {
+        region1Ip: (($("edge-r1") && $("edge-r1").value) || "").trim(),
+        region2Ip: (($("edge-r2") && $("edge-r2").value) || "").trim(),
+        protocol: $("edge-proto") ? $("edge-proto").value : "auto",
+        ipVersion: $("edge-ipver") ? $("edge-ipver").value : "auto",
+      };
+      if (!confirm("应用边缘优选需要写入 hosts 并重启 cloudflared 服务（Windows 会弹出管理员 UAC），继续？")) return;
+      try {
+        toast("正在应用边缘优选…");
+        const r = await post("/api/edge/config", payload);
+        if (r && r.canceled) toast("已取消管理员授权");
+        else if (r && r.ok) toast(r.note || "已应用边缘优选");
+        else toast((r && (r.error || r.note)) || "应用失败");
+        await refresh();
+      } catch (e) {
+        toast("应用失败：" + String((e && e.message) || e));
+      }
+    };
+  }
+  const edgeClearBtn = $("edge-clear");
+  if (edgeClearBtn) {
+    edgeClearBtn.onclick = async function () {
+      if (!confirm("清除边缘优选（移除 hosts 托管块并恢复默认协议）并重启服务？")) return;
+      try {
+        toast("正在清除边缘优选…");
+        const r = await post("/api/edge/config", { protocol: "auto", ipVersion: "auto", region1Ip: "", region2Ip: "" });
+        if (r && r.ok) toast(r.note || "已清除边缘优选");
+        else toast((r && (r.error || r.note)) || "清除失败");
+        await refresh();
+      } catch (e) {
+        toast("清除失败：" + String((e && e.message) || e));
+      }
+    };
+  }
+  document.addEventListener("click", function (e) {
+    const t = e.target && e.target.closest ? e.target.closest("[data-edge-ip]") : null;
+    if (!t) return;
+    const ip = t.getAttribute("data-edge-ip");
+    const region = t.getAttribute("data-edge-region");
+    const input = $(region === "2" ? "edge-r2" : "edge-r1");
+    if (input) { input.value = ip; toast("已填入 region" + region + "：" + ip); }
+  });
 
   Array.prototype.forEach.call(document.querySelectorAll("[data-refresh]"), function (b) {
     b.onclick = async function () {

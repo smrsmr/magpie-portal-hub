@@ -42,6 +42,8 @@
     "key-policy": "更新密钥策略",
     "self-check": "端到端自检",
     "domain-check": "检查永久域名配置",
+    "edge-speedtest": "边缘 IP 测速",
+    "edge-config": "应用边缘 IP 优选",
     "lan-proxy": "切换 LAN 反代入口",
     "logs-clear": "清空日志",
     "lan-enable": "切换局域网共享",
@@ -1660,6 +1662,134 @@
 
   // ---------- 服务 ----------
 
+  let edgeDraft = null;
+  function ensureEdgeDraft(s) {
+    const cfg = (s.edge && s.edge.config) || {};
+    if (!edgeDraft) {
+      edgeDraft = {
+        region1Ip: cfg.region1Ip || "",
+        region2Ip: cfg.region2Ip || "",
+        protocol: cfg.protocol || "auto",
+        ipVersion: cfg.ipVersion || "auto",
+      };
+    }
+    return edgeDraft;
+  }
+
+  function buildEdgeCard(s) {
+    const edge = s.edge || {};
+    const cfg = edge.config || {};
+    const test = edge.test || {};
+    const draft = ensureEdgeDraft(s);
+    const locked = requests.status().locked;
+    const card = el("section", "card");
+    const head = el("div", "card-head");
+    const title = el("h2", "card-title");
+    append(title, icon("activity"), " 边缘 IP 优选");
+    head.append(title, pill(cfg.enabled ? "已启用" : "未启用", cfg.enabled ? "ok" : ""));
+    card.append(head);
+    card.append(el("p", "card-sub", "对 Cloudflare 隧道边缘 198.41.192.0/24、198.41.200.0/24 的 7844 端口测速，选定 IP 写入 hosts（region1/region2.v2.argotunnel.com）并重启 cloudflared 服务。"));
+
+    const grid = el("div", "detail-grid");
+    const mkField = (label, inputEl) => {
+      const item = el("div", "detail-item");
+      item.append(el("span", null, label), inputEl);
+      return item;
+    };
+    const mkInput = (value, placeholder, onInput) => {
+      const inp = el("input", "input");
+      inp.type = "text";
+      inp.value = value || "";
+      inp.placeholder = placeholder;
+      inp.addEventListener("input", () => { onInput(inp.value.trim()); });
+      return inp;
+    };
+    const r1Input = mkInput(draft.region1Ip, "198.41.192.x", (v) => { draft.region1Ip = v; });
+    const r2Input = mkInput(draft.region2Ip, "198.41.200.x", (v) => { draft.region2Ip = v; });
+    const mkSelect = (value, options, onChange) => {
+      const sel = el("select", "input");
+      options.forEach(([v, label]) => {
+        const o = el("option", null, label);
+        o.value = v;
+        if (v === value) o.selected = true;
+        sel.append(o);
+      });
+      sel.addEventListener("change", () => onChange(sel.value));
+      return sel;
+    };
+    const protoSel = mkSelect(draft.protocol, [["auto", "协议：自动"], ["http2", "http2（TCP 7844）"], ["quic", "quic（UDP 7844）"]], (v) => { draft.protocol = v; });
+    const verSel = mkSelect(draft.ipVersion, [["auto", "IP 版本：自动"], ["4", "IPv4"], ["6", "IPv6"]], (v) => { draft.ipVersion = v; });
+    grid.append(
+      mkField("region1 优选 IP", r1Input),
+      mkField("region2 优选 IP", r2Input),
+      mkField("隧道协议", protoSel),
+      mkField("边缘 IP 版本", verSel)
+    );
+    card.append(grid);
+
+    const btnRow = el("div", "row");
+    btnRow.style.marginTop = "10px";
+    const testBtn = btn("测速", "primary sm", async () => {
+      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+      toast("已提交测速，正在扫描 7844 端口…");
+      await submitAction("edge-speedtest", { timeoutMs: 900, limit: 20 });
+    }, "probe");
+    testBtn.disabled = locked;
+    const applyBtn = btn("应用并重启", "sm", async () => {
+      await confirmAndSubmit("edge-config", {
+        protocol: draft.protocol,
+        ipVersion: draft.ipVersion,
+        region1Ip: draft.region1Ip,
+        region2Ip: draft.region2Ip,
+      }, {
+        title: "应用边缘优选？",
+        body: "将写入 hosts 并重启 cloudflared 服务；Windows 会弹出管理员 UAC 授权窗口。",
+        okLabel: "继续",
+      });
+    }, "check");
+    applyBtn.disabled = locked;
+    const clearBtn = btn("清除优选", "ghost sm", async () => {
+      edgeDraft = { region1Ip: "", region2Ip: "", protocol: "auto", ipVersion: "auto" };
+      await confirmAndSubmit("edge-config", { protocol: "auto", ipVersion: "auto", region1Ip: "", region2Ip: "" }, {
+        title: "清除边缘优选？",
+        body: "将移除 hosts 托管块、恢复默认协议并重启服务。",
+        okLabel: "清除",
+        danger: true,
+      });
+    }, "trash");
+    clearBtn.disabled = locked;
+    btnRow.append(testBtn, applyBtn, clearBtn);
+    card.append(btnRow);
+
+    const statusText = cfg.enabled
+      ? "当前：region1=" + (cfg.region1Ip || "自动") + " · region2=" + (cfg.region2Ip || "自动") + " · 协议=" + cfg.protocol + " · IP 版本=" + cfg.ipVersion
+      : "当前未启用；hosts 路径：" + (edge.hostsPath || "—");
+    card.append(el("p", "hint", statusText));
+
+    if (test.running) {
+      card.append(el("p", "hint", "测速进行中：已测 " + (test.tested || 0) + " / " + (test.total || 0)));
+    } else if (Array.isArray(test.results) && test.results.length) {
+      card.append(el("p", "hint", "最快 " + test.results.length + " 个（共测 " + (test.total || 0) + " 个，耗时 " + (test.elapsedMs || 0) + "ms）· 点击填入："));
+      const list = el("div", "row");
+      list.style.flexWrap = "wrap";
+      list.style.gap = "6px";
+      test.results.slice(0, 12).forEach((r) => {
+        const region = String(r.ip).indexOf("198.41.200.") === 0 ? "region2" : "region1";
+        const b = btn(r.ip + " · " + r.ms + "ms", "sm", () => {
+          if (region === "region2") { draft.region2Ip = r.ip; r2Input.value = r.ip; }
+          else { draft.region1Ip = r.ip; r1Input.value = r.ip; }
+          toast("已填入 " + region + "：" + r.ip);
+        });
+        b.disabled = locked;
+        list.append(b);
+      });
+      card.append(list);
+    } else if (test.error) {
+      card.append(el("p", "hint", "测速失败：" + test.error));
+    }
+    return card;
+  }
+
   function renderService(panel, s) {
     const svc = s.service || {};
     const locked = requests.status().locked;
@@ -1756,6 +1886,7 @@
     if (svc.needsElevation) detailCard.append(el("p", "hint", "服务未运行或需要提权重启，请点击上方按钮并确认 UAC。"));
     if (!svc.supported) detailCard.append(el("p", "hint", "当前平台不支持 Windows 服务管理。"));
     panel.append(detailCard);
+    panel.append(buildEdgeCard(s));
   }
 
   // ---------- 密钥 ----------

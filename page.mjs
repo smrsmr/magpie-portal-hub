@@ -26,7 +26,8 @@ import { listKeys, createKey, regenerateKey, renameKey, deleteKey, revealKey, se
 import { recentCalls, clearRequests, isNoiseCall, summarizeCalls } from "./requests.mjs";
 import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret } from "./lan.mjs";
 import { serviceStatus, controlService, repairService } from "./cfservice.mjs";
-import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck, checkDomainConfig } from "./control.mjs";
+import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck, checkDomainConfig, applyEdgeConfig } from "./control.mjs";
+import { runEdgeSpeedTest, getEdgeOverview } from "./edge.mjs";
 import { openPanelNow, getCfUpdateState, checkCfUpdate } from "./panel.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -71,6 +72,8 @@ const ACTION_LIST = [
   "key-policy",
   "self-check",
   "domain-check",
+  "edge-speedtest",
+  "edge-config",
   "lan-proxy",
   "logs-clear",
   "lan-enable",
@@ -426,6 +429,29 @@ function cleanPayload(action, request) {
       }
       return { payload };
     }
+    case "edge-speedtest": {
+      const payload = {};
+      if (request.timeoutMs !== undefined) {
+        const n = Number(request.timeoutMs);
+        if (!Number.isFinite(n) || n < 200 || n > 5000) return { error: "测速超时参数无效" };
+        payload.timeoutMs = Math.floor(n);
+      }
+      if (request.limit !== undefined) {
+        const n = Number(request.limit);
+        if (!Number.isFinite(n) || n < 1 || n > 100) return { error: "测速数量参数无效" };
+        payload.limit = Math.floor(n);
+      }
+      return { payload };
+    }
+    case "edge-config": {
+      const protocol = String(request.protocol === undefined ? "auto" : request.protocol).trim().toLowerCase();
+      if (!["auto", "http2", "quic"].includes(protocol)) return { error: "协议参数无效（auto / http2 / quic）" };
+      const ipVersion = String(request.ipVersion === undefined ? "auto" : request.ipVersion).trim();
+      if (!["auto", "4", "6"].includes(ipVersion)) return { error: "IP 版本参数无效（auto / 4 / 6）" };
+      const r1 = str(request.region1Ip, 64) || "";
+      const r2 = str(request.region2Ip, 64) || "";
+      return { payload: { protocol, ipVersion, region1Ip: r1, region2Ip: r2 } };
+    }
     default:
       return { payload: {} };
   }
@@ -576,6 +602,21 @@ async function dispatchPageAction({ action, payload }) {
       case "domain-check": {
         const r = await checkDomainConfig();
         return { ok: r.ok, message: r.summary };
+      }
+      case "edge-speedtest": {
+        const r = await runEdgeSpeedTest({ timeoutMs: payload.timeoutMs, limit: payload.limit });
+        if (!r.ok) return { ok: false, message: r.error || "测速失败" };
+        const best = r.results[0];
+        return {
+          ok: true,
+          message: best
+            ? `测速完成：最快 ${best.ip} ${best.ms}ms（共测 ${r.total} 个，耗时 ${r.elapsedMs}ms）`
+            : `测速完成：没有可用结果（共测 ${r.total} 个）`,
+        };
+      }
+      case "edge-config": {
+        const r = await applyEdgeConfig(payload);
+        return { ok: r.ok !== false && !r.canceled, message: r.note || (r.canceled ? "已取消管理员授权" : "边缘优选已更新") };
       }
       case "lan-proxy": {
         const cfg = loadConfig();
@@ -748,6 +789,7 @@ export function buildPageSnapshot() {
       mode: cfg.tunnelMode,
     },
     service: serviceStatus(),
+    edge: getEdgeOverview(),
     proxy: getProxyStatus(),
     gradio: gradioStatus(),
     cfUpdate: getCfUpdateState(),

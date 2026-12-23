@@ -18,6 +18,7 @@ import os from "node:os";
 
 import { cfBin, log, tunnelState } from "./tunnel.mjs";
 import { loadConfig } from "./models.mjs";
+import { getHostsPath } from "./edge.mjs";
 
 const HOME = process.env.USERPROFILE || os.homedir();
 const MAGPIE_CACHE = join(HOME, ".cache", "magpie");
@@ -52,6 +53,8 @@ export const serviceState = {
   credentialsExists: false,
   hostname: null,
   ingressService: null,
+  protocol: null,
+  edgeIpVersion: null,
   connections: null,
   connectorVersion: null,
   lastCheck: null,
@@ -83,6 +86,8 @@ export function readUserTunnelConfig(path = USER_CF_CONFIG) {
     credentialsExists: false,
     hostname: null,
     service: null,
+    protocol: null,
+    edgeIpVersion: null,
   };
   try {
     if (!existsSync(path)) return base;
@@ -93,6 +98,8 @@ export function readUserTunnelConfig(path = USER_CF_CONFIG) {
     const hostMatch = text.match(/^\s*-\s*hostname:\s*(.+?)\s*$/m)
       || text.match(/^\s*hostname:\s*(.+?)\s*$/m);
     const svcMatch = text.match(/^\s*service:\s*(https?:\/\/\S+)\s*$/m);
+    const protoMatch = text.match(/^protocol:\s*(.+?)\s*$/m);
+    const verMatch = text.match(/^edge-ip-version:\s*(.+?)\s*$/m);
 
     const tunnel = tunnelMatch ? strip(tunnelMatch[1]) : null;
     let credentialsFile = credMatch ? strip(credMatch[1]) : null;
@@ -107,6 +114,8 @@ export function readUserTunnelConfig(path = USER_CF_CONFIG) {
       credentialsExists: credentialsFile ? existsSync(credentialsFile) : false,
       hostname: hostMatch ? strip(hostMatch[1]) : null,
       service: svcMatch ? strip(svcMatch[1]) : null,
+      protocol: protoMatch ? strip(protoMatch[1]) : null,
+      edgeIpVersion: verMatch ? strip(verMatch[1]) : null,
     };
   } catch (e) {
     return { ...base, error: String(e?.message || e).slice(0, 200) };
@@ -376,6 +385,8 @@ async function doRefresh({ deep }) {
   serviceState.credentialsExists = !!cfg.credentialsExists;
   serviceState.hostname = cfg.hostname || null;
   serviceState.ingressService = cfg.service || null;
+  serviceState.protocol = cfg.protocol || null;
+  serviceState.edgeIpVersion = cfg.edgeIpVersion || null;
   serviceState.autoMaintain = appCfg.serviceAutoMaintain !== false;
   serviceState.desired = appCfg.serviceDesired === "stopped" ? "stopped" : "running";
   serviceState.lastCheck = Date.now();
@@ -613,6 +624,11 @@ const HELPER_SCRIPT_CONTENT = String.raw`param(
   [string]$CfExe = '',
   [string]$SystemDir = 'C:\Windows\System32\config\systemprofile\.cloudflared',
   [string]$TunnelName = 'portal-hub',
+  [string]$EdgeRegion1Ip = '',
+  [string]$EdgeRegion2Ip = '',
+  [string]$EdgeProtocol = 'auto',
+  [string]$EdgeIpVersion = 'auto',
+  [string]$HostsFile = '',
   [string]$ResultFile = ''
 )
 
@@ -710,8 +726,52 @@ try {
       }
     }
     if (-not $foundCred) { $lines = @('credentials-file: ' + $dstCred) + $lines }
+
+    # 边缘优选：更新顶层 protocol / edge-ip-version（auto 则移除）
+    $lines = @($lines | Where-Object { $_ -notmatch '^protocol\s*:' -and $_ -notmatch '^edge-ip-version\s*:' })
+    $edgeLines = @()
+    if ($EdgeProtocol -and $EdgeProtocol -ne 'auto') { $edgeLines += ('protocol: ' + $EdgeProtocol) }
+    if ($EdgeIpVersion -and $EdgeIpVersion -ne 'auto') { $edgeLines += ('edge-ip-version: "' + $EdgeIpVersion + '"') }
+    if ($edgeLines.Count -gt 0) {
+      $ingressIdx = -1
+      for ($i = 0; $i -lt $lines.Length; $i++) { if ($lines[$i] -match '^ingress\s*:') { $ingressIdx = $i; break } }
+      if ($ingressIdx -gt 0) {
+        $head = @($lines[0..($ingressIdx - 1)])
+        $tail = @($lines[$ingressIdx..($lines.Length - 1)])
+        $lines = $head + $edgeLines + $tail
+      } elseif ($ingressIdx -eq 0) {
+        $lines = $edgeLines + @($lines)
+      } else {
+        $lines = @($lines) + $edgeLines
+      }
+    }
     $newText = ($lines -join [Environment]::NewLine)
     [IO.File]::WriteAllText($dstCfg, $newText, (New-Object System.Text.UTF8Encoding($false)))
+
+    # 边缘优选：写入 hosts 托管块（清除旧块后按需追加）
+    if (-not $HostsFile) { $HostsFile = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts' }
+    try {
+      $nl = [Environment]::NewLine
+      $oldHosts = ''
+      if (Test-Path -LiteralPath $HostsFile) { $oldHosts = [IO.File]::ReadAllText($HostsFile) }
+      $stripped = [regex]::Replace($oldHosts, '(?s)\r?\n?# >>> portal-hub edge >>>.*?# <<< portal-hub edge <<<\r?\n?', $nl).Trim()
+      $edgeBlock = @()
+      if ($EdgeRegion1Ip) { $edgeBlock += ($EdgeRegion1Ip + ' region1.v2.argotunnel.com') }
+      if ($EdgeRegion2Ip) { $edgeBlock += ($EdgeRegion2Ip + ' region2.v2.argotunnel.com') }
+      if ($edgeBlock.Count -gt 0) {
+        $blockText = '# >>> portal-hub edge >>>' + $nl + ($edgeBlock -join $nl) + $nl + '# <<< portal-hub edge <<<'
+        if ($stripped) { $newHosts = $stripped + $nl + $nl + $blockText + $nl } else { $newHosts = $blockText + $nl }
+      } else {
+        if ($stripped) { $newHosts = $stripped + $nl } else { $newHosts = '' }
+      }
+      if ($newHosts -ne $oldHosts) {
+        try {
+          $bak = $HostsFile + '.portal-hub.bak'
+          if ((Test-Path -LiteralPath $HostsFile) -and -not (Test-Path -LiteralPath $bak)) { Copy-Item -LiteralPath $HostsFile -Destination $bak -Force }
+        } catch {}
+        [IO.File]::WriteAllText($HostsFile, $newHosts, (New-Object System.Text.UTF8Encoding($false)))
+      }
+    } catch {}
 
     $svcExists = $null -ne (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue)
     if (-not $svcExists) {
@@ -777,6 +837,14 @@ async function runElevatedHelper(action, ctx = {}) {
   const cfg = ctx.cfg || readUserTunnelConfig();
   const bin = ctx.bin || cfBin() || "";
   const tunnelName = ctx.tunnelName || resolveTunnelName(cfg, serviceState.imagePath);
+  const edge = (ctx.edge && typeof ctx.edge === "object") ? ctx.edge : {};
+  const rawEdge = (() => { try { return loadConfig().edgeConfig || {}; } catch { return {}; } })();
+  const edgeCfg = {
+    region1Ip: edge.region1Ip !== undefined ? edge.region1Ip : (rawEdge.region1Ip || ""),
+    region2Ip: edge.region2Ip !== undefined ? edge.region2Ip : (rawEdge.region2Ip || ""),
+    protocol: edge.protocol !== undefined ? edge.protocol : (rawEdge.protocol || "auto"),
+    ipVersion: edge.ipVersion !== undefined ? edge.ipVersion : (rawEdge.ipVersion || "auto"),
+  };
 
   const rawArgs = [
     "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
@@ -787,6 +855,11 @@ async function runElevatedHelper(action, ctx = {}) {
     "-CfExe", bin,
     "-SystemDir", SYSTEM_CF_DIR,
     "-TunnelName", tunnelName,
+    "-EdgeRegion1Ip", String(edgeCfg.region1Ip || ""),
+    "-EdgeRegion2Ip", String(edgeCfg.region2Ip || ""),
+    "-EdgeProtocol", String(edgeCfg.protocol || "auto"),
+    "-EdgeIpVersion", String(edgeCfg.ipVersion || "auto"),
+    "-HostsFile", getHostsPath(),
     "-ResultFile", RESULT_FILE,
   ];
   const argString = rawArgs.map(quoteWinArg).join(" ");
@@ -846,7 +919,7 @@ export async function repairService() {
       return r;
     }
 
-    const er = await runElevatedHelper("repair", { cfg, bin, tunnelName });
+    const er = await runElevatedHelper("repair", { cfg, bin, tunnelName, edge: (() => { try { return loadConfig().edgeConfig; } catch { return {}; } })() });
     await refreshServiceStatus({ force: true, deep: true });
     if (er.ok) {
       const r = { ok: true, message: er.message || "服务已修复", elevated: true };

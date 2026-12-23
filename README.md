@@ -159,6 +159,7 @@ magpie plugin update
 - **调用地址（OpenAI 兼容）**：`<隧道地址>/v1`，可「复制地址」或「刷新地址」；右侧二维码即扫即用。
 - **永久域名**：填入已在 Cloudflare 配好的域名 →「启用永久隧道」即停掉临时隧道、直接激活，铭牌同步变为「永久隧道」；「改用临时隧道」清空后隧道自动重拉。
 - **本地 cloudflared 服务**：显示服务是否安装、运行状态、启动类型、隧道名与活跃连接数；提供「启动 / 停止 / 重启 / 修复服务」按钮。权限不足时点击操作会弹出 UAC 管理员授权；「修复服务」会把 `~/.cloudflared/config.yml` 与凭据同步到 SYSTEM 配置目录并重写服务启动参数。永久域名模式下默认开启自动维护（异常时尝试无提权拉起/重启，不自动弹 UAC；手动停止后不再自动拉起）。
+- **边缘 IP 优选**：对 Cloudflare 隧道边缘 `198.41.192.0/24`、`198.41.200.0/24` 的 7844 端口测速，按延迟排序返回候选 IP；点击结果可填入 region1 / region2，并可选择协议（auto / http2 / quic）与边缘 IP 版本（auto / 4 / 6）。点击「应用并重启」会写入 hosts 托管块（`region1/region2.v2.argotunnel.com`）、更新 `config.yml` 的 `protocol` / `edge-ip-version`，并通过提权助手同步 SYSTEM 配置并重启 cloudflared 服务；「清除优选」会移除 hosts 托管块并恢复默认协议。
 - **实验隧道（可选）**：面板「实验隧道」可启用 Gradio 公共中继（`gradio.live`），不需要 cloudflared；地址随机、约1周失效，且经第三方中转，仅建议临时测试；启用前会弹窗确认限制。
 
 ### ② 固定密钥
@@ -278,6 +279,8 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 | `PORTAL_HUB_PAGE_DATA` | `<插件目录>/page/data.js` | Magpie 页面快照输出路径（测试/高级用） |
 | `PORTAL_HUB_PAGE_STATE` | `~/.cache/magpie/portal-hub-page-state.json` | 页面请求回执与去重状态（测试/高级用） |
 | `PORTAL_HUB_NET_PROBE_MS` | `5000` | 页面网络波动采样间隔（ms，最小 1000，测试/高级用） |
+| `PORTAL_HUB_HOSTS_FILE` | 系统 hosts | 边缘优选写入的 hosts 路径（测试/高级用） |
+| `PORTAL_HUB_EDGE_TEST_FILE` | `~/.cache/magpie/portal-hub-edge-test.json` | 边缘测速结果缓存路径（测试/高级用） |
 | `PORTAL_HUB_NET_STATE` | `~/.cache/magpie/portal-hub-net.json` | 网络波动样本持久化路径（测试/高级用） |
 | `PORTAL_HUB_NET_MAX` | `180` | 保留的网络样本上限（最小 10） |
 | `PORTAL_HUB_CF_PROXY` | `https://gh-proxy.org/` | 一键安装的 GitHub 加速前缀；设为空字符串则只直连 |
@@ -311,6 +314,7 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 | `~/.cache/magpie/portal-hub-requests.jsonl` | 请求日志（追加写） |
 | `~/.cache/magpie/portal-hub-state.json` | 隧道运行态（地址 / 存活 / 重启次数） |
 | `~/.cache/magpie/portal-hub-net.json` | 页面网络波动采样（时间 / 延迟 / 成败，最近 180 个） |
+| `~/.cache/magpie/portal-hub-edge-test.json` | 边缘 IP 测速结果（按延迟排序，最近一次） |
 | `~/.cache/magpie/portal-hub-tunnel.log` | cloudflared 日志（每次拉起前清空） |
 | `~/.config/magpie/settings.json` | LAN 开关 `lan` / 网关密钥 `lanKey`（面板读写） |
 | `~/.config/magpie/join.json` | 加入密码状态（面板只读） |

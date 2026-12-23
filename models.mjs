@@ -11,6 +11,7 @@
 
 import { existsSync, mkdirSync, writeFileSync, readFileSync, renameSync } from "node:fs";
 import { request as httpRequest } from "node:http";
+import { isIP } from "node:net";
 import { join } from "node:path";
 import os from "node:os";
 
@@ -37,6 +38,31 @@ function writeJsonAtomic(path, obj) {
 }
 
 // ---------- 配置（白名单 + 永久域名） ----------
+
+// 边缘 IP 优选配置归一化（cloudflared → Cloudflare 边缘 7844 端口）
+// protocol: auto | http2 | quic；ipVersion: auto | 4 | 6；region1Ip/region2Ip: 合法 IP 或空
+export function normalizeEdgeConfig(raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const protocol = ["auto", "http2", "quic"].includes(String(r.protocol || "").toLowerCase())
+    ? String(r.protocol).toLowerCase()
+    : "auto";
+  const ver = String(r.ipVersion !== undefined ? r.ipVersion : (r["edge-ip-version"] !== undefined ? r["edge-ip-version"] : "auto")).trim();
+  const ipVersion = ["auto", "4", "6"].includes(ver) ? ver : "auto";
+  const cleanIp = (v) => {
+    const s = String(v || "").trim();
+    if (!s) return "";
+    return (isIP(s) === 4 || isIP(s) === 6) ? s : "";
+  };
+  const region1Ip = cleanIp(r.region1Ip);
+  const region2Ip = cleanIp(r.region2Ip);
+  return {
+    enabled: !!(region1Ip || region2Ip || protocol !== "auto" || ipVersion !== "auto"),
+    protocol,
+    ipVersion,
+    region1Ip,
+    region2Ip,
+  };
+}
 
 export function loadConfig() {
   const c = readJson(CONFIG_FILE) || {};
@@ -68,6 +94,8 @@ export function loadConfig() {
       ? c.ipAllowlist.map((x) => String(x || "").trim()).filter(Boolean)
       : [],
     corsEnabled: c.corsEnabled === true,
+    // 边缘 IP 优选（hosts 固定 region1/region2 + cloudflared 协议/IP 版本）
+    edgeConfig: normalizeEdgeConfig(c.edgeConfig),
   };
 }
 

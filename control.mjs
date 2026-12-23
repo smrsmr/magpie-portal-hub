@@ -3,10 +3,11 @@
 // 把「永久域名 / 隧道模式 / 立即探测」等跨模块操作集中在这里，
 // 保证 panel.mjs 的 HTTP API 与 page.mjs 的 Magpie 请求处理行为一致。
 
-import { loadConfig, saveConfig } from "./models.mjs";
+import { loadConfig, saveConfig, normalizeEdgeConfig } from "./models.mjs";
 import { tunnelState, saveTunnelState, stopTunnel, startTunnel, rawProbe, log, PROXY_PORT } from "./tunnel.mjs";
 import { stopGradioTunnel, startGradioTunnel, startGradioProbe, gradioStatus } from "./gradio.mjs";
-import { tryStartServiceNoElevate, tryStopServiceNoElevate, serviceStatus, readUserTunnelConfig } from "./cfservice.mjs";
+import { tryStartServiceNoElevate, tryStopServiceNoElevate, serviceStatus, readUserTunnelConfig, repairService, controlService } from "./cfservice.mjs";
+import { patchUserTunnelConfig, applyHostsBlock, getHostsPath } from "./edge.mjs";
 import { listKeys, getKeySecret } from "./keys.mjs";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -96,6 +97,50 @@ export async function enableAutoMode() {
   tunnelState.permanent = cfg.permanentDomain || null;
   startTunnel(null);
   return { mode: "auto" };
+}
+
+// ---------- 边缘 IP 优选（测速结果由 edge.mjs 提供；这里负责保存 + 生效） ----------
+
+// 保存边缘优选配置：更新 ~/.cloudflared/config.yml（protocol / edge-ip-version）、
+// 写入 hosts 托管块，并重启 cloudflared 服务。
+// Windows 下通过 repairService() 提权同步到 SYSTEM 配置目录、写 hosts 并重启服务。
+export async function applyEdgeConfig(patch = {}) {
+  const cfg = loadConfig();
+  const edgeConfig = normalizeEdgeConfig({ ...cfg.edgeConfig, ...(patch || {}) });
+  cfg.edgeConfig = edgeConfig;
+  saveConfig(cfg);
+
+  const cfgPatch = patchUserTunnelConfig(edgeConfig);
+
+  if (process.platform !== "win32") {
+    const hostsRes = applyHostsBlock(getHostsPath(), edgeConfig);
+    const svcRes = await controlService("restart", { elevate: true }).catch(() => ({ ok: false, error: "重启服务失败" }));
+    const parts = [edgeConfig.enabled ? "边缘优选已保存" : "已清除边缘优选"];
+    if (!cfgPatch.ok) parts.push(`config.yml 未更新（${cfgPatch.error}）`);
+    if (!hostsRes.ok) parts.push(`hosts 未更新（${hostsRes.error}）`);
+    if (!svcRes.ok) parts.push(`服务重启失败（${svcRes.error || "未知"}）`);
+    return { ok: true, edgeConfig, note: parts.join("；"), service: serviceStatus() };
+  }
+
+  const svcRes = await repairService().catch((e) => ({ ok: false, error: String(e?.message || e) }));
+  let note;
+  if (svcRes.ok) {
+    note = edgeConfig.enabled
+      ? "边缘优选已应用，cloudflared 服务已重启"
+      : "已清除边缘优选，cloudflared 服务已重启";
+  } else if (svcRes.canceled) {
+    note = "已取消管理员授权，配置已保存但尚未生效";
+  } else {
+    note = `配置已保存，但应用失败：${svcRes.error || "请点击“修复服务”重试"}`;
+  }
+  return {
+    ok: !!svcRes.ok,
+    canceled: !!svcRes.canceled,
+    edgeConfig,
+    note,
+    service: serviceStatus(),
+    error: svcRes.ok ? undefined : (svcRes.error || undefined),
+  };
 }
 
 // ---------- 端到端自检 ----------

@@ -1,5 +1,15 @@
 # 更新记录
 
+## 2.1.0 — 2026-12-23
+
+**新增 Cloudflare 隧道边缘 IP 优选（测速 + 可配置更换）**
+
+- 新增 `edge.mjs`：对 `198.41.192.0/24`、`198.41.200.0/24` 的 7844 端口并发 TCP 测速，按延迟排序返回候选 IP；测速结果落盘 `portal-hub-edge-test.json`。
+- 面板（3455）与 Magpie 页面「服务」页新增「边缘 IP 优选」卡片：一键测速、点击结果填入 region1/region2、选择协议（auto / http2 / quic）与边缘 IP 版本（auto / 4 / 6）；应用后写入 hosts 托管块（`region1/region2.v2.argotunnel.com`）、更新 `config.yml` 的 `protocol` / `edge-ip-version`，并通过提权助手同步 SYSTEM 配置并重启 cloudflared 服务。
+- 支持一键「清除优选」：移除 hosts 托管块并恢复默认协议。
+- 修复/安装服务助手同步支持写入 hosts 托管块与边缘配置；新增 `/api/edge`、`/api/edge/speedtest`、`/api/edge/config` 接口与页面动作 `edge-speedtest` / `edge-config`。
+- 新增 `test/edge.test.mjs`；版本升至 `2.1.0`。
+
 ## 2.0.2 — 2026-12-23
 
 **修复模型白名单失效检测、清理与路由组免费识别**
