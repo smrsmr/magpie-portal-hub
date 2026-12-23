@@ -91,6 +91,9 @@
     renderNeeded: false,
     netRange: 60,
     concRange: 300,
+    riverDetailsOpen: { board: true, logs: true },
+    river: null,
+    riverHighlightTimer: null,
   };
 
   // ---------- DOM / 通用 ----------
@@ -793,6 +796,7 @@
       append(panel, el("div", "card empty", "正在读取后台快照…"));
       return;
     }
+    if (state.tab !== "board" && state.tab !== "logs") disposeRiver();
     try {
       if (state.tab === "board") renderBoard(panel, s);
       else if (state.tab === "service") renderService(panel, s);
@@ -1409,6 +1413,129 @@
     return card;
   }
 
+  function reqKey(r) {
+    if (!r) return "";
+    return globalThis.PHSignalRiver && typeof globalThis.PHSignalRiver.reqKey === "function"
+      ? globalThis.PHSignalRiver.reqKey(r)
+      : [r.t, r.model, r.keyName, r.path, r.status].join("|");
+  }
+
+  function disposeRiver() {
+    if (state.river && state.river.widget) {
+      try { state.river.widget.destroy(); } catch (e) {}
+    }
+    state.river = null;
+  }
+
+  function buildRiverModel(s, variant) {
+    if (!globalThis.PHSignalRiver || typeof globalThis.PHSignalRiver.buildRiverModel !== "function") return null;
+    return globalThis.PHSignalRiver.buildRiverModel({
+      requests: (s && s.requests) || [],
+      stats: (s && s.stats) || {},
+      concurrency: (s && s.concurrency) || {},
+    }, variant);
+  }
+
+  function ensureRiverWidget(variant) {
+    if (!globalThis.PHSignalRiver) {
+      return { root: el("div", "empty", "流线组件未加载"), update: () => {} };
+    }
+    if (state.river && state.river.key === variant) return state.river.widget;
+    disposeRiver();
+    const widget = globalThis.PHSignalRiver.create({
+      variant,
+      onSelectRequest: (req) => highlightRequestRow(req),
+    });
+    state.river = { key: variant, widget };
+    return widget;
+  }
+
+  function highlightRequestRow(req) {
+    const tab = state.tab;
+    if (tab !== "board" && tab !== "logs") return;
+    if (state.riverDetailsOpen[tab] === false) {
+      state.riverDetailsOpen[tab] = true;
+      render();
+    }
+    const panel = document.querySelector('.panel[data-panel="' + tab + '"]');
+    if (!panel) return;
+    const key = reqKey(req);
+    const modelName = req ? (req.model || "") : "";
+    let target = null;
+    const rows = panel.querySelectorAll("[data-req-key]");
+    for (const row of rows) {
+      if (row.dataset.reqKey === key) { target = row; break; }
+    }
+    if (!target && modelName) {
+      for (const row of rows) {
+        if (row.dataset.reqModel === modelName) { target = row; break; }
+      }
+    }
+    if (target) {
+      if (typeof target.scrollIntoView === "function") {
+        try { target.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) {}
+      }
+      panel.querySelectorAll(".river-row-active").forEach((node) => node.classList.remove("river-row-active"));
+      target.classList.add("river-row-active");
+      if (state.riverHighlightTimer) clearTimeout(state.riverHighlightTimer);
+      state.riverHighlightTimer = setTimeout(() => {
+        if (target && target.classList) target.classList.remove("river-row-active");
+        state.riverHighlightTimer = null;
+      }, 1800);
+    } else if (req) {
+      toast("最近请求：" + (req.model || "未指定模型") + " · " + (req.status || 0) + " · " + fmtMs(req.ms));
+    }
+  }
+
+  function buildLogRowsScroll(rows) {
+    const scroll = el("div", "log-scroll");
+    if (!rows.length) {
+      scroll.append(el("div", "empty", "暂无请求记录"));
+      return scroll;
+    }
+    for (const r of rows) {
+      const item = el("div", "log-card");
+      item.dataset.reqKey = reqKey(r);
+      item.dataset.reqModel = r.model || "";
+      const top = el("div", "log-top");
+      const model = el("b", "mono", r.model || "—");
+      append(top,
+        pill(String(r.status || 0), statusClass(r.status)),
+        model,
+        pill(r.keyName || "未命名密钥", ""),
+        el("span", "log-time", fmtMs(r.ms) + " · " + fmtTime(r.t))
+      );
+      const meta = el("div", "log-meta", (r.ip || "—") + " · " + (r.path || "—") + ((r.in || r.out) ? " · tokens " + (r.in || 0) + "→" + (r.out || 0) : "") + (r.requestedModel ? " · 别名 " + r.requestedModel : "") + (r.aborted ? " · aborted=" + r.aborted : "") + (r.ua ? " · " + r.ua : ""));
+      item.append(top, meta);
+      scroll.append(item);
+    }
+    return scroll;
+  }
+
+  function buildRiverDetailsBlock(variant, s, limit) {
+    const rows = (s.requests || []).slice(0, limit || (variant === "logs" ? 100 : 5));
+    const open = state.riverDetailsOpen[variant] !== false;
+    const wrap = el("div", "river-details-wrap");
+    const bar = el("div", "river-details-bar");
+    const titleText = variant === "logs"
+      ? "请求明细（" + rows.length + " 条）"
+      : "最近请求明细（前 " + rows.length + " 条）";
+    const toggleBtn = btn(open ? "收起明细" : "展开明细", "sm ghost river-details-toggle" + (open ? " open" : ""), () => {
+      state.riverDetailsOpen[variant] = !state.riverDetailsOpen[variant];
+      render();
+    }, "chevron");
+    toggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    bar.append(el("span", "river-details-label", titleText), toggleBtn);
+    wrap.append(bar);
+    if (open) {
+      const body = el("div", "river-details");
+      if (variant === "logs") body.append(buildLogRowsScroll(rows));
+      else body.append(requestRows(s, limit));
+      wrap.append(body);
+    }
+    return wrap;
+  }
+
   function requestRows(s, limit) {
     const rows = (s.requests || []).slice(0, limit || 5);
     const list = el("div", "list");
@@ -1418,6 +1545,8 @@
     }
     rows.forEach((r, idx) => {
       const row = el("div", "list-row");
+      row.dataset.reqKey = reqKey(r);
+      row.dataset.reqModel = r.model || "";
       const iconCls = ["grad-orange", "grad-blue", "grad-purple"][idx % 3];
       row.append(el("div", "row-icon " + iconCls, (r.keyName || "?").slice(0, 1)));
       const main = el("div", "row-main");
@@ -1642,13 +1771,23 @@
     grid2.append(quickCard);
     panel.append(grid2);
 
-    const recentCard = el("section", "card");
+    const recentCard = el("section", "card river-card river-compact");
     const rHead = el("div", "card-head");
+    const rHeadLeft = el("div");
     const rTitle = el("h2", "card-title");
     append(rTitle, icon("list"), " 最近请求");
-    rHead.append(rTitle, btn("查看全部", "sm tonal", () => setTab("logs")));
-    recentCard.append(rHead, requestRows(s, 5));
+    const boardRows = s.requests || [];
+    const boardSuccess = Math.max(0, boardRows.length - (stats.rejected || 0) - (stats.canceled || 0));
+    append(rHeadLeft, rTitle, el("p", "card-sub",
+      "最近 " + (boardRows.length || stats.recent || 0) + " 条 · 成功 " + boardSuccess + " · 平均 " + fmtMs(avgMs)));
+    rHead.append(rHeadLeft, btn("查看全部", "sm tonal", () => setTab("logs")));
+    const boardRiver = ensureRiverWidget("board");
+    recentCard.append(rHead, boardRiver.root, buildRiverDetailsBlock("board", s, 5));
     panel.append(recentCard);
+    if (boardRiver && typeof boardRiver.update === "function") {
+      const boardModel = buildRiverModel(s, "board");
+      if (boardModel) boardRiver.update(boardModel);
+    }
 
     // 最近 24 小时聚合统计（图表化）
     panel.append(buildUsageCard(s));
@@ -2033,7 +2172,7 @@
   // ---------- 日志 ----------
 
   function renderLogs(panel, s) {
-    const card = el("section", "card");
+    const card = el("section", "card river-card river-full");
     const stats = s.stats || {};
     const head = el("div", "card-head");
     const headLeft = el("div");
@@ -2050,29 +2189,13 @@
     }, "trash");
     clearBtn.disabled = requests.status().locked;
     head.append(headLeft, clearBtn);
-    card.append(head);
-    const scroll = el("div", "log-scroll");
-    const rows = s.requests || [];
-    if (!rows.length) {
-      scroll.append(el("div", "empty", "暂无请求记录"));
-    } else {
-      for (const r of rows) {
-        const item = el("div", "log-card");
-        const top = el("div", "log-top");
-        const model = el("b", "mono", r.model || "—");
-        append(top,
-          pill(String(r.status || 0), statusClass(r.status)),
-          model,
-          pill(r.keyName || "未命名密钥", ""),
-          el("span", "log-time", fmtMs(r.ms) + " · " + fmtTime(r.t))
-        );
-        const meta = el("div", "log-meta", (r.ip || "—") + " · " + (r.path || "—") + ((r.in || r.out) ? " · tokens " + (r.in || 0) + "→" + (r.out || 0) : "") + (r.requestedModel ? " · 别名 " + r.requestedModel : "") + (r.aborted ? " · aborted=" + r.aborted : "") + (r.ua ? " · " + r.ua : ""));
-        item.append(top, meta);
-        scroll.append(item);
-      }
-    }
-    card.append(scroll);
+    const logsRiver = ensureRiverWidget("logs");
+    card.append(head, logsRiver.root, buildRiverDetailsBlock("logs", s, 100));
     panel.append(card);
+    if (logsRiver && typeof logsRiver.update === "function") {
+      const logsModel = buildRiverModel(s, "logs");
+      if (logsModel) logsRiver.update(logsModel);
+    }
   }
 
   // ---------- 局域网 ----------
@@ -2289,6 +2412,7 @@
         if (state.tab === "board" && !isTypingInMain()) render();
       }, 120);
     });
+    window.addEventListener("pagehide", disposeRiver);
   }
 
   async function init() {

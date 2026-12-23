@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer } from "node:http";
+import vm from "node:vm";
 
 const tempHome = mkdtempSync(join(tmpdir(), "portal-hub-page-test-"));
 const pageDataFile = join(tempHome, "page-data.js");
@@ -530,4 +531,210 @@ test("requests.js observeSnapshot can recover receipt by action + requestAt", as
   assert.ok(receipt && receipt.ok === true);
   assert.equal(req.status().pending, null);
   await pending.catch(() => {});
+});
+
+function loadSignalRiverVm() {
+  const source = readFileSync(new URL("../page/signal-river.js", import.meta.url), "utf8");
+  const context = vm.createContext({
+    globalThis: {},
+    Math, Date, Number, String, Object, Array, Map, Set, Float32Array, RegExp,
+    Boolean, JSON, Promise, Error, isFinite, parseFloat, parseInt,
+  });
+  context.globalThis = context;
+  vm.runInContext(source, context);
+  return context.PHSignalRiver;
+}
+
+test("signal-river.js clusters requests, builds stages, layout and hit-testing", () => {
+  const SR = loadSignalRiverVm();
+  assert.ok(SR && typeof SR.buildRiverModel === "function");
+  assert.ok(typeof SR.layoutRiver === "function");
+  assert.ok(typeof SR.hitTestRiver === "function");
+
+  const baseTime = Date.now();
+  const models = ["openai/gpt-5", "anthropic/claude", "google/gemini", "local/r1", "qwen/max"];
+  const keys = ["手机", "桌面", "自动脚本"];
+  const statuses = [200, 200, 200, 200, 429, 200, 499, 502, 200, 200];
+  const requests = [];
+  for (let i = 0; i < 40; i++) {
+    const st = statuses[i % statuses.length];
+    requests.push({
+      t: new Date(baseTime - i * 1000).toISOString(),
+      keyName: keys[i % keys.length],
+      model: models[i % models.length],
+      status: st,
+      ms: 120 + (i % 7) * 90,
+      in: 100 + i * 5,
+      out: 30 + i * 2,
+      path: i % 2 === 0 ? "/v1/chat/completions" : "/v1/responses",
+      ip: "127.0.0.1",
+    });
+  }
+  const rejected = requests.filter((r) => r.status >= 400 && r.status !== 499).length;
+  const canceled = requests.filter((r) => r.status === 499).length;
+  const success = requests.length - rejected - canceled;
+
+  const snapshot = {
+    requests,
+    stats: {
+      recent: requests.length,
+      rejected,
+      canceled,
+      avgMs: 380,
+      noise: 4,
+      aggregate: {
+        total: 240,
+        windowHours: 24,
+        errors: rejected,
+        canceled,
+        errorRate: 2.1,
+        p50: 310,
+        p95: 940,
+        p99: 1400,
+        inTokens: 12000,
+        outTokens: 4000,
+      },
+    },
+  };
+
+  const model = SR.buildRiverModel(snapshot, "logs");
+  assert.equal(model.bundles.length, 5, "one bundle per distinct model");
+  assert.equal(model.bundles.filter((b) => b.kept).length, 2, "top 2 bundles should pass gate");
+  assert.ok(model.bundles.some((b) => !b.kept), "non-kept bundles exist");
+  const modelColorIdx = model.bundles.map((b) => b.colorIndex).sort((a, b) => a - b);
+  assert.equal(new Set(modelColorIdx).size, model.bundles.length, "each model has a unique color index");
+  for (const dark of [false, true]) {
+    const seen = new Set();
+    for (let i = 0; i < 24; i++) {
+      const c = SR.modelColorAt(i, dark);
+      const key = [c.r, c.g, c.b].join(",");
+      assert.ok(!seen.has(key), "model color #" + i + " must not repeat (dark=" + dark + ")");
+      seen.add(key);
+    }
+  }
+  assert.ok(model.featured.length > 0, "featured rotation candidates exist");
+  assert.ok(model.featured.every((r) => r.status < 400 && r.status !== 499), "featured prefers 2xx");
+  assert.equal(model.stages.length, 4);
+  assert.equal(model.stages.map((s) => s.title).join(","), "接入,归并,筛选,精选");
+  assert.equal(model.stages[0].value, String(requests.length));
+  assert.equal(model.stages[2].value, String(success));
+
+  // 布局：确定性与横向关键分段对齐
+  const layout = SR.layoutRiver(900, 320, model, { variant: "logs" });
+  assert.equal(layout.empty, false);
+  assert.equal(layout.gateX, 900 * 0.625);
+  assert.equal(layout.outX, 900 * 0.80);
+  assert.equal(layout.outY, 320 * 0.42);
+  assert.equal(layout.iconX, 900 * 0.875);
+  assert.ok(layout.strands.length >= 40 && layout.strands.length <= 160);
+  for (let i = 1; i < layout.strands[0].pts.length; i += 2) {
+    assert.ok(layout.strands[0].pts[i] >= 1 && layout.strands[0].pts[i] <= 319, "strand y stays in canvas");
+  }
+  const layout2 = SR.layoutRiver(900, 320, model, { variant: "logs" });
+  assert.equal(layout2.strands.length, layout.strands.length);
+  assert.equal(layout2.strands[5].pts[10], layout.strands[5].pts[10], "layout deterministic");
+
+  // 命中：图标 / 源流线 / 聚合束 / 过闸 / 未过闸
+  const icon = layout.iconRect;
+  const paperHit = SR.hitTestRiver(layout, icon.x + icon.w / 2, icon.y + icon.h / 2, model);
+  assert.ok(paperHit && paperHit.kind === "paper", "paper icon should be hit");
+  assert.match(paperHit.title, /日志/);
+
+  const srcStrand = layout.strands[0];
+  const srcX = 0.30 * 900;
+  const srcY = SR.samplePreY(srcStrand, srcX, layout.stride);
+  const srcHit = SR.hitTestRiver(layout, srcX, srcY, model);
+  assert.ok(srcHit, "source strand should be hit");
+  assert.equal(srcHit.region, "source");
+  assert.ok(srcHit.request, "source hit exposes real request");
+  assert.match(srcHit.subtitle, /客户端/);
+
+  const convX = 0.55 * 900;
+  const convHit = SR.hitTestRiver(layout, convX, srcStrand.yTrack, model);
+  assert.ok(convHit && convHit.region === "converged", "converged bundle should be hit");
+  assert.match(convHit.subtitle, /条请求合成一束/);
+
+  const keptStrand = layout.keptStrands[0];
+  const keptX = 0.70 * 900;
+  const keptY = SR.samplePostY(keptStrand, keptX);
+  const keptHit = SR.hitTestRiver(layout, keptX, keptY, model);
+  assert.ok(keptHit && keptHit.region === "kept", "kept post-gate strand should be hit");
+  assert.match(keptHit.title, /已通过/);
+
+  const droppedStrand = layout.nonKeptStrands[0];
+  const dropX = layout.gateX + layout.dropLen * 0.4;
+  const dropHit = SR.hitTestRiver(layout, dropX, droppedStrand.yTrack, model);
+  assert.ok(dropHit && dropHit.region === "dropped", "dropped bundle tail should be hit");
+  assert.match(dropHit.title, /未入选/);
+
+  assert.equal(SR.hitTestRiver(layout, dropX, 400, model), null, "far pointer should miss");
+
+  // 空态与单条样本
+  const emptyModel = SR.buildRiverModel({ requests: [], stats: {} }, "board");
+  const emptyLayout = SR.layoutRiver(400, 220, emptyModel, { variant: "board" });
+  assert.equal(emptyModel.bundles.length, 0);
+  assert.equal(emptyLayout.empty, true);
+  assert.equal(SR.hitTestRiver(emptyLayout, 100, 100, emptyModel), null);
+
+  const one = SR.buildRiverModel({ requests: [requests[0]], stats: {} }, "board");
+  assert.equal(one.bundles.length, 1);
+  assert.equal(one.bundles[0].kept, true);
+  const oneLayout = SR.layoutRiver(400, 200, one, { variant: "board" });
+  assert.equal(oneLayout.empty, false);
+  assert.ok(oneLayout.strands.length >= 28);
+});
+
+test("signal-river.js parses theme colors and integrates with page snapshot/logs-clear", async () => {
+  const SR = loadSignalRiverVm();
+  const assertColor = (c, r, g, b, a) => {
+    assert.ok(c, "color parsed");
+    assert.equal(c.r, r);
+    assert.equal(c.g, g);
+    assert.equal(c.b, b);
+    assert.equal(c.a, a);
+  };
+  assertColor(SR.parseCssColor("rgb(255, 122, 26)"), 255, 122, 26, 1);
+  assertColor(SR.parseCssColor("rgba(18, 23, 38, 0.08)"), 18, 23, 38, 0.08);
+  assertColor(SR.parseCssColor("color(srgb 1 0.48 0.1)"), 255, 122, 26, 1);
+  assertColor(SR.parseCssColor("#ff6900"), 255, 105, 0, 1);
+  assert.equal(SR.parseCssColor("not-a-color"), null);
+
+  const reqFile = join(tempHome, ".cache", "magpie", "portal-hub-requests.jsonl");
+  const rows = [
+    { t: new Date().toISOString(), keyId: "k1", keyName: "手机", model: "p/m1", status: 200, ms: 210, in: 100, out: 50, path: "/v1/chat/completions", ip: "127.0.0.1" },
+    { t: new Date().toISOString(), keyId: "k2", keyName: "桌面", model: "p/m2", status: 429, ms: 35, in: 0, out: 0, path: "/v1/chat/completions", ip: "127.0.0.1" },
+  ];
+  writeFileSync(reqFile, rows.map((r) => JSON.stringify(r)).join("\n") + "\n", "utf8");
+  const snap = page.buildPageSnapshot();
+  assert.equal(snap.requests.length, 2);
+  const riverModel = SR.buildRiverModel(snap, "logs");
+  assert.equal(riverModel.stages[0].value, "2");
+  assert.equal(riverModel.stages[2].value, "1");
+  assert.equal(riverModel.bundles.length, 2);
+
+  const receipt = await page.handlePageRequest({ id: "req_logs_clear_river1", action: "logs-clear", at: Date.now() });
+  assert.equal(receipt.ok, true);
+  await page.scheduleSnapshot(true);
+  const cleared = page.buildPageSnapshot();
+  assert.equal(cleared.requests.length, 0);
+  const emptyRiver = SR.buildRiverModel(cleared, "logs");
+  assert.equal(emptyRiver.bundles.length, 0);
+});
+
+test("page/index.html and app.js integrate signal-river on board and logs", () => {
+  const html = readFileSync(new URL("../page/index.html", import.meta.url), "utf8");
+  const riverIdx = html.indexOf("signal-river.js");
+  const appIdx = html.indexOf("app.js");
+  assert.ok(riverIdx > 0 && appIdx > 0 && riverIdx < appIdx, "signal-river.js loaded before app.js");
+  const appSrc = readFileSync(new URL("../page/app.js", import.meta.url), "utf8");
+  assert.match(appSrc, /PHSignalRiver/);
+  assert.match(appSrc, /buildRiverModel/);
+  assert.match(appSrc, /riverDetailsOpen/);
+  assert.match(appSrc, /highlightRequestRow/);
+  assert.match(appSrc, /清空日志/);
+  assert.match(appSrc, /查看全部/);
+  const css = readFileSync(new URL("../page/style.css", import.meta.url), "utf8");
+  assert.match(css, /\.river-plate\b/);
+  assert.match(css, /\.river-stages\b/);
+  assert.match(css, /\.river-spot\b/);
 });
