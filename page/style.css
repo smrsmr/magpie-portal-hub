@@ -164,19 +164,6 @@
   }
   .net-tooltip b { color: var(--fg); font-weight: 680; font-variant-numeric: tabular-nums; }
 
-  /* ---------- 请求并发 ---------- */
-  .conc-card { padding-bottom: 14px; }
-  .conc-chart-wrap { margin-top: 2px; }
-  .conc-chart { height: 140px; }
-  .conc-grid-line { stroke: var(--line); stroke-width: 1; }
-  .conc-grid-label { fill: var(--muted); font-size: 10px; font-family: var(--font); }
-  .conc-area { fill: var(--blue); opacity: .14; pointer-events: none; }
-  .conc-line { fill: none; stroke: var(--blue); stroke-width: 2.4; stroke-linejoin: round; pointer-events: none; }
-  .conc-dot { fill: var(--blue); stroke: var(--card-solid); stroke-width: 2.4; pointer-events: none; }
-  .conc-list { display: flex; flex-direction: column; margin-top: 8px; }
-  .conc-list .list-row { border-top: 1px solid var(--line); }
-  .conc-list .list-row:first-child { border-top: 0; }
-
   /* ---------- 按钮 / 控件通用 ---------- */
   .btn {
     font: inherit; font-size: 13px; font-weight: 620;

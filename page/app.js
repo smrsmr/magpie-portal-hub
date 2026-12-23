@@ -90,7 +90,6 @@
     secretCopied: false,
     renderNeeded: false,
     netRange: 60,
-    concRange: 300,
     riverDetailsOpen: { board: true, logs: true },
     river: null,
     riverHighlightTimer: null,
@@ -1090,140 +1089,6 @@
     svg.addEventListener("mouseleave", resetDot);
   }
 
-  function buildConcurrencyCard(s) {
-    const c = s.concurrency || {};
-    const all = Array.isArray(c.samples) ? c.samples : [];
-    const range = state.concRange || 300;
-    const now = Date.now();
-    const windowStart = now - range * 1000;
-    const list = all.filter((x) => x && Number(x.t) >= windowStart);
-    const intervalSec = Math.max(1, Math.round(Number(c.intervalMs || 2000) / 1000));
-    const activeList = Array.isArray(c.list) ? c.list : [];
-    const active = Number(c.active) || 0;
-
-    const card = el("section", "card net-card conc-card");
-    const head = el("div", "card-head");
-    const headLeft = el("div");
-    const title = el("h2", "card-title");
-    append(title, icon("activity"), " 请求并发 · 实时");
-    append(headLeft, title, el("p", "card-sub", "每 " + intervalSec + " 秒采样 · " + rangeLabel(range) + " · 统计在途请求"));
-    const headRight = el("div", "net-head-right");
-    const livePill = active > 0 ? pill("实时 · " + active + " 并发", "ok", "pulse") : pill("空闲", "");
-    const seg = el("div", "seg-mini");
-    seg.setAttribute("role", "group");
-    seg.setAttribute("aria-label", "并发图表时间范围");
-    for (const r of [60, 300, 900]) {
-      const b = el("button", "seg-chip" + (state.concRange === r ? " on" : ""), r === 60 ? "60s" : r === 300 ? "5m" : "15m");
-      b.type = "button";
-      b.addEventListener("click", () => { state.concRange = r; render(); });
-      seg.append(b);
-    }
-    headRight.append(livePill, seg);
-    head.append(headLeft, headRight);
-    card.append(head);
-
-    const summary = el("div", "net-summary");
-    const nowBox = el("div", "net-now");
-    nowBox.append(el("span", "net-now-label", "当前并发"));
-    const nowVal = el("b");
-    append(nowVal, String(active), el("small", null, "个"));
-    nowBox.append(nowVal);
-    const metrics = el("div", "net-metrics");
-    const addMetric = (label, val) => {
-      const d = el("div");
-      append(d, el("span", null, label), el("b", null, val));
-      metrics.append(d);
-    };
-    addMetric("历史峰值", String(Number(c.peak) || 0));
-    addMetric("窗口峰值", String(Number(c.windowPeak) || 0));
-    addMetric("累计请求", String(Number(c.total) || 0));
-    addMetric("已完成", String(Number(c.completed) || 0));
-    const legend = el("div", "net-legend");
-    legend.append(el("span", "net-updated", list.length ? "最近采样 " + agoText(list[list.length - 1].t) : "等待采样"));
-    summary.append(nowBox, metrics, legend);
-    card.append(summary);
-
-    const wrap = el("div", "net-chart-wrap conc-chart-wrap");
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("class", "net-chart conc-chart");
-    svg.setAttribute("viewBox", "0 0 900 140");
-    svg.setAttribute("preserveAspectRatio", "none");
-    svg.setAttribute("role", "img");
-    svg.setAttribute("aria-label", "请求并发趋势图");
-    const W = 900, H = 140, L = 42, R = 12, T = 12, B = 18;
-    const plotW = Math.max(1, W - L - R);
-    const plotH = Math.max(1, H - T - B);
-    const maxV = Math.max(1, ...list.map((x) => Number(x.active) || 0));
-    const yMax = Math.max(2, Math.ceil(maxV * 1.15));
-    const y = (v) => T + (1 - Math.min(yMax, Math.max(0, v)) / yMax) * plotH;
-    let grid = "";
-    for (const v of [0, Math.round(yMax / 2), yMax]) {
-      const yy = y(v);
-      grid += '<line class="conc-grid-line" x1="' + L + '" y1="' + yy.toFixed(1) + '" x2="' + (W - R) + '" y2="' + yy.toFixed(1) + '"/>' +
-        '<text class="conc-grid-label" x="' + (L - 8) + '" y="' + (yy + 3.5).toFixed(1) + '" text-anchor="end">' + v + '</text>';
-    }
-    let paths = "";
-    if (list.length) {
-      const coords = list.map((sample) => {
-        const ratio = Math.max(0, Math.min(1, (Number(sample.t) - windowStart) / (range * 1000)));
-        return { x: L + ratio * plotW, y: y(Number(sample.active) || 0) };
-      });
-      let line = "M " + coords[0].x.toFixed(1) + " " + coords[0].y.toFixed(1);
-      for (let i = 1; i < coords.length; i++) {
-        line += " H " + coords[i].x.toFixed(1) + " V " + coords[i].y.toFixed(1);
-      }
-      line += " H " + (L + plotW).toFixed(1);
-      const area = line + " V " + (H - B) + " H " + coords[0].x.toFixed(1) + " Z";
-      const last = coords[coords.length - 1];
-      paths = '<path class="conc-area" d="' + area + '"/>' +
-        '<path class="conc-line" d="' + line + '"/>' +
-        '<circle class="conc-dot" cx="' + last.x.toFixed(1) + '" cy="' + last.y.toFixed(1) + '" r="4"/>';
-    } else {
-      paths = '<text class="conc-grid-label" x="' + (L + plotW / 2) + '" y="' + (T + plotH / 2) + '" text-anchor="middle">暂无并发采样，等待请求…</text>';
-    }
-    svg.innerHTML = '<g>' + grid + '</g>' + paths;
-    wrap.append(svg);
-    const axis = el("div", "net-axis-x");
-    const axisLabels = range === 300
-      ? ["5 分钟前", "2.5 分钟前", "现在"]
-      : range === 900
-        ? ["15 分钟前", "7.5 分钟前", "现在"]
-        : ["60 秒前", "30 秒前", "现在"];
-    axis.append(el("span", null, axisLabels[0]), el("span", null, axisLabels[1]), el("span", null, axisLabels[2]));
-    wrap.append(axis);
-    card.append(wrap);
-
-    const listBox = el("div", "conc-list");
-    if (!activeList.length) {
-      listBox.append(el("div", "empty", "当前没有活跃请求"));
-    } else {
-      activeList.slice(0, 6).forEach((r, idx) => {
-        const row = el("div", "list-row");
-        const iconCls = ["grad-orange", "grad-blue", "grad-purple"][idx % 3];
-        row.append(el("div", "row-icon " + iconCls, (r.keyName || "?").slice(0, 1)));
-        const main = el("div", "row-main");
-        const titleRow = el("div", "row-title");
-        append(titleRow, r.keyName || "未命名密钥", pill(r.model || "解析中", r.model ? "blue" : ""));
-        const elapsed = Math.max(0, Math.round((now - Number(r.startedAt || now)) / 1000));
-        append(main, titleRow, el("div", "row-sub", (r.path || "—") + " · " + (r.ip || "—")));
-        const side = el("div", "row-side");
-        append(side, el("span", "num", elapsed + "s"), el("span", "time", "进行中"));
-        row.append(main, side);
-        listBox.append(row);
-      });
-      if (activeList.length > 6) listBox.append(el("div", "hint", "另有 " + (activeList.length - 6) + " 个活跃请求"));
-    }
-    card.append(listBox);
-
-    if (Array.isArray(c.byKey) && c.byKey.length) {
-      card.append(el("p", "hint", "按密钥：" + c.byKey.slice(0, 3).map((k) => (k.keyName || "—") + " " + k.count).join(" · ")));
-    }
-    if (Array.isArray(c.byModel) && c.byModel.length) {
-      card.append(el("p", "hint", "按模型：" + c.byModel.slice(0, 3).map((m) => (m.model || "—") + " " + m.count).join(" · ")));
-    }
-    return card;
-  }
-
   function buildUsageCard(s) {
     const agg = (s.stats && s.stats.aggregate) || {};
     const total = Math.max(0, Number(agg.total) || 0);
@@ -1646,9 +1511,6 @@
 
     const netCard = buildNetCard(s);
     panel.append(netCard);
-
-    const concCard = buildConcurrencyCard(s);
-    panel.append(concCard);
 
     const grid2 = el("div", "grid-2");
 
