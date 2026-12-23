@@ -20,7 +20,7 @@ import { request as httpsRequest } from "node:https";
 
 import { loadConfig, saveConfig, scanModels, findStaleModels, pruneAllowedModels } from "./models.mjs";
 import { tunnelState, saveTunnelState, log } from "./tunnel.mjs";
-import { getProxyStatus, startLanProxy, stopLanProxy } from "./proxy.mjs";
+import { getProxyStatus, startLanProxy, stopLanProxy, getConcurrencyStatus } from "./proxy.mjs";
 import { gradioStatus } from "./gradio.mjs";
 import { listKeys, createKey, regenerateKey, renameKey, deleteKey, revealKey, setKeyPolicy } from "./keys.mjs";
 import { recentCalls, clearRequests, isNoiseCall, summarizeCalls } from "./requests.mjs";
@@ -775,6 +775,7 @@ export function buildPageSnapshot() {
       paused: cfg.serviceDesired === "stopped",
       stats: summarizeNet(netSamples),
     },
+    concurrency: getConcurrencyStatus(),
     pendingRequest,
     receipt: latest,
     receipts,

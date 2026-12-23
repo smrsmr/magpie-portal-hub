@@ -164,6 +164,19 @@
   }
   .net-tooltip b { color: var(--fg); font-weight: 680; font-variant-numeric: tabular-nums; }
 
+  /* ---------- 请求并发 ---------- */
+  .conc-card { padding-bottom: 14px; }
+  .conc-chart-wrap { margin-top: 2px; }
+  .conc-chart { height: 140px; }
+  .conc-grid-line { stroke: var(--line); stroke-width: 1; }
+  .conc-grid-label { fill: var(--muted); font-size: 10px; font-family: var(--font); }
+  .conc-area { fill: var(--blue); opacity: .14; pointer-events: none; }
+  .conc-line { fill: none; stroke: var(--blue); stroke-width: 2.4; stroke-linejoin: round; pointer-events: none; }
+  .conc-dot { fill: var(--blue); stroke: var(--card-solid); stroke-width: 2.4; pointer-events: none; }
+  .conc-list { display: flex; flex-direction: column; margin-top: 8px; }
+  .conc-list .list-row { border-top: 1px solid var(--line); }
+  .conc-list .list-row:first-child { border-top: 0; }
+
   /* ---------- 按钮 / 控件通用 ---------- */
   .btn {
     font: inherit; font-size: 13px; font-weight: 620;
@@ -564,3 +577,66 @@
   .row-name-link:hover { color: var(--orange); }
   .net-fail-dot { fill: var(--red); stroke: var(--card-solid); stroke-width: 2; }
   .model { position: relative; }
+
+  /* ---------- 用量统计（图表） ---------- */
+  .usage-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 9px; margin-bottom: 12px; }
+  .usage-kpi {
+    --tone: var(--muted);
+    position: relative; overflow: hidden; min-width: 0;
+    padding: 11px 12px 10px 14px; border-radius: 16px;
+    background: var(--bg-soft); border: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .usage-kpi::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--tone); opacity: .85; }
+  .usage-kpi.tone-blue { --tone: var(--blue); }
+  .usage-kpi.tone-green { --tone: var(--green); }
+  .usage-kpi.tone-orange { --tone: var(--orange); }
+  .usage-kpi.tone-red { --tone: var(--red); }
+  .usage-kpi.tone-purple { --tone: var(--purple); }
+  .usage-kpi-label { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .usage-kpi-value { font-size: 19px; line-height: 1.15; font-weight: 720; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .usage-kpi-sub { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .usage-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+  .usage-panel { padding: 13px 14px; border-radius: 18px; background: var(--bg-soft); border: 1px solid var(--line); min-width: 0; }
+  .usage-panel-title { margin: 0 0 10px; font-size: 12px; font-weight: 660; color: var(--fg-2); }
+
+  .usage-donut-wrap { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  .usage-donut { position: relative; width: 116px; height: 116px; flex: none; }
+  .usage-donut svg { width: 100%; height: 100%; display: block; }
+  .usage-donut-track { fill: none; stroke: var(--line); stroke-width: 13; }
+  .usage-donut-seg { fill: none; stroke-width: 13; }
+  .usage-donut-center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 1px; pointer-events: none; }
+  .usage-donut-center b { font-size: 18px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .usage-donut-center span { font-size: 10.5px; color: var(--muted); }
+
+  .usage-legend { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 150px; }
+  .usage-legend-row { flex-direction: row; flex-wrap: wrap; gap: 8px 18px; margin-top: 9px; }
+  .usage-legend-item { display: flex; align-items: center; gap: 6px; font-size: 11.5px; min-width: 0; }
+  .usage-legend-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .usage-legend-name { color: var(--muted); }
+  .usage-legend-item b { font-weight: 650; font-variant-numeric: tabular-nums; }
+  .usage-legend-item em { font-style: normal; color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+
+  .usage-bars { display: flex; flex-direction: column; gap: 8px; }
+  .usage-bar-row { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .usage-bar-label { flex: 0 0 38px; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .usage-bar-name { flex: 0 0 170px; color: var(--fg-2); font-weight: 560; overflow: hidden; text-overflow: ellipsis; }
+  .usage-bar-track { flex: 1; height: 9px; border-radius: 999px; background: color-mix(in srgb, var(--fg) 8%, transparent); overflow: hidden; min-width: 40px; }
+  .usage-bar-fill { height: 100%; border-radius: 999px; transition: width 300ms var(--ease); }
+  .usage-bar-val { flex: none; min-width: 74px; text-align: right; font-size: 11.5px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .usage-bar-val small { font-size: 10.5px; font-weight: 500; color: var(--muted); }
+
+  .usage-token-panel { margin-bottom: 10px; }
+  .usage-stack { display: flex; height: 14px; border-radius: 999px; overflow: hidden; background: var(--line); gap: 1px; }
+  .usage-stack-seg { min-width: 2px; transition: width 300ms var(--ease); }
+  .usage-stack-empty { flex: 1; }
+
+  @media (max-width: 960px) {
+    .usage-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .usage-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 640px) {
+    .usage-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .usage-bar-name { flex-basis: 96px; }
+  }

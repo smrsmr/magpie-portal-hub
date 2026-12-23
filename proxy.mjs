@@ -32,6 +32,140 @@ const MODELS_CACHE_MS = process.env.PORTAL_HUB_MODELS_CACHE_MS !== undefined
   : 5000;
 let modelsRawCache = null;
 
+// ---------- 并发观测 ----------
+// 记录当前在途请求（已通过鉴权、尚未完成响应），并保留历史峰值与时间线采样，
+// 供页面快照 / 独立面板展示并发情况。
+const CONCURRENCY_SAMPLE_MS = Math.max(500, Number(process.env.PORTAL_HUB_CONCURRENCY_SAMPLE_MS) || 2000);
+const CONCURRENCY_IDLE_SAMPLE_MS = Math.max(CONCURRENCY_SAMPLE_MS, Number(process.env.PORTAL_HUB_CONCURRENCY_IDLE_SAMPLE_MS) || 30000);
+const CONCURRENCY_HISTORY_MAX = Math.max(10, Number(process.env.PORTAL_HUB_CONCURRENCY_HISTORY_MAX) || 900);
+const activeRequests = new Map();
+const concurrencyState = {
+  seq: 0,
+  peak: 0,
+  peakAt: null,
+  total: 0,
+  completed: 0,
+  samples: [],
+  timer: null,
+};
+
+function resetConcurrencyState() {
+  activeRequests.clear();
+  concurrencyState.peak = 0;
+  concurrencyState.peakAt = null;
+  concurrencyState.total = 0;
+  concurrencyState.completed = 0;
+  concurrencyState.samples = [];
+}
+
+export function beginActive(info = {}) {
+  const id = ++concurrencyState.seq;
+  const now = Number(info.startedAt) || Date.now();
+  const entry = {
+    id,
+    keyId: info.keyId || null,
+    keyName: info.keyName || "",
+    model: info.model || "",
+    path: info.path || "",
+    ip: info.ip || "",
+    startedAt: now,
+  };
+  activeRequests.set(id, entry);
+  concurrencyState.total += 1;
+  if (activeRequests.size > concurrencyState.peak) {
+    concurrencyState.peak = activeRequests.size;
+    concurrencyState.peakAt = now;
+  }
+  // 活跃数变化时立即落点，保证趋势图即时反映并发升降
+  sampleConcurrency(now);
+  let ended = false;
+  return {
+    id,
+    update(patch = {}) {
+      if (ended || !patch || typeof patch !== "object") return;
+      for (const k of ["keyName", "model", "path", "ip"]) {
+        if (patch[k] !== undefined && patch[k] !== null) entry[k] = String(patch[k]);
+      }
+    },
+    end() {
+      if (ended) return false;
+      ended = true;
+      if (activeRequests.delete(id)) {
+        concurrencyState.completed += 1;
+        sampleConcurrency(Date.now());
+        return true;
+      }
+      return false;
+    },
+  };
+}
+
+export function sampleConcurrency(now = Date.now()) {
+  const active = activeRequests.size;
+  const last = concurrencyState.samples[concurrencyState.samples.length - 1];
+  // 空闲时降低采样频率：只在状态变化或超过空闲间隔时落点，避免无谓的快照刷新
+  if (active === 0 && last && last.active === 0 && now - last.t < CONCURRENCY_IDLE_SAMPLE_MS) {
+    return null;
+  }
+  const sample = { t: now, active };
+  concurrencyState.samples.push(sample);
+  if (concurrencyState.samples.length > CONCURRENCY_HISTORY_MAX) {
+    concurrencyState.samples.splice(0, concurrencyState.samples.length - CONCURRENCY_HISTORY_MAX);
+  }
+  return sample;
+}
+
+function startConcurrencySampler() {
+  if (concurrencyState.timer) return;
+  sampleConcurrency();
+  concurrencyState.timer = setInterval(() => sampleConcurrency(), CONCURRENCY_SAMPLE_MS);
+  try { if (concurrencyState.timer.unref) concurrencyState.timer.unref(); } catch {}
+}
+
+function stopConcurrencySampler() {
+  if (!concurrencyState.timer) return;
+  try { clearInterval(concurrencyState.timer); } catch {}
+  concurrencyState.timer = null;
+}
+
+export function getConcurrencyStatus() {
+  const list = [...activeRequests.values()].map((r) => ({
+    id: r.id,
+    keyId: r.keyId,
+    keyName: r.keyName,
+    model: r.model,
+    path: r.path,
+    ip: r.ip,
+    startedAt: r.startedAt,
+  }));
+  const byKeyMap = new Map();
+  const byModelMap = new Map();
+  for (const r of list) {
+    const kn = r.keyName || "(未命名密钥)";
+    byKeyMap.set(kn, (byKeyMap.get(kn) || 0) + 1);
+    const mn = r.model || "(未指定模型)";
+    byModelMap.set(mn, (byModelMap.get(mn) || 0) + 1);
+  }
+  const sortCounts = (map, field) => [...map.entries()]
+    .map(([name, count]) => ({ [field]: name, count }))
+    .sort((a, b) => b.count - a.count || String(a[field]).localeCompare(String(b[field])));
+  const samples = concurrencyState.samples.map((s) => ({ t: s.t, active: s.active }));
+  const windowPeak = samples.reduce((m, s) => Math.max(m, Number(s.active) || 0), 0);
+  return {
+    active: list.length,
+    peak: concurrencyState.peak,
+    peakAt: concurrencyState.peakAt,
+    windowPeak,
+    total: concurrencyState.total,
+    completed: concurrencyState.completed,
+    intervalMs: CONCURRENCY_SAMPLE_MS,
+    samples,
+    list,
+    byKey: sortCounts(byKeyMap, "keyName"),
+    byModel: sortCounts(byModelMap, "model"),
+  };
+}
+
 let proxyServer = null;
 let lanProxyServer = null;
 let lanProxyError = null;
@@ -357,6 +491,10 @@ function createProxyServer() {
 
 export function startProxy(attempt = 0) {
   if (proxyServer) return;
+  if (attempt === 0) {
+    resetConcurrencyState();
+    startConcurrencySampler();
+  }
   if (retryTimer) {
     try { clearTimeout(retryTimer); } catch {}
     retryTimer = null;
@@ -494,15 +632,39 @@ async function handleRequest(req, res) {
       return;
     }
     const keyInfo = auth.key;
+    const activeSlot = beginActive({
+      keyId: keyInfo.id,
+      keyName: keyInfo.name,
+      model: "",
+      path: url.pathname,
+      ip,
+      startedAt,
+    });
+    let activeReleased = false;
+    const releaseActive = () => {
+      if (activeReleased) return;
+      activeReleased = true;
+      activeSlot.end();
+    };
 
     // GET /v1/models：返回按当前权限过滤后的模型列表
     if (req.method === "GET" && url.pathname === "/v1/models") {
-      await handleModelsList(req, res, { keyInfo, ua, ip, startedAt, rawPath, pathFixed });
+      try {
+        await handleModelsList(req, res, { keyInfo, ua, ip, startedAt, rawPath, pathFixed });
+      } finally {
+        releaseActive();
+      }
       return;
     }
 
     // 缓冲请求体（为了读 model 做白名单校验；转发时再发出去）
-    const bodyRead = await readBody(req);
+    let bodyRead;
+    try {
+      bodyRead = await readBody(req);
+    } catch (e) {
+      releaseActive();
+      throw e;
+    }
     if (bodyRead.aborted) {
       // 客户端在上传阶段就断开：记为 499，不把不完整 body 转发给网关
       recordCall({
@@ -511,6 +673,7 @@ async function handleRequest(req, res) {
         ...(pathFixed ? { rawPath, pathFixed: true } : {}),
         aborted: "client", phase: "upload",
       });
+      releaseActive();
       return;
     }
     if (bodyRead.tooLarge) {
@@ -522,6 +685,7 @@ async function handleRequest(req, res) {
       });
       sendJson(res, 413, { error: { message: "请求体超过 5 MB 上限", type: "request_too_large" } });
       try { req.destroy(); } catch {}
+      releaseActive();
       return;
     }
     let bodyBuf = bodyRead.body;
@@ -550,8 +714,10 @@ async function handleRequest(req, res) {
     if (needsModelCheck && model && !isModelAllowedForKey(model, keyInfo)) {
       recordCall({ keyId: keyInfo.id, keyName: keyInfo.name, model, ...aliasMeta, status: 403, ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname });
       sendJson(res, 403, { error: { message: `模型 ${model}${aliasApplied ? `（别名 ${requestedModel}）` : ""} 未在 Portal Hub 白名单中。请在插件面板勾选允许的模型。`, type: "model_not_allowed" } });
+      releaseActive();
       return;
     }
+    activeSlot.update({ model });
 
     // ③ 裸转发到网关 3425
     //    去掉 portal-hub key 头，换成网关期望的形式（localhost 不强制，但保持干净）
@@ -578,9 +744,11 @@ async function handleRequest(req, res) {
 
     let done = false;
     let clientGone = false;
+    let fwdReq = null;
     const finish = (entry) => {
       if (done) return;
       done = true;
+      releaseActive();
       try {
         recordCall({
           keyId: keyInfo.id, keyName: keyInfo.name, model, ...aliasMeta,
@@ -598,7 +766,8 @@ async function handleRequest(req, res) {
     };
     res.on("close", onClientClose);
 
-    const fwdReq = httpRequest(
+    try {
+      fwdReq = httpRequest(
       { host: GATEWAY_HOST, port: GATEWAY_PORT, method: req.method, path: url.pathname + url.search, headers: fwdHeaders, agent: getGatewayAgent(), timeout: UPSTREAM_TIMEOUT_MS },
       (fwdRes) => {
         if (done) { try { fwdRes.resume(); } catch {} return; }
@@ -642,6 +811,11 @@ async function handleRequest(req, res) {
         });
       }
     );
+    } catch (e) {
+      finish({ status: 502, error: e?.message });
+      if (!clientGone) sendJson(res, 502, { error: { message: `转发到 Magpie 网关失败: ${e?.message}`, type: "bad_gateway" } });
+      return;
+    }
 
     fwdReq.on("timeout", () => {
       try { log(`转发网关超时（${UPSTREAM_TIMEOUT_MS}ms 无数据）`); } catch {}
@@ -676,6 +850,8 @@ export function stopProxy() {
     gatewayAgent = null;
   }
   stopLanProxy();
+  stopConcurrencySampler();
+  activeRequests.clear();
   modelsRawCache = null;
   proxyAttempt = 0;
   proxyError = null;

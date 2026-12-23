@@ -21,7 +21,7 @@ import os from "node:os";
 
 import { tunnelState, PROXY_PORT, cfStatus, cfBin, CF_INSTALL_PATH, CF_PROXY } from "./tunnel.mjs";
 import { gradioStatus } from "./gradio.mjs";
-import { getProxyStatus, startLanProxy, stopLanProxy } from "./proxy.mjs";
+import { getProxyStatus, startLanProxy, stopLanProxy, getConcurrencyStatus } from "./proxy.mjs";
 import { loadConfig, saveConfig, scanModels, ctxLabel, findStaleModels, pruneAllowedModels } from "./models.mjs";
 import { listKeys, createKey, regenerateKey, renameKey, deleteKey, setKeyIcon, revealKey, setKeyPolicy } from "./keys.mjs";
 import { recentCalls, clearRequests, installIcon, setAgentIcon, renameAgent, filterCalls, summarizeCalls, toCsv } from "./requests.mjs";
@@ -358,6 +358,7 @@ async function handleApi(req, res, url) {
       lan: getLanStatus(),
       config: { permanentDomain: cfg.permanentDomain, enforceWhitelist: cfg.enforceWhitelist, tunnelMode: cfg.tunnelMode, modelAliases: cfg.modelAliases || {}, lanProxy: cfg.lanProxy === true, ipAllowlist: cfg.ipAllowlist || [], corsEnabled: cfg.corsEnabled === true },
       keys: listKeys(),
+      concurrency: getConcurrencyStatus(),
     });
   }
 
@@ -1411,6 +1412,26 @@ input[type="checkbox"] {
 
 .stats { display: flex; gap: 22px; margin: 2px 0 12px; flex-wrap: wrap; }
 
+.conc-chart-wrap { margin: 4px 0 10px; }
+.conc-chart { display: block; width: 100%; height: 120px; }
+.conc-chart .conc-area { fill: var(--accent); opacity: .14; pointer-events: none; }
+.conc-chart .conc-line { fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linejoin: round; pointer-events: none; }
+.conc-chart .conc-empty { fill: var(--muted); font-size: 12px; }
+.conc-list { display: flex; flex-direction: column; gap: 6px; }
+.conc-item {
+  display: grid; grid-template-columns: minmax(80px, 1fr) minmax(100px, 1.4fr) minmax(100px, 1.4fr) minmax(80px, 1fr) 56px;
+  gap: 8px; align-items: center; padding: 7px 10px; border: 1px solid var(--line);
+  border-radius: 9px; background: var(--card); font-size: 12px;
+}
+.conc-item .conc-key { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conc-item .conc-model, .conc-item .conc-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conc-item .conc-ip { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conc-item .conc-elapsed { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+@media (max-width: 640px) {
+  .conc-item { grid-template-columns: 1fr 1fr 48px; }
+  .conc-item .conc-path, .conc-item .conc-ip { display: none; }
+}
+
 .stat b {
   display: block;
   font-size: 28px;
@@ -1857,7 +1878,28 @@ input[type="checkbox"] {
       </div>
     </section>
 
-    <!-- ⑤ 日志 -->
+    <!-- ⑤ 并发情况 -->
+    <section class="card" aria-labelledby="h-concurrency">
+      <div class="card-head">
+        <h2 id="h-concurrency"><i class="dot" id="conc-dot"></i>并发情况</h2>
+        <span class="spacer"></span>
+        <span class="badge" id="conc-badge">空闲</span>
+      </div>
+      <p class="hint" style="margin-bottom:10px">实时统计经过 Portal Hub 的在途请求（已通过鉴权、尚未完成响应），保留历史峰值与最近 30 分钟采样。</p>
+      <div class="stats">
+        <div class="stat"><b id="conc-active">0</b><span>当前并发</span></div>
+        <div class="stat"><b id="conc-peak">0</b><span>历史峰值</span></div>
+        <div class="stat"><b id="conc-window-peak">0</b><span>窗口峰值</span></div>
+        <div class="stat"><b id="conc-total">0</b><span>累计请求</span></div>
+        <div class="stat"><b id="conc-done">0</b><span>已完成</span></div>
+      </div>
+      <div class="conc-chart-wrap">
+        <svg class="conc-chart" id="conc-chart" viewBox="0 0 900 120" preserveAspectRatio="none" role="img" aria-label="最近并发趋势"></svg>
+      </div>
+      <div class="conc-list" id="conc-list"></div>
+    </section>
+
+    <!-- ⑥ 日志 -->
     <section class="card" aria-labelledby="h-logs">
       <div class="log-toolbar">
         <h2 id="h-logs">日志</h2>
@@ -2268,6 +2310,66 @@ input[type="checkbox"] {
     if (hint) hint.textContent = h;
   }
 
+  function renderConcurrency(c) {
+    c = c || {};
+    const list = Array.isArray(c.list) ? c.list : [];
+    const active = Number(c.active) || 0;
+    const badge = $("conc-badge");
+    if (badge) {
+      badge.className = "badge" + (active > 0 ? " ok" : "");
+      badge.textContent = active > 0 ? "实时 · " + active + " 并发" : "空闲";
+    }
+    const dot = $("conc-dot");
+    if (dot) dot.className = "dot" + (active > 0 ? " ok" : "");
+    if ($("conc-active")) $("conc-active").textContent = String(active);
+    if ($("conc-peak")) $("conc-peak").textContent = String(Number(c.peak) || 0);
+    if ($("conc-window-peak")) $("conc-window-peak").textContent = String(Number(c.windowPeak) || 0);
+    if ($("conc-total")) $("conc-total").textContent = String(Number(c.total) || 0);
+    if ($("conc-done")) $("conc-done").textContent = String(Number(c.completed) || 0);
+
+    const svg = $("conc-chart");
+    if (svg) {
+      const samples = Array.isArray(c.samples) ? c.samples : [];
+      const cutoff = Date.now() - 30 * 60 * 1000;
+      const pts = samples.filter((x) => x && Number(x.t) >= cutoff);
+      const W = 900, H = 120, P = 6;
+      if (!pts.length) {
+        svg.innerHTML = '<text x="450" y="66" text-anchor="middle" class="conc-empty">暂无采样数据</text>';
+      } else {
+        const maxV = Math.max(1, ...pts.map((x) => Number(x.active) || 0));
+        const step = W / Math.max(1, pts.length - 1);
+        const coords = pts.map((x, i) => ({
+          x: pts.length === 1 ? W / 2 : i * step,
+          y: P + (1 - (Number(x.active) || 0) / maxV) * (H - P * 2),
+        }));
+        let line = "M " + coords[0].x.toFixed(1) + " " + coords[0].y.toFixed(1);
+        for (let i = 1; i < coords.length; i++) {
+          line += " H " + coords[i].x.toFixed(1) + " V " + coords[i].y.toFixed(1);
+        }
+        const area = line + " L " + coords[coords.length - 1].x.toFixed(1) + " " + (H - P) +
+          " L " + coords[0].x.toFixed(1) + " " + (H - P) + " Z";
+        svg.innerHTML = '<path class="conc-area" d="' + area + '"/><path class="conc-line" d="' + line + '"/>';
+      }
+    }
+
+    const box = $("conc-list");
+    if (!box) return;
+    if (!list.length) {
+      box.innerHTML = '<div class="hint">当前没有活跃请求。</div>';
+      return;
+    }
+    box.innerHTML = list.slice(0, 8).map(function (r) {
+      const elapsed = Math.max(0, Math.round((Date.now() - (Number(r.startedAt) || Date.now())) / 1000));
+      return '<div class="conc-item">' +
+        '<span class="conc-key">' + esc(r.keyName || "未命名密钥") + '</span>' +
+        '<span class="conc-model mono">' + esc(r.model || "—") + '</span>' +
+        '<span class="conc-path mono">' + esc(r.path || "—") + '</span>' +
+        '<span class="conc-ip">' + esc(r.ip || "—") + '</span>' +
+        '<span class="conc-elapsed">' + elapsed + 's</span>' +
+        '</div>';
+    }).join("") + (list.length > 8 ? '<div class="hint">另有 ' + (list.length - 8) + ' 个活跃请求…</div>' : "");
+  }
+
   async function refresh() {
     const s = await (await fetch("/api/state")).json();
     const mode = s.tunnel.mode || "auto";
@@ -2330,6 +2432,7 @@ input[type="checkbox"] {
 
     $("pd-input").value = s.config.permanentDomain || "";
     renderService(s.service);
+    renderConcurrency(s.concurrency);
     if (activeUrl) qr($("t-qr"), activeUrl + "/v1");
     else $("t-qr").innerHTML = "";
     const qrWrap = $("t-qr-wrap");

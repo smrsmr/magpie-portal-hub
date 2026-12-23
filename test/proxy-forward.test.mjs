@@ -13,6 +13,7 @@ process.env.HOME = tempHome;
 process.env.PORTAL_HUB_NO_TUNNEL = "1";
 process.env.PORTAL_HUB_PROXY_RETRY_MS = "50";
 process.env.PORTAL_HUB_UPSTREAM_TIMEOUT_MS = "5000";
+process.env.PORTAL_HUB_CONCURRENCY_SAMPLE_MS = "500";
 
 let gatewayConnections = 0;
 let slowResponse = false;
@@ -251,8 +252,47 @@ test("client disconnect is recorded as 499 instead of 502", async () => {
     setTimeout(() => { try { req.destroy(); } catch {} resolve(); }, 120);
   });
 
-  const row = await waitForLog((r) => r.aborted === "client");
+  const row = await waitForLog((r) => r.aborted === "client" && r.path === "/v1/slow");
   assert.ok(row, "客户端断开应记录 aborted=client");
   assert.equal(row.status, 499);
   assert.ok(slowResponse);
+});
+
+test("concurrency tracking counts in-flight requests, keeps peak, and releases on completion", async () => {
+  // 等待上一个用例的断开事件收尾
+  const idleDeadline = Date.now() + 1000;
+  while (proxy.getConcurrencyStatus().active > 0 && Date.now() < idleDeadline) {
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  const before = proxy.getConcurrencyStatus();
+  const baselineDone = before.completed;
+  assert.equal(before.active, 0, "空闲时应无在途请求");
+
+  const inflight = [
+    proxyRequest("/v1/slow"),
+    proxyRequest("/v1/slow"),
+    proxyRequest("/v1/slow"),
+  ];
+  // 等待三个请求都进入在途状态
+  const deadline = Date.now() + 800;
+  let mid = null;
+  while (Date.now() < deadline) {
+    mid = proxy.getConcurrencyStatus();
+    if (mid.active >= 3) break;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  assert.ok(mid, "应能读取并发状态");
+  assert.equal(mid.active, 3, "三个慢请求应同时计入在途并发");
+  assert.ok(mid.peak >= 3, "峰值应至少为 3");
+  assert.equal(mid.list.length, 3);
+  assert.ok(mid.list.every((r) => r.keyName === "转发测试" && r.path === "/v1/slow"));
+  assert.ok(mid.byKey.some((k) => k.keyName === "转发测试" && k.count === 3));
+  assert.equal(mid.total, before.total + 3);
+
+  const results = await Promise.all(inflight);
+  assert.ok(results.every((r) => r.status === 200));
+  const after = proxy.getConcurrencyStatus();
+  assert.equal(after.active, 0, "请求完成后应释放并发计数");
+  assert.equal(after.completed, baselineDone + 3);
+  assert.ok(after.samples.length > 0, "应持续记录并发采样");
 });

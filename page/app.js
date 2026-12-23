@@ -90,6 +90,7 @@
     secretCopied: false,
     renderNeeded: false,
     netRange: 60,
+    concRange: 300,
   };
 
   // ---------- DOM / 通用 ----------
@@ -179,6 +180,25 @@
     if (!Number.isFinite(n) || n < 0) return "—";
     if (n >= 1000) return (n / 1000).toFixed(n >= 10000 ? 0 : 2) + "s";
     return Math.round(n) + "ms";
+  }
+
+  function fmtInt(n) {
+    const v = Math.round(Number(n) || 0);
+    return v.toLocaleString("zh-CN");
+  }
+
+  function fmtCompact(n) {
+    const v = Number(n) || 0;
+    const abs = Math.abs(v);
+    if (abs >= 1e8) return (v / 1e8).toFixed(2) + " 亿";
+    if (abs >= 1e4) return (v / 1e4).toFixed(abs >= 1e6 ? 0 : 1) + " 万";
+    return fmtInt(v);
+  }
+
+  function svgNode(tag, attrs) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    if (attrs) for (const k of Object.keys(attrs)) node.setAttribute(k, attrs[k]);
+    return node;
   }
 
   function toast(msg) {
@@ -633,6 +653,7 @@
     const metaItems = [
       perms ? "永久域名" : isGradio ? "Gradio 隧道" : "临时隧道",
       "反代 3486 " + (proxy.running ? "运行中" : "停止"),
+      "并发 " + ((s.concurrency && s.concurrency.active) || 0),
       "密钥 " + ((s.keys && s.keys.length) || 0),
       "已选模型 " + ((cfg.allowedModels && cfg.allowedModels.length) || 0),
     ];
@@ -1065,6 +1086,329 @@
     svg.addEventListener("mouseleave", resetDot);
   }
 
+  function buildConcurrencyCard(s) {
+    const c = s.concurrency || {};
+    const all = Array.isArray(c.samples) ? c.samples : [];
+    const range = state.concRange || 300;
+    const now = Date.now();
+    const windowStart = now - range * 1000;
+    const list = all.filter((x) => x && Number(x.t) >= windowStart);
+    const intervalSec = Math.max(1, Math.round(Number(c.intervalMs || 2000) / 1000));
+    const activeList = Array.isArray(c.list) ? c.list : [];
+    const active = Number(c.active) || 0;
+
+    const card = el("section", "card net-card conc-card");
+    const head = el("div", "card-head");
+    const headLeft = el("div");
+    const title = el("h2", "card-title");
+    append(title, icon("activity"), " 请求并发 · 实时");
+    append(headLeft, title, el("p", "card-sub", "每 " + intervalSec + " 秒采样 · " + rangeLabel(range) + " · 统计在途请求"));
+    const headRight = el("div", "net-head-right");
+    const livePill = active > 0 ? pill("实时 · " + active + " 并发", "ok", "pulse") : pill("空闲", "");
+    const seg = el("div", "seg-mini");
+    seg.setAttribute("role", "group");
+    seg.setAttribute("aria-label", "并发图表时间范围");
+    for (const r of [60, 300, 900]) {
+      const b = el("button", "seg-chip" + (state.concRange === r ? " on" : ""), r === 60 ? "60s" : r === 300 ? "5m" : "15m");
+      b.type = "button";
+      b.addEventListener("click", () => { state.concRange = r; render(); });
+      seg.append(b);
+    }
+    headRight.append(livePill, seg);
+    head.append(headLeft, headRight);
+    card.append(head);
+
+    const summary = el("div", "net-summary");
+    const nowBox = el("div", "net-now");
+    nowBox.append(el("span", "net-now-label", "当前并发"));
+    const nowVal = el("b");
+    append(nowVal, String(active), el("small", null, "个"));
+    nowBox.append(nowVal);
+    const metrics = el("div", "net-metrics");
+    const addMetric = (label, val) => {
+      const d = el("div");
+      append(d, el("span", null, label), el("b", null, val));
+      metrics.append(d);
+    };
+    addMetric("历史峰值", String(Number(c.peak) || 0));
+    addMetric("窗口峰值", String(Number(c.windowPeak) || 0));
+    addMetric("累计请求", String(Number(c.total) || 0));
+    addMetric("已完成", String(Number(c.completed) || 0));
+    const legend = el("div", "net-legend");
+    legend.append(el("span", "net-updated", list.length ? "最近采样 " + agoText(list[list.length - 1].t) : "等待采样"));
+    summary.append(nowBox, metrics, legend);
+    card.append(summary);
+
+    const wrap = el("div", "net-chart-wrap conc-chart-wrap");
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "net-chart conc-chart");
+    svg.setAttribute("viewBox", "0 0 900 140");
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "请求并发趋势图");
+    const W = 900, H = 140, L = 42, R = 12, T = 12, B = 18;
+    const plotW = Math.max(1, W - L - R);
+    const plotH = Math.max(1, H - T - B);
+    const maxV = Math.max(1, ...list.map((x) => Number(x.active) || 0));
+    const yMax = Math.max(2, Math.ceil(maxV * 1.15));
+    const y = (v) => T + (1 - Math.min(yMax, Math.max(0, v)) / yMax) * plotH;
+    let grid = "";
+    for (const v of [0, Math.round(yMax / 2), yMax]) {
+      const yy = y(v);
+      grid += '<line class="conc-grid-line" x1="' + L + '" y1="' + yy.toFixed(1) + '" x2="' + (W - R) + '" y2="' + yy.toFixed(1) + '"/>' +
+        '<text class="conc-grid-label" x="' + (L - 8) + '" y="' + (yy + 3.5).toFixed(1) + '" text-anchor="end">' + v + '</text>';
+    }
+    let paths = "";
+    if (list.length) {
+      const coords = list.map((sample) => {
+        const ratio = Math.max(0, Math.min(1, (Number(sample.t) - windowStart) / (range * 1000)));
+        return { x: L + ratio * plotW, y: y(Number(sample.active) || 0) };
+      });
+      let line = "M " + coords[0].x.toFixed(1) + " " + coords[0].y.toFixed(1);
+      for (let i = 1; i < coords.length; i++) {
+        line += " H " + coords[i].x.toFixed(1) + " V " + coords[i].y.toFixed(1);
+      }
+      line += " H " + (L + plotW).toFixed(1);
+      const area = line + " V " + (H - B) + " H " + coords[0].x.toFixed(1) + " Z";
+      const last = coords[coords.length - 1];
+      paths = '<path class="conc-area" d="' + area + '"/>' +
+        '<path class="conc-line" d="' + line + '"/>' +
+        '<circle class="conc-dot" cx="' + last.x.toFixed(1) + '" cy="' + last.y.toFixed(1) + '" r="4"/>';
+    } else {
+      paths = '<text class="conc-grid-label" x="' + (L + plotW / 2) + '" y="' + (T + plotH / 2) + '" text-anchor="middle">暂无并发采样，等待请求…</text>';
+    }
+    svg.innerHTML = '<g>' + grid + '</g>' + paths;
+    wrap.append(svg);
+    const axis = el("div", "net-axis-x");
+    const axisLabels = range === 300
+      ? ["5 分钟前", "2.5 分钟前", "现在"]
+      : range === 900
+        ? ["15 分钟前", "7.5 分钟前", "现在"]
+        : ["60 秒前", "30 秒前", "现在"];
+    axis.append(el("span", null, axisLabels[0]), el("span", null, axisLabels[1]), el("span", null, axisLabels[2]));
+    wrap.append(axis);
+    card.append(wrap);
+
+    const listBox = el("div", "conc-list");
+    if (!activeList.length) {
+      listBox.append(el("div", "empty", "当前没有活跃请求"));
+    } else {
+      activeList.slice(0, 6).forEach((r, idx) => {
+        const row = el("div", "list-row");
+        const iconCls = ["grad-orange", "grad-blue", "grad-purple"][idx % 3];
+        row.append(el("div", "row-icon " + iconCls, (r.keyName || "?").slice(0, 1)));
+        const main = el("div", "row-main");
+        const titleRow = el("div", "row-title");
+        append(titleRow, r.keyName || "未命名密钥", pill(r.model || "解析中", r.model ? "blue" : ""));
+        const elapsed = Math.max(0, Math.round((now - Number(r.startedAt || now)) / 1000));
+        append(main, titleRow, el("div", "row-sub", (r.path || "—") + " · " + (r.ip || "—")));
+        const side = el("div", "row-side");
+        append(side, el("span", "num", elapsed + "s"), el("span", "time", "进行中"));
+        row.append(main, side);
+        listBox.append(row);
+      });
+      if (activeList.length > 6) listBox.append(el("div", "hint", "另有 " + (activeList.length - 6) + " 个活跃请求"));
+    }
+    card.append(listBox);
+
+    if (Array.isArray(c.byKey) && c.byKey.length) {
+      card.append(el("p", "hint", "按密钥：" + c.byKey.slice(0, 3).map((k) => (k.keyName || "—") + " " + k.count).join(" · ")));
+    }
+    if (Array.isArray(c.byModel) && c.byModel.length) {
+      card.append(el("p", "hint", "按模型：" + c.byModel.slice(0, 3).map((m) => (m.model || "—") + " " + m.count).join(" · ")));
+    }
+    return card;
+  }
+
+  function buildUsageCard(s) {
+    const agg = (s.stats && s.stats.aggregate) || {};
+    const total = Math.max(0, Number(agg.total) || 0);
+    const errors = Math.max(0, Number(agg.errors) || 0);
+    const canceled = Math.max(0, Number(agg.canceled) || 0);
+    const success = Math.max(0, total - errors - canceled);
+    const windowHours = Number(agg.windowHours) || 24;
+    const inTokens = Math.max(0, Number(agg.inTokens) || 0);
+    const outTokens = Math.max(0, Number(agg.outTokens) || 0);
+    const totalTokens = inTokens + outTokens;
+    const avgMs = Number(agg.avgMs) || 0;
+    const p50 = Number(agg.p50) || 0;
+    const p95 = Number(agg.p95) || 0;
+    const p99 = Number(agg.p99) || 0;
+    const errorRate = Number(agg.errorRate) || 0;
+    const canceledRate = Number(agg.canceledRate) || 0;
+    const pctOf = (v) => total > 0 ? Math.round((v / total) * 1000) / 10 : 0;
+
+    const card = el("section", "card usage-card");
+    const head = el("div", "card-head");
+    const headLeft = el("div");
+    const title = el("h2", "card-title");
+    append(title, icon("activity"), " 用量统计");
+    append(headLeft, title, el("p", "card-sub", "最近 " + windowHours + " 小时 · 共 " + fmtInt(total) + " 次请求"));
+    head.append(headLeft, pill("最近 " + windowHours + " 小时", ""));
+    card.append(head);
+
+    if (!total) {
+      card.append(el("div", "empty", "最近 " + windowHours + " 小时暂无请求记录"));
+      return card;
+    }
+
+    // ---- KPI 磁贴 ----
+    const kpis = el("div", "usage-kpis");
+    const addKpi = (label, value, sub, tone, tip) => {
+      const t = el("div", "usage-kpi" + (tone ? " " + tone : ""));
+      append(t, el("span", "usage-kpi-label", label), el("b", "usage-kpi-value", value), el("span", "usage-kpi-sub", sub || ""));
+      if (tip) t.title = tip;
+      kpis.append(t);
+    };
+    addKpi("请求数", fmtCompact(total), "成功 " + fmtCompact(success), "tone-blue", fmtInt(total) + " 次请求");
+    addKpi("错误率", errorRate + "%", errors ? errors + " 次错误" : "无错误", errors ? "tone-red" : "tone-green");
+    addKpi("客户端取消", fmtCompact(canceled), canceledRate + "%", canceled ? "tone-orange" : "tone-green", fmtInt(canceled) + " 次取消");
+    addKpi("P50 延迟", fmtMs(p50), "平均 " + fmtMs(avgMs), "tone-green");
+    addKpi("P95 延迟", fmtMs(p95), "P99 " + fmtMs(p99), p95 >= 10000 ? "tone-orange" : "tone-purple");
+    addKpi("Token 总量", fmtCompact(totalTokens), "入 " + fmtCompact(inTokens) + " · 出 " + fmtCompact(outTokens), "tone-purple", "输入 " + fmtInt(inTokens) + " · 输出 " + fmtInt(outTokens));
+    card.append(kpis);
+
+    // ---- 第一行图表：结果构成环形图 + 延迟分位条形图 ----
+    const row1 = el("div", "usage-grid");
+
+    const donutPanel = el("div", "usage-panel");
+    donutPanel.append(el("h3", "usage-panel-title", "结果构成"));
+    const donutWrap = el("div", "usage-donut-wrap");
+    const donut = el("div", "usage-donut");
+    const R = 44, CX = 60, CY = 60, CIRC = 2 * Math.PI * R;
+    const segs = [
+      { label: "成功", value: success, color: "var(--green)" },
+      { label: "错误", value: errors, color: "var(--red)" },
+      { label: "客户端取消", value: canceled, color: "var(--orange)" },
+    ];
+    const dSvg = svgNode("svg", { viewBox: "0 0 120 120", role: "img", "aria-label": "请求结果构成环形图" });
+    dSvg.append(svgNode("circle", { cx: CX, cy: CY, r: R, class: "usage-donut-track" }));
+    let acc = 0;
+    for (const seg of segs) {
+      if (seg.value <= 0) continue;
+      const len = (seg.value / total) * CIRC;
+      const c = svgNode("circle", {
+        cx: CX, cy: CY, r: R, class: "usage-donut-seg", stroke: seg.color,
+        "stroke-dasharray": len.toFixed(2) + " " + Math.max(0, CIRC - len).toFixed(2),
+        "stroke-dashoffset": (-acc).toFixed(2),
+        transform: "rotate(-90 60 60)",
+      });
+      dSvg.append(c);
+      acc += len;
+    }
+    donut.append(dSvg);
+    const donutCenter = el("div", "usage-donut-center");
+    append(donutCenter, el("b", null, fmtCompact(total)), el("span", null, "请求"));
+    donut.append(donutCenter);
+    const legend = el("div", "usage-legend");
+    for (const seg of segs) {
+      const item = el("div", "usage-legend-item");
+      const dot = el("i", "usage-legend-dot");
+      dot.style.background = seg.color;
+      append(item, dot, el("span", "usage-legend-name", seg.label), el("b", null, fmtInt(seg.value)), el("em", null, pctOf(seg.value) + "%"));
+      legend.append(item);
+    }
+    donutWrap.append(donut, legend);
+    donutPanel.append(donutWrap);
+    row1.append(donutPanel);
+
+    const latPanel = el("div", "usage-panel");
+    latPanel.append(el("h3", "usage-panel-title", "延迟分位"));
+    const latList = el("div", "usage-bars");
+    const latMax = Math.max(1, p99, p95, p50, avgMs);
+    const latItems = [
+      { label: "平均", v: avgMs, color: "var(--muted)" },
+      { label: "P50", v: p50, color: "var(--blue)" },
+      { label: "P95", v: p95, color: "var(--orange)" },
+      { label: "P99", v: p99, color: "var(--red)" },
+    ];
+    for (const it of latItems) {
+      const row = el("div", "usage-bar-row");
+      row.append(el("span", "usage-bar-label", it.label));
+      const track = el("div", "usage-bar-track");
+      const fill = el("div", "usage-bar-fill");
+      fill.style.width = (it.v > 0 ? Math.max(2, (it.v / latMax) * 100) : 0) + "%";
+      fill.style.background = it.color;
+      track.append(fill);
+      row.append(track, el("b", "usage-bar-val", fmtMs(it.v)));
+      latList.append(row);
+    }
+    latPanel.append(latList);
+    row1.append(latPanel);
+    card.append(row1);
+
+    // ---- Token 用量堆叠条 ----
+    const tokenPanel = el("div", "usage-panel usage-token-panel");
+    tokenPanel.append(el("h3", "usage-panel-title", "Token 用量"));
+    const tokenBar = el("div", "usage-stack");
+    const tokenSegs = [
+      { label: "输入 Token", value: inTokens, color: "var(--blue)" },
+      { label: "输出 Token", value: outTokens, color: "var(--purple)" },
+    ];
+    for (const seg of tokenSegs) {
+      if (seg.value <= 0) continue;
+      const elSeg = el("div", "usage-stack-seg");
+      elSeg.style.width = ((seg.value / totalTokens) * 100) + "%";
+      elSeg.style.background = seg.color;
+      elSeg.title = seg.label + " " + fmtInt(seg.value);
+      tokenBar.append(elSeg);
+    }
+    if (!tokenBar.childNodes.length) tokenBar.append(el("div", "usage-stack-empty"));
+    tokenPanel.append(tokenBar);
+    const tokenLegend = el("div", "usage-legend usage-legend-row");
+    for (const seg of tokenSegs) {
+      const item = el("div", "usage-legend-item");
+      const dot = el("i", "usage-legend-dot");
+      dot.style.background = seg.color;
+      const pct = totalTokens > 0 ? Math.round((seg.value / totalTokens) * 1000) / 10 : 0;
+      append(item, dot, el("span", "usage-legend-name", seg.label), el("b", null, fmtCompact(seg.value)), el("em", null, pct + "%"));
+      item.title = fmtInt(seg.value);
+      tokenLegend.append(item);
+    }
+    tokenPanel.append(tokenLegend);
+    card.append(tokenPanel);
+
+    // ---- 按密钥 / 按模型 Top 条形图 ----
+    const mkBreakdown = (titleText, items, nameKey, color) => {
+      const panel = el("div", "usage-panel");
+      panel.append(el("h3", "usage-panel-title", titleText));
+      const list = el("div", "usage-bars");
+      const maxCount = Math.max(1, ...items.map((x) => Number(x.count) || 0));
+      items.slice(0, 6).forEach((x) => {
+        const name = x[nameKey] || "—";
+        const count = Number(x.count) || 0;
+        const errs = Number(x.errors) || 0;
+        const cans = Number(x.canceled) || 0;
+        const row = el("div", "usage-bar-row usage-bar-row-wide");
+        const label = el("span", "usage-bar-label usage-bar-name", name);
+        label.title = name;
+        const track = el("div", "usage-bar-track");
+        const fill = el("div", "usage-bar-fill");
+        fill.style.width = (count > 0 ? Math.max(2, (count / maxCount) * 100) : 0) + "%";
+        fill.style.background = color;
+        track.append(fill);
+        const val = el("b", "usage-bar-val");
+        append(val, fmtInt(count), el("small", null, " " + pctOf(count) + "%"));
+        const tips = [name + "：" + fmtInt(count) + " 次"];
+        if (errs) tips.push("错误 " + errs);
+        if (cans) tips.push("取消 " + cans);
+        if (x.avgMs != null) tips.push("平均 " + fmtMs(x.avgMs));
+        row.title = tips.join(" · ");
+        row.append(label, track, val);
+        list.append(row);
+      });
+      if (items.length > 6) list.append(el("p", "hint", "仅显示前 6 项，共 " + items.length + " 项"));
+      panel.append(list);
+      return panel;
+    };
+    const row2 = el("div", "usage-grid");
+    if (Array.isArray(agg.byKey) && agg.byKey.length) row2.append(mkBreakdown("按密钥 Top", agg.byKey, "name", "var(--orange)"));
+    if (Array.isArray(agg.byModel) && agg.byModel.length) row2.append(mkBreakdown("按模型 Top", agg.byModel, "model", "var(--blue)"));
+    if (row2.childNodes.length) card.append(row2);
+
+    return card;
+  }
+
   function requestRows(s, limit) {
     const rows = (s.requests || []).slice(0, limit || 5);
     const list = el("div", "list");
@@ -1173,6 +1517,9 @@
 
     const netCard = buildNetCard(s);
     panel.append(netCard);
+
+    const concCard = buildConcurrencyCard(s);
+    panel.append(concCard);
 
     const grid2 = el("div", "grid-2");
 
@@ -1303,35 +1650,8 @@
     recentCard.append(rHead, requestRows(s, 5));
     panel.append(recentCard);
 
-    // 最近 24 小时聚合统计
-    const agg = (s.stats && s.stats.aggregate) || {};
-    const aggCard = el("section", "card");
-    const aHead = el("div", "card-head");
-    const aTitle = el("h2", "card-title");
-    append(aTitle, icon("activity"), " 用量统计");
-    aHead.append(aTitle, pill("最近 " + (agg.windowHours || 24) + " 小时", ""));
-    aggCard.append(aHead);
-    const aDetail = el("div", "detail");
-    const addAgg = (label, value) => {
-      const item = el("div", "detail-item");
-      item.append(el("span", null, label), el("b", null, String(value)));
-      aDetail.append(item);
-    };
-    addAgg("请求数", agg.total || 0);
-    addAgg("错误率", (agg.errorRate || 0) + "%");
-    addAgg("客户端取消", (agg.canceled || 0) + (agg.canceledRate ? "（" + agg.canceledRate + "%）" : ""));
-    addAgg("P50 延迟", fmtMs(agg.p50 || 0));
-    addAgg("P95 延迟", fmtMs(agg.p95 || 0));
-    addAgg("输入 Token", agg.inTokens || 0);
-    addAgg("输出 Token", agg.outTokens || 0);
-    aggCard.append(aDetail);
-    if (agg.byKey && agg.byKey.length) {
-      aggCard.append(el("p", "hint", "按密钥：" + agg.byKey.slice(0, 3).map((k) => (k.name || "—") + " " + k.count + " 次").join(" · ")));
-    }
-    if (agg.byModel && agg.byModel.length) {
-      aggCard.append(el("p", "hint", "按模型：" + agg.byModel.slice(0, 3).map((m) => (m.model || "—") + " " + m.count + " 次").join(" · ")));
-    }
-    panel.append(aggCard);
+    // 最近 24 小时聚合统计（图表化）
+    panel.append(buildUsageCard(s));
 
     // 图表需在挂载 DOM 后测量宽度
     drawNetChart(netCard);

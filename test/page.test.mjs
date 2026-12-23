@@ -280,6 +280,20 @@ test("net probe samples health endpoint, persists samples and pauses when servic
   }
 });
 
+test("snapshot exposes concurrency status alongside net samples", () => {
+  const snap = page.buildPageSnapshot();
+  assert.ok(snap.concurrency, "snapshot should expose concurrency state");
+  assert.equal(typeof snap.concurrency.active, "number");
+  assert.equal(typeof snap.concurrency.peak, "number");
+  assert.equal(typeof snap.concurrency.total, "number");
+  assert.equal(typeof snap.concurrency.completed, "number");
+  assert.ok(Array.isArray(snap.concurrency.samples));
+  assert.ok(Array.isArray(snap.concurrency.list));
+  assert.ok(Array.isArray(snap.concurrency.byKey));
+  assert.ok(Array.isArray(snap.concurrency.byModel));
+  assert.ok(Number(snap.concurrency.intervalMs) >= 500);
+});
+
 test("key actions use keyId without colliding with request id", async () => {
   const createId = "req_key_create_0002";
   const created = await page.handlePageRequest({
