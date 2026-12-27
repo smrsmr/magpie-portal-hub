@@ -18,6 +18,25 @@ import { runClientEdgeScan, savePreferredIpsConfig, checkPreferredIps, benchmark
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { lookup } from "node:dns/promises";
+import * as accounts from "./accounts.mjs";
+import { createProviderApi } from "./providers/registry.mjs";
+import {
+  discoverAndSuggestNow as syncDiscoverAndSuggestNow,
+  applyAutoFillNow as syncApplyAutoFillNow,
+  previewSyncNow as syncPreviewNow,
+  applySyncPlanNow as syncApplyPlanNow,
+  reconcileNow as syncReconcileNow,
+  runSyncNow as syncRunNow,
+  saveSyncConfigPatch as syncSaveConfigPatch,
+  getSyncOverview as syncGetOverview,
+  getSyncRuntime as syncGetRuntime,
+  loadHistory as syncLoadHistory,
+  releaseResource as syncReleaseResource,
+  notifyDesiredChanged as syncNotifyDesiredChanged,
+  startSyncScheduler as syncStartScheduler,
+  stopSyncScheduler as syncStopScheduler,
+  resetSyncRuntime as syncResetRuntime,
+} from "./sync.mjs";
 
 export async function probeTunnelNow() {
   const cfg = loadConfig();
@@ -45,6 +64,7 @@ export async function clearPermanentDomain() {
   tunnelState.alive = false;
   saveTunnelState();
   startTunnel(null);
+  try { syncNotifyDesiredChanged("permanent-domain"); } catch {}
   return { permanentDomain: "", note: "已切回临时隧道", service: serviceStatus() };
 }
 
@@ -58,6 +78,7 @@ export async function applyPermanentDomain(domainRaw) {
   cfg.serviceDesired = "running";
   saveConfig(cfg);
   stopGradioTunnel();
+  try { syncNotifyDesiredChanged("permanent-domain"); } catch {}
 
   await stopTunnel();
   tunnelState.permanent = domain;
@@ -154,6 +175,7 @@ export async function applyIngressRules(extraRules = []) {
   const cfg = loadConfig();
   cfg.ingressRules = normalizeIngressRulesConfig(extraRules);
   saveConfig(cfg);
+  try { syncNotifyDesiredChanged("ingress"); } catch {}
 
   const effective = buildEffectiveIngressRules({
     permanentDomain: cfg.permanentDomain || tunnelState.permanent || "",
@@ -233,6 +255,7 @@ export async function runClientEdgeScanNow(opts = {}) {
 
 export function savePreferredIpsNow(opts = {}) {
   const pref = savePreferredIpsConfig(opts);
+  try { syncNotifyDesiredChanged("preferred-ips"); } catch {}
   return { ok: true, preferredIps: pref, note: `已保存优选 IP（${pref.host || "未填域名"}：${pref.ips.length} 个）` };
 }
 
@@ -506,4 +529,282 @@ export async function checkDomainConfig(opts = {}) {
       ? `永久域名配置检查通过（${domain || "无主域名"}，共 ${Math.max(1, ingress.filter((r) => r.hostname).length)} 个入口，隧道连接 ${svc.connections ?? "未知"}）`
       : `发现 ${issues.length} 个问题：${issues.join("；")}`,
   };
+}
+
+// ---------- 账号与自动同步（v3.2.0） ----------
+
+function sanitizeDiscovery(res) {
+  if (!res || typeof res !== "object") return null;
+  return {
+    ok: !!res.ok,
+    error: res.error || null,
+    candidate: res.candidate || null,
+    diff: res.diff || null,
+    evidence: Array.isArray(res.evidence) ? res.evidence : [],
+    errors: Array.isArray(res.errors) ? res.errors : [],
+    discoveredAt: res.discoveredAt || null,
+    sources: res.sources || null,
+  };
+}
+
+export function getAccountsOverviewNow() {
+  return accounts.getAccountsOverview();
+}
+
+export async function connectAccountCredentialsNow(payload = {}, opts = {}) {
+  const provider = String(payload.provider || "");
+  if (!["cloudflare", "clouddns"].includes(provider)) return { ok: false, error: "不支持的账号服务商" };
+  let credentials = {};
+  let authType = "api";
+  let label = String(payload.label || "").trim();
+
+  if (provider === "cloudflare") {
+    if (payload.token) {
+      credentials = { authType: "token", token: String(payload.token).trim() };
+      authType = "token";
+    } else if (payload.accessToken) {
+      credentials = {
+        authType: "oauth",
+        accessToken: String(payload.accessToken).trim(),
+        refreshToken: payload.refreshToken ? String(payload.refreshToken) : "",
+        expiresAt: payload.expiresAt || null,
+      };
+      authType = "oauth";
+    } else {
+      return { ok: false, error: "请提供 Cloudflare API Token" };
+    }
+    if (!label) label = "Cloudflare 账号";
+  } else {
+    if (payload.subAuthId && payload.subAuthPassword) {
+      credentials = { subAuthId: String(payload.subAuthId).trim(), subAuthPassword: String(payload.subAuthPassword) };
+    } else if (payload.authId && payload.authPassword) {
+      credentials = { authId: String(payload.authId).trim(), authPassword: String(payload.authPassword) };
+    } else {
+      return { ok: false, error: "请提供 ClouDNS auth-id 与 API 密码" };
+    }
+    authType = "api";
+    if (!label) {
+      const id = credentials.subAuthId || credentials.authId || "";
+      label = id ? `${id.slice(0, 3)}***` : "ClouDNS 账号";
+    }
+  }
+
+  let api;
+  try {
+    api = createProviderApi(provider, credentials, { fetchImpl: opts.fetchImpl, baseUrl: opts.baseUrl });
+  } catch (e) {
+    return { ok: false, error: String(e?.message || e) };
+  }
+
+  const verify = provider === "cloudflare" ? await api.verifyToken() : await api.verify();
+  if (!verify?.ok) {
+    return { ok: false, error: verify?.error || `${provider} 登录校验失败`, advice: verify?.advice || "" };
+  }
+
+  let zones = [];
+  try {
+    const zRes = await api.listZones();
+    if (zRes?.ok && Array.isArray(zRes.result)) zones = zRes.result;
+  } catch {}
+
+  const account = accounts.upsertAccount({
+    provider,
+    authType,
+    label,
+    credentials,
+    status: "connected",
+    zones,
+    scopes: provider === "cloudflare"
+      ? ["Zone:Read", "DNS:Edit", "Cloudflare Tunnel:Edit", "SSL and Certificates:Edit"]
+      : ["DNS 记录读写", "Zone / NS 查询"],
+    lastVerifiedAt: new Date().toISOString(),
+    error: null,
+  });
+
+  let discovered = null;
+  if (opts.autoDiscover !== false) {
+    try {
+      const cfg = loadConfig();
+      if (cfg.syncConfig?.autofill?.autoFillOnLogin !== false) {
+        discovered = await syncDiscoverAndSuggestNow({ ...opts });
+      }
+    } catch {}
+  }
+
+  return { ok: true, account, discovered: discovered ? sanitizeDiscovery(discovered) : null };
+}
+
+export function startAccountConnectNow(provider, mode, opts = {}) {
+  if (provider !== "cloudflare") return { ok: false, needsCredentials: true, provider };
+  if (mode && mode !== "oauth") return { ok: false, needsCredentials: true, provider };
+  const session = accounts.createOAuthSession("cloudflare", {
+    panelPort: opts.panelPort,
+    clientId: opts.clientId,
+    authorizeUrl: opts.authorizeUrl,
+    tokenUrl: opts.tokenUrl,
+    redirectUri: opts.redirectUri,
+  });
+  if (!session.configured) {
+    return { ok: false, needsCredentials: true, configured: false, error: "未配置 Cloudflare OAuth 客户端，请使用 API Token 连接" };
+  }
+  return { ok: true, mode: "oauth", configured: true, authorizeUrl: session.authorizeUrl, state: session.state };
+}
+
+export async function handleOAuthCallbackNow(provider = "cloudflare", params = {}, opts = {}) {
+  const session = accounts.consumeOAuthSession(params.state);
+  if (!session) return { ok: false, error: "OAuth state 无效或已过期" };
+  if (params.error) return { ok: false, error: String(params.error_description || params.error) };
+  if (!params.code) return { ok: false, error: "缺少授权码 code" };
+  const fetchImpl = typeof opts.fetchImpl === "function" ? opts.fetchImpl : globalThis.fetch;
+  if (typeof fetchImpl !== "function") return { ok: false, error: "当前环境不支持 fetch" };
+  const body = new URLSearchParams({
+    grant_type: "authorization_code",
+    code: String(params.code),
+    redirect_uri: session.redirectUri,
+    client_id: session.clientId,
+    code_verifier: session.verifier,
+  });
+  let tokenJson = null;
+  try {
+    const res = await fetchImpl(session.tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+      body: body.toString(),
+    });
+    const text = await res.text();
+    try { tokenJson = text ? JSON.parse(text) : null; } catch {}
+    if (!res.ok || !tokenJson?.access_token) {
+      return { ok: false, error: tokenJson?.error_description || tokenJson?.error || "OAuth 换取 Token 失败" };
+    }
+  } catch (e) {
+    return { ok: false, error: String(e?.message || e) };
+  }
+  const expiresAt = tokenJson.expires_in ? new Date(Date.now() + Number(tokenJson.expires_in) * 1000).toISOString() : null;
+  return connectAccountCredentialsNow({
+    provider: "cloudflare",
+    accessToken: tokenJson.access_token,
+    refreshToken: tokenJson.refresh_token || "",
+    expiresAt,
+    label: "Cloudflare 账号",
+  }, { ...opts, fetchImpl });
+}
+
+export async function reconnectAccountNow(accountId, opts = {}) {
+  const raw = accounts.getAccountRaw(accountId);
+  if (!raw) return { ok: false, error: "账号不存在" };
+  let api;
+  try {
+    api = createProviderApi(raw.provider, raw.credentials, { fetchImpl: opts.fetchImpl, baseUrl: opts.baseUrl });
+  } catch (e) {
+    return { ok: false, error: String(e?.message || e) };
+  }
+  const verify = raw.provider === "cloudflare" ? await api.verifyToken() : await api.verify();
+  if (!verify?.ok) {
+    const updated = accounts.updateAccountStatus(raw.id, "expired", { error: verify?.error || "重新校验失败" });
+    return { ok: false, error: verify?.error || "重新校验失败", account: updated };
+  }
+  let zones = raw.zones || [];
+  try {
+    const zRes = await api.listZones();
+    if (zRes?.ok && Array.isArray(zRes.result)) zones = zRes.result;
+  } catch {}
+  const updated = accounts.updateAccountStatus(raw.id, "connected", {
+    zones,
+    lastVerifiedAt: new Date().toISOString(),
+    error: null,
+  });
+  return { ok: true, account: updated };
+}
+
+export function disconnectAccountNow(accountId, opts = {}) {
+  const removed = accounts.removeAccount(accountId);
+  if (!removed) return { ok: false, error: "账号不存在" };
+  let cleanup = null;
+  if (opts.cleanup === true && opts.cleanupConfirm === true) {
+    cleanup = { requested: true, note: "P0 仅解除本地托管标记，不自动删除远端记录；远端清理计划将在 P1 提供逐项确认" };
+  }
+  return { ok: true, account: removed, cleanup, note: "已断开账号并删除本机凭据；远端 DNS 记录与台账保留" };
+}
+
+export async function discoverAutoFillNow(opts = {}) {
+  const res = await syncDiscoverAndSuggestNow(opts);
+  return sanitizeDiscovery(res) || { ok: false, error: "未发现可填充配置" };
+}
+
+export async function applyAutoFillNowControl(opts = {}) {
+  return syncApplyAutoFillNow(opts);
+}
+
+export function getSyncStateNow() {
+  return syncGetOverview();
+}
+
+export async function previewSyncPlanNow(opts = {}) {
+  const res = await syncPreviewNow(opts);
+  if (!res.ok) return res;
+  return {
+    ok: true,
+    status: res.status,
+    plan: res.plan,
+    overview: res.overview,
+    message: res.plan?.count ? `发现 ${res.plan.count} 项待同步变更` : "已一致，无需变更",
+  };
+}
+
+export async function applySyncPlanNow(planId, confirmations = [], opts = {}) {
+  const res = await syncApplyPlanNow(planId, confirmations, opts);
+  return {
+    ...res,
+    message: res.message || (res.ok ? "同步完成" : (res.error || "同步失败")),
+  };
+}
+
+export async function runSyncNow(opts = {}) {
+  const res = await syncRunNow(opts);
+  return {
+    ...res,
+    message: res.message || (res.ok === false ? (res.error || "同步失败") : (res.status === "synced" ? "已一致" : "同步完成")),
+  };
+}
+
+export function saveSyncConfigNow(patch = {}) {
+  const next = syncSaveConfigPatch(patch);
+  return { ok: true, syncConfig: next, overview: syncGetOverview() };
+}
+
+export async function syncResourceNow(payload = {}, opts = {}) {
+  const key = String(payload.key || "");
+  if (!key) return { ok: false, error: "缺少资源 key" };
+  if (payload.op === "release") {
+    const r = syncReleaseResource(key);
+    return r.ok ? { ok: true, message: "已释放托管（不删除远端记录）", overview: syncGetOverview() } : r;
+  }
+  if (payload.op === "sync") {
+    const res = await syncReconcileNow({ ...opts, force: true, confirmations: [key], trigger: "manual" });
+    return {
+      ...res,
+      message: res.message || (res.ok ? "已同步该资源" : (res.error || "同步失败")),
+    };
+  }
+  return { ok: false, error: "不支持的操作" };
+}
+
+export function getSyncHistoryNow(limit = 20) {
+  return syncLoadHistory(limit);
+}
+
+export function startSyncSchedulerNow(opts = {}) {
+  return syncStartScheduler(opts);
+}
+
+export function stopSyncSchedulerNow() {
+  syncStopScheduler();
+}
+
+export function resetSyncRuntimeNow() {
+  syncResetRuntime();
+}
+
+export function getSyncRuntimeNow() {
+  return syncGetRuntime();
 }

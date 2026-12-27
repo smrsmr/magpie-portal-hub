@@ -1,0 +1,2191 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>鹊枢 · 账号登录与自动同步 — 设计稿</title>
+<style>
+  [hidden] { display: none !important; }
+  *, *::before, *::after { box-sizing: border-box; }
+
+  :root {
+    --font: var(--magpie-font, "MiSans", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, "Segoe UI", sans-serif);
+    --mono: var(--magpie-code, "JetBrains Mono", "SFMono-Regular", Consolas, ui-monospace, monospace);
+    --bg: var(--magpie-bg, #f4f5f7);
+    --bg-soft: color-mix(in srgb, var(--magpie-fg, #14161b) 7%, var(--magpie-bg, #f4f5f7));
+    --card: color-mix(in srgb, var(--magpie-card, #ffffff) 90%, transparent);
+    --card-solid: var(--magpie-card, #ffffff);
+    --fg: var(--magpie-fg, #14161b);
+    --fg-2: color-mix(in srgb, var(--magpie-fg, #14161b) 74%, var(--magpie-bg, #f4f5f7));
+    --muted: var(--magpie-muted, #8b92a1);
+    --line: var(--magpie-line, rgba(18, 23, 38, 0.08));
+    --line-strong: color-mix(in srgb, var(--magpie-fg, #14161b) 16%, transparent);
+    --orange: #ff6900;
+    --orange-2: #ff8a1f;
+    --orange-soft: color-mix(in srgb, #ff6900 13%, var(--magpie-card, #ffffff));
+    --orange-glow: rgba(255, 105, 0, 0.28);
+    --blue: #0d84ff;
+    --blue-soft: color-mix(in srgb, #0d84ff 12%, var(--magpie-card, #ffffff));
+    --green: #00a870;
+    --green-soft: color-mix(in srgb, #00a870 13%, var(--magpie-card, #ffffff));
+    --red: #e93b30;
+    --red-soft: color-mix(in srgb, #e93b30 13%, var(--magpie-card, #ffffff));
+    --purple: #7357ff;
+    --purple-soft: color-mix(in srgb, #7357ff 13%, var(--magpie-card, #ffffff));
+    --shadow-card: 0 12px 34px rgba(26, 32, 54, 0.06), 0 1px 2px rgba(26, 32, 54, 0.04);
+    --shadow-float: 0 18px 50px rgba(20, 26, 44, 0.14);
+    --r-xl: 28px;
+    --r-lg: 22px;
+    --r-md: 16px;
+    --r-sm: 12px;
+    --ease: cubic-bezier(.22, .8, .28, 1);
+  }
+
+  html[data-theme="dark"] {
+    --bg-soft: color-mix(in srgb, var(--magpie-fg, #f5f6f8) 8%, var(--magpie-bg, #0b0c10));
+    --card: color-mix(in srgb, var(--magpie-card, #1c1e26) 88%, transparent);
+    --card-solid: var(--magpie-card, #1c1e26);
+    --fg-2: color-mix(in srgb, var(--magpie-fg, #f5f6f8) 74%, var(--magpie-bg, #0b0c10));
+    --line-strong: color-mix(in srgb, var(--magpie-fg, #f5f6f8) 16%, transparent);
+    --orange: #ff7a1a;
+    --orange-2: #ff9440;
+    --orange-soft: color-mix(in srgb, #ff7a1a 16%, var(--magpie-card, #1c1e26));
+    --orange-glow: rgba(255, 105, 0, 0.24);
+    --blue: #4aa3ff;
+    --blue-soft: color-mix(in srgb, #4aa3ff 15%, var(--magpie-card, #1c1e26));
+    --green: #2ad19c;
+    --green-soft: color-mix(in srgb, #2ad19c 15%, var(--magpie-card, #1c1e26));
+    --red: #ff6b62;
+    --red-soft: color-mix(in srgb, #ff6b62 15%, var(--magpie-card, #1c1e26));
+    --purple: #a18cff;
+    --purple-soft: color-mix(in srgb, #a18cff 15%, var(--magpie-card, #1c1e26));
+    --shadow-card: 0 18px 46px rgba(0, 0, 0, 0.36);
+    --shadow-float: 0 24px 64px rgba(0, 0, 0, 0.52);
+  }
+
+  html, body { min-height: 100%; }
+
+  body {
+    margin: 0;
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--fg);
+    background: var(--bg);
+    -webkit-font-smoothing: antialiased;
+    transition: background 260ms var(--ease), color 260ms var(--ease);
+  }
+
+  body::before, body::after {
+    content: "";
+    position: fixed;
+    z-index: -1;
+    border-radius: 50%;
+    filter: blur(90px);
+    opacity: .8;
+    pointer-events: none;
+  }
+  body::before {
+    width: 460px; height: 460px;
+    top: -190px; left: -120px;
+    background: radial-gradient(circle, rgba(255, 122, 26, .22), transparent 65%);
+  }
+  body::after {
+    width: 520px; height: 520px;
+    right: -180px; top: 120px;
+    background: radial-gradient(circle, rgba(13, 132, 255, .14), transparent 68%);
+  }
+
+  .icon { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); }
+
+  /* ---------- 设计稿预览条 ---------- */
+  .mock-bar {
+    position: sticky; top: 0; z-index: 40;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 10px 22px;
+    background: color-mix(in srgb, var(--card-solid) 82%, transparent);
+    border-bottom: 1px dashed var(--line-strong);
+    backdrop-filter: blur(14px);
+  }
+  .mock-title { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--fg-2); min-width: 0; }
+  .mock-title b { color: var(--fg); font-weight: 700; }
+  .mock-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--orange); box-shadow: 0 0 0 4px var(--orange-soft); flex: none; }
+  .mock-sep { color: var(--muted); }
+  .mock-name { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mock-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  .seg {
+    display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px;
+    background: var(--bg-soft); border: 1px solid var(--line);
+  }
+  .seg-btn {
+    font: inherit; font-size: 12px; font-weight: 620; color: var(--muted);
+    background: transparent; border: 0; padding: 6px 12px; border-radius: 999px;
+    cursor: pointer; white-space: nowrap; transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;
+  }
+  .seg-btn:hover { color: var(--fg); }
+  .seg-btn.on { background: var(--card-solid); color: var(--orange); box-shadow: 0 2px 6px rgba(20, 25, 40, .10); }
+
+  /* ---------- 通用控件 ---------- */
+  .btn {
+    font: inherit; font-size: 13px; font-weight: 620;
+    height: 38px; padding: 0 16px; border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: var(--card-solid); color: var(--fg);
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    cursor: pointer; white-space: nowrap; text-decoration: none;
+    transition: transform 160ms var(--ease), background 160ms ease, border-color 160ms ease, box-shadow 160ms ease, opacity 160ms ease;
+  }
+  .btn:hover:not(:disabled) { transform: translateY(-1px); border-color: var(--line-strong); background: var(--bg-soft); }
+  .btn:active:not(:disabled) { transform: scale(.98); }
+  .btn.primary {
+    border-color: transparent; color: #fff;
+    background: linear-gradient(180deg, #ff831f, #ff6200);
+    box-shadow: 0 8px 20px var(--orange-glow);
+  }
+  .btn.primary:hover:not(:disabled) { background: linear-gradient(180deg, #ff8e31, #ff6a0a); }
+  .btn.tonal { border-color: transparent; background: var(--orange-soft); color: var(--orange); }
+  .btn.tonal:hover:not(:disabled) { background: var(--orange-soft); filter: brightness(.98); }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--fg-2); }
+  .btn.ghost:hover:not(:disabled) { background: var(--bg-soft); }
+  .btn.danger { border-color: transparent; background: var(--red-soft); color: var(--red); }
+  .btn.sm { height: 32px; padding: 0 12px; font-size: 12px; }
+  .btn.xs { height: 28px; padding: 0 10px; font-size: 11.5px; }
+  .btn.icon { width: 38px; padding: 0; }
+  .btn.icon.sm { width: 32px; }
+  .btn:disabled { opacity: .42; cursor: not-allowed; box-shadow: none; }
+  .btn:focus-visible, .seg-btn:focus-visible, .tab:focus-visible, .switch:focus-visible, .input:focus-visible, .chk:focus-visible {
+    outline: 2px solid var(--orange); outline-offset: 2px;
+  }
+
+  .input {
+    font: inherit; font-size: 13.5px; color: var(--fg);
+    height: 42px; padding: 0 14px; width: 100%; min-width: 0;
+    border-radius: 14px; border: 1px solid transparent;
+    background: var(--bg-soft);
+    transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
+  }
+  .input::placeholder { color: var(--muted); }
+  .input:focus { outline: none; border-color: var(--orange); box-shadow: 0 0 0 3px var(--orange-soft); background: var(--card-solid); }
+  select.input { appearance: none; cursor: pointer; padding-right: 34px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 18px) 18px, calc(100% - 13px) 18px; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
+
+  .switch {
+    position: relative; width: 46px; height: 28px; padding: 0; border: 0; flex: none;
+    border-radius: 999px; background: var(--line-strong); cursor: pointer;
+    transition: background 200ms ease;
+  }
+  .switch::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px;
+    border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .22);
+    transition: transform 200ms var(--ease);
+  }
+  .switch.on { background: var(--orange); }
+  .switch.on::after { transform: translateX(18px); }
+  .switch:disabled { opacity: .45; cursor: not-allowed; }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 24px; padding: 0 10px; border-radius: 999px;
+    font-size: 11px; font-weight: 650; color: var(--fg-2);
+    background: var(--bg-soft); white-space: nowrap;
+  }
+  .pill.sm { height: 21px; padding: 0 8px; font-size: 10.5px; }
+  .pill.ok { background: var(--green-soft); color: var(--green); }
+  .pill.warn { background: var(--orange-soft); color: var(--orange); }
+  .pill.danger { background: var(--red-soft); color: var(--red); }
+  .pill.blue { background: var(--blue-soft); color: var(--blue); }
+  .pill.purple { background: var(--purple-soft); color: var(--purple); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+  .dot.pulse { box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 16%, transparent); animation: pulse 1.6s infinite; }
+  @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 18%, transparent); } 50% { box-shadow: 0 0 0 6px color-mix(in srgb, currentColor 6%, transparent); } }
+
+  .hint { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+
+  /* ---------- 主容器与顶栏 ---------- */
+  .shell { max-width: 1180px; margin: 0 auto; padding: 22px 24px 48px; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+  .brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
+  .logo {
+    width: 46px; height: 46px; border-radius: 15px; flex: none;
+    background: linear-gradient(150deg, #ff8a1f, #ff5b00 72%);
+    color: #fff; display: grid; place-items: center;
+    box-shadow: 0 10px 22px rgba(255, 105, 0, .28);
+  }
+  .logo svg { width: 25px; height: 25px; }
+  .brand h1 { margin: 0; font-size: 22px; letter-spacing: -0.025em; line-height: 1.15; font-weight: 760; }
+  .brand p { margin: 3px 0 0; color: var(--muted); font-size: 12.5px; }
+  .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  /* ---------- Hero ---------- */
+  .hero {
+    position: relative; overflow: hidden;
+    border-radius: var(--r-xl); padding: 24px 26px;
+    border: 1px solid var(--line);
+    background: radial-gradient(520px 240px at 0% 0%, var(--orange-soft), transparent 70%), var(--card);
+    box-shadow: var(--shadow-card);
+    display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 22px;
+    margin-bottom: 16px;
+    backdrop-filter: blur(18px);
+  }
+  .hero::after {
+    content: ""; position: absolute; right: -70px; top: -80px; width: 220px; height: 220px;
+    border-radius: 50%; border: 34px solid color-mix(in srgb, var(--orange) 12%, transparent);
+    pointer-events: none;
+  }
+  .hero-eyebrow {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11px; font-weight: 680; letter-spacing: .02em;
+    color: var(--orange); background: var(--orange-soft);
+    padding: 4px 10px; border-radius: 999px; margin-bottom: 10px;
+  }
+  .hero h2 { margin: 0 0 8px; font-size: 26px; line-height: 1.22; letter-spacing: -0.03em; font-weight: 780; }
+  .hero h2 span { color: var(--orange); }
+  .hero-sub { margin: 0 0 16px; color: var(--fg-2); font-size: 13px; max-width: 620px; }
+  .hero-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .hero-meta { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 14px; font-size: 11.5px; color: var(--muted); }
+  .hero-meta span { display: inline-flex; align-items: center; gap: 5px; }
+  .hero-meta b { color: var(--fg-2); font-weight: 620; font-variant-numeric: tabular-nums; }
+
+  .topo-card {
+    position: relative; z-index: 1;
+    border-radius: 20px; padding: 14px 15px;
+    background: color-mix(in srgb, var(--card-solid) 76%, transparent);
+    border: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: 0;
+  }
+  .topo-node { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .topo-ico {
+    width: 32px; height: 32px; border-radius: 11px; display: grid; place-items: center; flex: none;
+  }
+  .topo-ico.local { background: var(--orange-soft); color: var(--orange); }
+  .topo-ico.cf { background: var(--blue-soft); color: var(--blue); }
+  .topo-ico.dns { background: var(--purple-soft); color: var(--purple); }
+  .topo-ico .icon { width: 16px; height: 16px; }
+  .topo-info { min-width: 0; flex: 1; }
+  .topo-info b { display: block; font-size: 12.5px; font-weight: 680; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topo-info span { display: block; font-size: 10.5px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topo-status { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .topo-status.ok { background: var(--green); box-shadow: 0 0 0 3px var(--green-soft); }
+  .topo-status.warn { background: var(--orange); box-shadow: 0 0 0 3px var(--orange-soft); }
+  .topo-status.danger { background: var(--red); box-shadow: 0 0 0 3px var(--red-soft); }
+  .topo-status.off { background: var(--muted); opacity: .5; }
+  .topo-link {
+    display: flex; align-items: center; gap: 6px;
+    margin: 4px 0 4px 15px; padding-left: 15px; height: 24px;
+    border-left: 2px dashed var(--line-strong);
+    font-size: 10.5px; color: var(--muted);
+  }
+  .topo-foot {
+    margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .topo-foot span { font-size: 10.5px; color: var(--muted); }
+  .topo-foot b { font-size: 11px; font-weight: 650; color: var(--fg-2); font-family: var(--mono); }
+
+  /* ---------- 分段页签 ---------- */
+  .tabs-wrap { position: relative; margin-bottom: 16px; }
+  .tabs {
+    display: flex; gap: 4px; padding: 5px; width: fit-content; max-width: 100%;
+    overflow-x: auto; border-radius: 999px;
+    background: var(--bg-soft); border: 1px solid var(--line);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, .03);
+    scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    font: inherit; font-size: 13px; font-weight: 620; color: var(--muted);
+    border: 0; background: transparent; height: 36px; padding: 0 16px;
+    border-radius: 999px; display: inline-flex; align-items: center; gap: 6px;
+    cursor: pointer; white-space: nowrap; transition: background 180ms ease, color 180ms ease, box-shadow 180ms ease;
+  }
+  .tab:hover { color: var(--fg); }
+  .tab.on { background: var(--card-solid); color: var(--orange); box-shadow: 0 2px 8px rgba(20, 25, 40, .10); }
+  .tab .count { font-size: 10.5px; font-weight: 650; padding: 1px 6px; border-radius: 999px; background: var(--line); color: var(--muted); }
+  .tab.on .count { background: var(--orange-soft); color: var(--orange); }
+  .tab .count.warn { background: var(--orange-soft); color: var(--orange); }
+  .tab .count.danger { background: var(--red-soft); color: var(--red); }
+
+  /* ---------- 通知横幅 ---------- */
+  .banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 12px 16px; border-radius: 18px; margin-bottom: 14px;
+    border: 1px solid var(--line); background: var(--card);
+    font-size: 12.5px; line-height: 1.55;
+  }
+  .banner.warn { background: var(--orange-soft); border-color: color-mix(in srgb, var(--orange) 30%, var(--line)); }
+  .banner.error { background: var(--red-soft); border-color: color-mix(in srgb, var(--red) 30%, var(--line)); }
+  .banner.info { background: var(--blue-soft); border-color: color-mix(in srgb, var(--blue) 26%, var(--line)); }
+  .banner-text { flex: 1; min-width: 220px; }
+  .banner-text b { display: block; font-size: 13px; font-weight: 700; margin-bottom: 2px; }
+  .banner-text span { color: var(--fg-2); }
+  .banner-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+  /* ---------- 主栅格与卡片 ---------- */
+  .main-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.95fr); gap: 14px; align-items: start; }
+  .col-main, .col-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--r-xl);
+    padding: 20px 22px; box-shadow: var(--shadow-card); backdrop-filter: blur(16px);
+    min-width: 0;
+  }
+  .card.highlight { border-color: color-mix(in srgb, var(--blue) 36%, var(--line)); box-shadow: 0 12px 34px rgba(13, 132, 255, .12); }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+  .card-title { margin: 0; font-size: 16px; font-weight: 720; letter-spacing: -0.01em; display: flex; align-items: center; gap: 8px; }
+  .card-title .icon { color: var(--orange); }
+  .card-sub { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+  .card-head-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+  /* ---------- 账号卡 ---------- */
+  .accounts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .account-card {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--r-xl);
+    padding: 18px 20px; box-shadow: var(--shadow-card); backdrop-filter: blur(16px);
+    display: flex; flex-direction: column; gap: 12px; min-width: 0;
+  }
+  .account-card.expired { border-color: color-mix(in srgb, var(--red) 36%, var(--line)); background: linear-gradient(140deg, var(--red-soft), var(--card) 56%); }
+  .account-top { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  .acc-ico { width: 40px; height: 40px; border-radius: 14px; display: grid; place-items: center; flex: none; }
+  .acc-ico.cf { background: var(--blue-soft); color: var(--blue); }
+  .acc-ico.dns { background: var(--purple-soft); color: var(--purple); }
+  .acc-ico.local { background: var(--orange-soft); color: var(--orange); }
+  .acc-main { min-width: 0; flex: 1; }
+  .acc-main b { display: block; font-size: 14px; font-weight: 700; line-height: 1.3; }
+  .acc-main span { display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .acc-meta { display: flex; flex-direction: column; gap: 6px; font-size: 11.5px; color: var(--fg-2); }
+  .acc-meta-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .acc-meta-row span:first-child { color: var(--muted); flex: none; }
+  .acc-meta-row b { font-weight: 620; text-align: right; word-break: break-all; }
+  .chips { display: flex; gap: 5px; flex-wrap: wrap; }
+  .chip {
+    display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 7px;
+    background: var(--bg-soft); color: var(--fg-2); font-size: 10.5px; font-weight: 600;
+  }
+  .chip.mono { font-family: var(--mono); }
+  .acc-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+  .acc-foot .row { display: flex; gap: 6px; align-items: center; }
+  .account-card.flat { box-shadow: none; background: var(--bg-soft); border-radius: 20px; }
+  .account-card.flat .acc-ico { background: var(--card-solid); }
+  .status-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); min-width: 0; }
+  .status-row:first-of-type { border-top: 0; padding-top: 0; }
+  .status-row .acc-ico { width: 36px; height: 36px; border-radius: 12px; }
+  .status-row .acc-main b { font-size: 13px; }
+  .status-row-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
+  .card-foot-link { display: flex; justify-content: flex-end; margin-top: 10px; }
+  .cloud-doc-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 11px 13px; border-radius: 16px; background: var(--bg-soft); border: 1px solid var(--line); margin-bottom: 10px;
+  }
+  .cloud-doc-row b { display: block; font-size: 12.5px; font-weight: 680; }
+  .cloud-doc-row span { display: block; font-size: 11px; color: var(--muted); margin-top: 1px; }
+  .local-only-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .local-only-list .chip { height: 24px; padding: 0 9px; }
+  .settings-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+    margin-bottom: 14px; padding: 2px 4px;
+  }
+  .settings-head h2 { margin: 0; font-size: 22px; letter-spacing: -0.025em; font-weight: 760; display: flex; align-items: center; gap: 8px; }
+  .settings-head p { margin: 4px 0 0; color: var(--muted); font-size: 12.5px; }
+  .settings-stack { display: flex; flex-direction: column; gap: 14px; }
+  .sec-section-title { margin: 16px 0 8px; font-size: 13px; font-weight: 720; display: flex; align-items: center; gap: 7px; }
+  .sec-section-title .icon { width: 16px; height: 16px; color: var(--orange); }
+  .sec-section-title:first-of-type { margin-top: 4px; }
+  .sec-card {
+    padding: 13px 14px; border-radius: 18px; background: var(--bg-soft); border: 1px solid var(--line);
+  }
+  .sec-card .sec-list { margin-top: 0; }
+  .sec-card .local-only-list { margin-top: 0; }
+
+  /* ---------- 自动填充来源卡 ---------- */
+  .cloud-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+  .cloud-main { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
+  .cloud-info { min-width: 0; }
+  .cloud-info b { display: block; font-size: 13.5px; font-weight: 680; }
+  .cloud-info span { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .cloud-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+  .mini-stat {
+    padding: 9px 11px; border-radius: 14px; background: var(--bg-soft); border: 1px solid var(--line); min-width: 0;
+  }
+  .mini-stat span { display: block; font-size: 10.5px; color: var(--muted); }
+  .mini-stat b { display: block; font-size: 13px; font-weight: 700; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* ---------- 托管资源 ---------- */
+  .res-group { margin-top: 14px; }
+  .res-group:first-of-type { margin-top: 0; }
+  .res-group-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 0 2px 8px; margin-bottom: 2px;
+  }
+  .res-group-title { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: var(--fg-2); }
+  .res-group-title .icon { width: 15px; height: 15px; color: var(--muted); }
+  .res-group-zone { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+  .res-list { display: flex; flex-direction: column; gap: 8px; }
+  .res-row {
+    padding: 12px 14px; border-radius: 18px; background: var(--bg-soft); border: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: 8px; min-width: 0;
+    transition: border-color 160ms ease, background 160ms ease;
+  }
+  .res-row.drift { border-color: color-mix(in srgb, var(--orange) 38%, var(--line)); background: linear-gradient(135deg, var(--orange-soft), var(--bg-soft) 60%); }
+  .res-row.error { border-color: color-mix(in srgb, var(--red) 34%, var(--line)); background: linear-gradient(135deg, var(--red-soft), var(--bg-soft) 60%); }
+  .res-row.pending { border-style: dashed; }
+  .res-top { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; min-width: 0; }
+  .type-badge {
+    height: 22px; min-width: 30px; padding: 0 7px; border-radius: 7px; display: inline-grid; place-items: center;
+    font-family: var(--mono); font-size: 10.5px; font-weight: 700; flex: none;
+  }
+  .type-badge.a { background: var(--blue-soft); color: var(--blue); }
+  .type-badge.cname { background: var(--purple-soft); color: var(--purple); }
+  .type-badge.txt { background: var(--bg-soft); color: var(--fg-2); border: 1px solid var(--line); }
+  .type-badge.saas { background: var(--orange-soft); color: var(--orange); }
+  .res-name { font-family: var(--mono); font-size: 13px; font-weight: 700; color: var(--fg); word-break: break-all; }
+  .lock-chip {
+    display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 6px; border-radius: 6px;
+    background: color-mix(in srgb, var(--card-solid) 70%, transparent); border: 1px solid var(--line);
+    font-size: 10px; color: var(--muted); font-weight: 600; flex: none;
+  }
+  .lock-chip .icon { width: 11px; height: 11px; }
+  .res-spacer { flex: 1; }
+  .res-vals { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 4px 10px; font-size: 11.5px; align-items: baseline; }
+  .res-vals dt { color: var(--muted); margin: 0; }
+  .res-vals dd { margin: 0; font-family: var(--mono); color: var(--fg-2); word-break: break-all; }
+  .res-vals dd.want { color: var(--fg); font-weight: 600; }
+  .res-vals dd.bad { color: var(--red); font-weight: 650; }
+  .res-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .res-msg { font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
+  .res-row.drift .res-msg { color: var(--orange); font-weight: 600; }
+  .res-row.error .res-msg { color: var(--red); font-weight: 600; }
+  .res-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+  /* ---------- 同步规则 ---------- */
+  .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 11px 0; border-top: 1px solid var(--line); }
+  .switch-row:first-child { border-top: 0; padding-top: 0; }
+  .switch-row b { display: block; font-size: 13px; font-weight: 660; }
+  .switch-row span { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; line-height: 1.5; }
+  .field { display: flex; flex-direction: column; gap: 7px; margin-top: 12px; }
+  .field-label { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .scope-list { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 10px; }
+  .scope-item {
+    display: flex; align-items: center; gap: 7px; padding: 8px 10px; border-radius: 12px;
+    background: var(--bg-soft); border: 1px solid var(--line); font-size: 12px; color: var(--fg-2); cursor: pointer;
+  }
+  .scope-item input { accent-color: var(--orange); width: 15px; height: 15px; margin: 0; flex: none; }
+  .note-box {
+    margin-top: 12px; padding: 10px 12px; border-radius: 14px;
+    background: var(--bg-soft); border: 1px solid var(--line);
+    font-size: 11.5px; color: var(--muted); line-height: 1.6;
+  }
+  .note-box b { color: var(--fg-2); font-weight: 650; }
+
+  /* ---------- 安全说明卡 ---------- */
+  .sec-list { display: flex; flex-direction: column; gap: 9px; margin-top: 10px; }
+  .sec-item { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; color: var(--fg-2); line-height: 1.55; }
+  .sec-item .icon { width: 15px; height: 15px; color: var(--green); margin-top: 2px; }
+  .sec-item code {
+    font-family: var(--mono); font-size: 11px; padding: 1px 5px; border-radius: 5px;
+    background: var(--bg-soft); border: 1px solid var(--line); word-break: break-all;
+  }
+
+  /* ---------- 同步历史 ---------- */
+  .hist-list { display: flex; flex-direction: column; }
+  .hist-row { display: flex; gap: 11px; padding: 11px 0; border-bottom: 1px solid var(--line); align-items: flex-start; }
+  .hist-row:first-child { padding-top: 0; }
+  .hist-row:last-child { border-bottom: 0; padding-bottom: 0; }
+  .hist-dot { width: 9px; height: 9px; border-radius: 50%; margin-top: 5px; flex: none; background: var(--green); box-shadow: 0 0 0 3px var(--green-soft); }
+  .hist-dot.warn { background: var(--orange); box-shadow: 0 0 0 3px var(--orange-soft); }
+  .hist-dot.danger { background: var(--red); box-shadow: 0 0 0 3px var(--red-soft); }
+  .hist-dot.info { background: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
+  .hist-main { flex: 1; min-width: 0; }
+  .hist-title { font-size: 13px; font-weight: 660; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .hist-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; line-height: 1.5; word-break: break-word; }
+  .hist-side { text-align: right; flex: none; }
+  .hist-time { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .hist-dur { font-size: 10.5px; color: var(--muted); font-family: var(--mono); margin-top: 2px; }
+
+  /* ---------- 空状态 / 引导 ---------- */
+  .onboard { padding: 28px 26px; }
+  .onboard-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 18px 0; }
+  .onboard-step {
+    padding: 16px; border-radius: 20px; background: var(--bg-soft); border: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .step-num {
+    width: 26px; height: 26px; border-radius: 9px; display: grid; place-items: center;
+    background: var(--orange-soft); color: var(--orange); font-size: 12px; font-weight: 750;
+  }
+  .onboard-step b { font-size: 13.5px; font-weight: 700; }
+  .onboard-step span { font-size: 12px; color: var(--muted); line-height: 1.55; }
+  .onboard-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+  /* ---------- 看板预览 ---------- */
+  .board-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+  .board-note { margin-top: 12px; padding: 10px 14px; border-radius: 14px; background: var(--bg-soft); border: 1px dashed var(--line-strong); font-size: 11.5px; color: var(--muted); }
+  .board-hero-url {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 0;
+    padding: 11px 14px; border-radius: 14px; background: var(--bg-soft); border: 1px solid var(--line);
+    font-family: var(--mono); font-size: 13px; word-break: break-all;
+  }
+  .url-tag { flex: none; font-family: var(--font); font-size: 10.5px; font-weight: 650; padding: 2px 8px; border-radius: 999px; background: var(--green-soft); color: var(--green); }
+  .quick-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .quick {
+    border: 1px solid transparent; font: inherit; text-align: left; color: var(--fg);
+    display: flex; align-items: center; gap: 11px; padding: 12px 13px; min-height: 64px;
+    border-radius: 18px; background: var(--bg-soft); cursor: pointer;
+    transition: transform 160ms var(--ease), background 160ms ease, border-color 160ms ease;
+  }
+  .quick:hover { transform: translateY(-2px); border-color: var(--line-strong); background: var(--card-solid); }
+  .quick-icon { width: 38px; height: 38px; border-radius: 13px; display: grid; place-items: center; flex: none; }
+  .quick > span:last-child { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+  .quick-title { display: block; font-size: 13px; font-weight: 650; line-height: 1.3; }
+  .quick-sub { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; line-height: 1.35; }
+  .tone-orange { background: var(--orange-soft); color: var(--orange); }
+  .tone-blue { background: var(--blue-soft); color: var(--blue); }
+  .tone-green { background: var(--green-soft); color: var(--green); }
+  .tone-purple { background: var(--purple-soft); color: var(--purple); }
+  .tone-red { background: var(--red-soft); color: var(--red); }
+
+  /* ---------- 弹窗 ---------- */
+  .modal-backdrop {
+    position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 18px;
+    background: rgba(12, 14, 20, .48); backdrop-filter: blur(10px);
+  }
+  .modal {
+    width: min(460px, 100%); max-height: calc(100vh - 36px); overflow: auto;
+    background: var(--card-solid); border: 1px solid var(--line); border-radius: 28px;
+    padding: 24px; box-shadow: var(--shadow-float); animation: pop 200ms var(--ease);
+  }
+  .modal.md { width: min(620px, 100%); }
+  .modal.wide { width: min(860px, 100%); }
+  @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
+  .modal h3 { margin: 0 0 8px; font-size: 19px; letter-spacing: -0.02em; display: flex; align-items: center; gap: 8px; }
+  .modal p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; flex-wrap: wrap; }
+  .modal-close {
+    margin-left: auto; width: 30px; height: 30px; border-radius: 999px; border: 0; background: var(--bg-soft);
+    color: var(--muted); display: grid; place-items: center; cursor: pointer; flex: none;
+  }
+  .modal-close:hover { color: var(--fg); }
+  .divider { display: flex; align-items: center; gap: 10px; margin: 16px 0; color: var(--muted); font-size: 11.5px; }
+  .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .form-stack { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+  .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .field-row.single { grid-template-columns: 1fr; }
+  .btn.full { width: 100%; }
+  .wait-box {
+    margin-top: 12px; padding: 12px 14px; border-radius: 16px; background: var(--blue-soft);
+    border: 1px solid color-mix(in srgb, var(--blue) 26%, var(--line)); font-size: 12px; color: var(--fg-2);
+    display: flex; align-items: center; gap: 10px;
+  }
+  .spinner {
+    width: 16px; height: 16px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--blue) 28%, transparent);
+    border-top-color: var(--blue); animation: spin 800ms linear infinite; flex: none;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- 向导 ---------- */
+  .wizard-steps { display: flex; gap: 6px; margin: 14px 0 18px; }
+  .wstep {
+    flex: 1; display: flex; align-items: center; gap: 7px; padding: 8px 10px; border-radius: 12px;
+    background: var(--bg-soft); border: 1px solid var(--line); font-size: 11.5px; color: var(--muted); font-weight: 620; min-width: 0;
+  }
+  .wstep i {
+    width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; flex: none;
+    background: var(--line); color: var(--muted); font-style: normal; font-size: 10.5px; font-weight: 750;
+  }
+  .wstep span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wstep.on { background: var(--orange-soft); border-color: color-mix(in srgb, var(--orange) 30%, var(--line)); color: var(--orange); }
+  .wstep.on i { background: var(--orange); color: #fff; }
+  .wstep.done { color: var(--green); background: var(--green-soft); border-color: color-mix(in srgb, var(--green) 26%, var(--line)); }
+  .wstep.done i { background: var(--green); color: #fff; }
+  .wpanel h4 { margin: 0 0 4px; font-size: 15px; font-weight: 720; }
+  .wpanel > p { margin: 0 0 12px; }
+  .preview-box {
+    padding: 12px 14px; border-radius: 16px; background: var(--bg-soft); border: 1px solid var(--line);
+    font-size: 12px; line-height: 1.65;
+  }
+  .preview-box code { font-family: var(--mono); font-size: 11.5px; word-break: break-all; }
+  .summary-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .diff-table { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .diff-item {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+    padding: 10px 12px; border-radius: 14px; background: var(--bg-soft); border: 1px solid var(--line);
+  }
+  .diff-item.conflict { border-color: color-mix(in srgb, var(--orange) 36%, var(--line)); background: var(--orange-soft); }
+  .diff-main { min-width: 0; flex: 1; }
+  .diff-main b { display: block; font-size: 12.5px; font-weight: 680; }
+  .diff-main span { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; word-break: break-word; }
+  .diff-main .bad { color: var(--red); font-weight: 620; }
+  .confirm-box {
+    margin-top: 12px; padding: 12px 14px; border-radius: 16px;
+    background: var(--orange-soft); border: 1px solid color-mix(in srgb, var(--orange) 32%, var(--line));
+    font-size: 12px; line-height: 1.6;
+  }
+  .confirm-box label { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; font-weight: 620; color: var(--fg); margin-top: 6px; }
+  .confirm-box input { accent-color: var(--orange); margin-top: 3px; width: 15px; height: 15px; flex: none; }
+  .progress-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+  .prog-item { display: flex; align-items: center; gap: 9px; font-size: 12.5px; padding: 9px 12px; border-radius: 13px; background: var(--bg-soft); border: 1px solid var(--line); }
+  .prog-item .pstate { margin-left: auto; font-size: 11px; color: var(--muted); font-weight: 650; }
+  .prog-item.done .pstate { color: var(--green); }
+  .prog-item.running .pstate { color: var(--blue); }
+  .prog-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong); flex: none; }
+  .prog-item.done .prog-dot { background: var(--green); }
+  .prog-item.running .prog-dot { background: var(--blue); animation: pulse 1.2s infinite; }
+
+  /* ---------- 恢复弹窗 / 差异弹窗 ---------- */
+  .restore-source {
+    display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px;
+    background: var(--blue-soft); border: 1px solid color-mix(in srgb, var(--blue) 24%, var(--line)); margin-bottom: 12px;
+  }
+  .restore-source b { display: block; font-size: 13px; font-weight: 700; }
+  .restore-source span { display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+  .kv-list { display: flex; flex-direction: column; border-radius: 16px; background: var(--bg-soft); border: 1px solid var(--line); padding: 4px 14px; }
+  .kv-row { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+  .kv-row:last-child { border-bottom: 0; }
+  .kv-row span { color: var(--muted); flex: none; }
+  .kv-row b { font-weight: 620; text-align: right; word-break: break-all; }
+  .diff-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .diff-col { padding: 12px 14px; border-radius: 16px; border: 1px solid var(--line); background: var(--bg-soft); }
+  .diff-col.want { border-color: color-mix(in srgb, var(--green) 30%, var(--line)); background: var(--green-soft); }
+  .diff-col.bad { border-color: color-mix(in srgb, var(--red) 28%, var(--line)); background: var(--red-soft); }
+  .diff-col b { display: block; font-size: 12px; font-weight: 700; margin-bottom: 6px; }
+  .diff-col ul { margin: 0; padding-left: 17px; font-family: var(--mono); font-size: 12px; line-height: 1.75; }
+  .calc-box { margin-top: 10px; padding: 10px 12px; border-radius: 14px; background: var(--bg-soft); border: 1px solid var(--line); font-size: 11.5px; color: var(--muted); line-height: 1.65; }
+  .calc-box code { font-family: var(--mono); color: var(--fg-2); }
+
+  /* ---------- Toast ---------- */
+  .toast {
+    position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 16px);
+    z-index: 100; padding: 10px 16px; border-radius: 999px;
+    background: var(--fg); color: var(--bg); font-size: 12.5px; font-weight: 620;
+    box-shadow: var(--shadow-float); opacity: 0; pointer-events: none;
+    transition: opacity 200ms ease, transform 200ms var(--ease); max-width: calc(100vw - 32px); text-align: center;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  /* ---------- 响应式 ---------- */
+  @media (max-width: 960px) {
+    .hero { grid-template-columns: 1fr; }
+    .main-grid, .board-grid { grid-template-columns: 1fr; }
+    .summary-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 680px) {
+    .shell { padding: 16px 14px 36px; }
+    .hero { padding: 20px 18px; }
+    .hero h2 { font-size: 22px; }
+    .accounts-grid { grid-template-columns: 1fr; }
+    .cloud-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .onboard-steps { grid-template-columns: 1fr; }
+    .scope-list { grid-template-columns: 1fr; }
+    .wizard-steps { flex-wrap: wrap; }
+    .wstep { flex: 1 1 45%; }
+    .field-row { grid-template-columns: 1fr; }
+    .diff-cols { grid-template-columns: 1fr; }
+    .quick-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-logo" viewBox="0 0 32 32"><path d="M8 22V10.5A2.5 2.5 0 0 1 10.5 8h11A2.5 2.5 0 0 1 24 10.5V22M13 24v-5.5a3 3 0 0 1 6 0V24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="13" r="1.5" fill="currentColor"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="3"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/></symbol>
+  <symbol id="i-probe" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v4h-4"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/><path d="m9.5 12 1.8 1.8 3.4-3.6"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="2.5"/><rect x="4" y="13" width="16" height="7" rx="2.5"/><path d="M8 7.5h.01M8 16.5h.01"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7.5 18.5h10a4 4 0 0 0 .6-7.95A5.8 5.8 0 0 0 6.9 9.4 4.6 4.6 0 0 0 7.5 18.5Z"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.8 5.6 3.8 8.5s-1.3 5.9-3.8 8.5c-2.5-2.6-3.8-5.6-3.8-8.5s1.3-5.9 3.8-8.5Z"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 6.8"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.3 8.2A7 7 0 0 1 19.5 11M17.7 15.8A7 7 0 0 1 4.5 13"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 19h14"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 3.5 19h17L12 4Z"/><path d="M12 10v4M12 16.5h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-wand" viewBox="0 0 24 24"><path d="m5 19 10-10M14 5l1-2 1 2 2 1-2 1-1 2-1-2-2-1 2-1ZM19 11l.7-1.3L21 11l-1.3.7L19 13l-.7-1.3L17 11l1.3-.7Z"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8.5" cy="15.5" r="3.5"/><path d="m11 13 8-8M16 8l2.5 2.5M13.5 10.5 16 13"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h.1a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></symbol>
+</svg>
+
+<!-- 设计稿预览控制条 -->
+<div class="mock-bar">
+  <div class="mock-title">
+    <span class="mock-dot"></span>
+    <b>设计稿预览</b>
+    <span class="mock-sep">·</span>
+    <span class="mock-name">鹊枢 · 账号登录与自动同步</span>
+  </div>
+  <div class="mock-controls">
+    <div class="seg" id="scenario-seg" role="tablist" aria-label="预览状态">
+      <button class="seg-btn on" type="button" data-scenario="synced">已同步</button>
+      <button class="seg-btn" type="button" data-scenario="drift">云端漂移</button>
+      <button class="seg-btn" type="button" data-scenario="restore">换机填充</button>
+      <button class="seg-btn" type="button" data-scenario="auth_expired">登录失效</button>
+      <button class="seg-btn" type="button" data-scenario="unlinked">未连接</button>
+    </div>
+    <button class="btn sm" type="button" id="btn-wizard"><svg class="icon" aria-hidden="true" style="width:15px;height:15px"><use href="#i-wand"/></svg>首次连接向导</button>
+    <button class="btn icon sm ghost" type="button" id="btn-theme" aria-label="切换深浅色" title="切换深浅色"><svg class="icon" id="theme-icon"><use href="#i-moon"/></svg></button>
+  </div>
+</div>
+
+<div class="shell" id="ph-app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 22V10.5A2.5 2.5 0 0 1 10.5 8h11A2.5 2.5 0 0 1 24 10.5V22M13 24v-5.5a3 3 0 0 1 6 0V24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="13" r="1.5" fill="currentColor"/></svg>
+      </div>
+      <div>
+        <h1>Portal Hub</h1>
+        <p>鹊枢 · 本地服务隧道枢纽</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="pill ok" id="top-state-pill"><i class="dot"></i><span id="top-state-text">已同步</span></span>
+      <button class="btn icon ghost" type="button" aria-label="刷新快照" title="刷新快照" onclick="toast('已刷新页面快照')">
+        <svg class="icon" aria-hidden="true"><use href="#i-probe"/></svg>
+      </button>
+      <button class="btn primary" type="button" onclick="toast('设计稿：正式环境将打开 127.0.0.1:3455 独立面板')">
+        <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg> 打开独立面板
+      </button>
+    </div>
+  </header>
+
+  <section class="hero" id="hero"></section>
+
+  <div class="tabs-wrap">
+    <nav class="tabs" role="tablist" aria-label="Portal Hub 页面">
+      <button class="tab" type="button" data-tab="board" role="tab" aria-selected="false">看板</button>
+      <button class="tab on" type="button" data-tab="sync" role="tab" aria-selected="true">同步 <span class="count" id="tab-sync-badge">0</span></button>
+      <button class="tab" type="button" data-tab="service" role="tab" aria-selected="false">服务</button>
+      <button class="tab" type="button" data-tab="keys" role="tab" aria-selected="false">密钥</button>
+      <button class="tab" type="button" data-tab="models" role="tab" aria-selected="false">模型</button>
+      <button class="tab" type="button" data-tab="logs" role="tab" aria-selected="false">日志</button>
+      <button class="tab" type="button" data-tab="lan" role="tab" aria-selected="false">局域网</button>
+      <button class="tab" type="button" data-tab="settings" role="tab" aria-selected="false">设置</button>
+    </nav>
+  </div>
+
+  <div class="banner" id="banner" role="status" hidden></div>
+
+  <!-- ============ 同步页 ============ -->
+  <div id="view-sync">
+    <div class="main-grid" id="sync-main">
+      <div class="col-main">
+        <section class="card" id="resources-card"></section>
+        <section class="card" id="history-card"></section>
+      </div>
+      <aside class="col-side">
+        <section class="card" id="accounts-status-card"></section>
+        <section class="card" id="autofill-card"></section>
+        <section class="card" id="rules-summary-card"></section>
+      </aside>
+    </div>
+    <section class="card onboard" id="onboarding-card" hidden></section>
+  </div>
+
+  <!-- ============ 设置页 ============ -->
+  <div id="view-settings" hidden>
+    <div class="settings-head">
+      <div>
+        <h2>设置</h2>
+        <p>账号登录、同步规则与自动填充规则集中在这里；账号信息与凭据仅保存在本机。</p>
+      </div>
+      <button class="btn icon tonal" type="button" aria-label="本地凭据与同步边界" title="本地凭据与同步边界" onclick="openModal('security-modal')">
+        <svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>
+      </button>
+    </div>
+    <div class="settings-stack">
+      <section class="card" id="settings-accounts"></section>
+      <section class="card" id="settings-rules"></section>
+      <section class="card" id="settings-autofill"></section>
+    </div>
+  </div>
+
+  <!-- ============ 看板预览 ============ -->
+  <div id="view-board" hidden>
+    <div class="board-grid">
+      <div class="col-main" id="board-main"></div>
+      <aside class="col-side" id="board-side"></aside>
+    </div>
+    <div class="board-note">设计稿演示了「看板」「同步」「设置」三个页签：同步页聚焦状态、托管资源与同步历史；设置页集中管理账号登录、同步规则与自动填充规则（安全边界通过右上角图标弹窗查看）；服务 / 密钥 / 模型 / 日志 / 局域网沿用现有界面，仅在永久域名与客户端优选卡片增加账号同步入口。</div>
+  </div>
+</div>
+
+<!-- ============ 弹窗：连接账号 ============ -->
+<div class="modal-backdrop" id="connect-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="connect-title">
+    <h3 id="connect-title"><svg class="icon" style="color:var(--orange)"><use href="#i-cloud"/></svg>登录 Cloudflare 账号</h3>
+    <p>登录后自动读取账号下的域名、隧道与解析记录，自动填充 Hub 配置；凭据仅保存在本机配置文件。</p>
+    <div class="form-stack">
+      <button class="btn primary full" type="button" id="oauth-start">
+        <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg>使用浏览器登录 Cloudflare（OAuth 2.0）
+      </button>
+      <div class="wait-box" id="oauth-wait" hidden>
+        <span class="spinner"></span>
+        <span>已打开系统浏览器，等待完成授权…（state / PKCE 一次性有效 10 分钟）</span>
+      </div>
+      <div class="divider">或使用 API Token（备用）</div>
+      <div class="chips">
+        <span class="chip">Zone:Read</span>
+        <span class="chip">DNS:Edit</span>
+        <span class="chip">Cloudflare Tunnel:Edit</span>
+        <span class="chip">SSL and Certificates:Edit</span>
+      </div>
+      <input class="input mono" type="password" placeholder="粘贴 Cloudflare API Token（仅在 127.0.0.1 面板提交）" aria-label="Cloudflare API Token">
+      <button class="btn tonal full" type="button" onclick="closeModal('connect-modal'); toast('已校验并保存到本机 ~/.config/magpie/portal-hub-accounts.json（设计稿演示）');">校验并连接</button>
+    </div>
+    <p class="hint" style="margin-top:12px">安全说明：Token 与密码只写入本机 <span class="mono">portal-hub-accounts.json</span>（权限 0600），不进入插件目录、页面快照、配置导出、日志或任何云端存储。</p>
+    <div class="modal-actions">
+      <button class="btn ghost" type="button" onclick="closeModal('connect-modal')">取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 弹窗：从账号资源自动填充 ============ -->
+<div class="modal-backdrop" id="restore-modal" hidden>
+  <div class="modal md" role="dialog" aria-modal="true" aria-labelledby="restore-title">
+    <h3 id="restore-title"><svg class="icon" style="color:var(--blue)"><use href="#i-download"/></svg>从账号资源自动填充本机配置</h3>
+    <p>已登录 Cloudflare 与 ClouDNS。Hub 只读发现账号下现有资源，确认后填充本机配置并同步 DNS；不上传配置、不保存云端备份。</p>
+    <div class="restore-source" style="margin-top:14px">
+      <div class="topo-ico cf"><svg class="icon"><use href="#i-cloud"/></svg></div>
+      <div>
+        <b>Cloudflare · TigerFlying（OAuth 2.0）</b>
+        <span>只读发现：zone tigerflying.top · 隧道 portal-hub · CNAME gw.tigerflying.top → 8f3c2a1b….cfargotunnel.com</span>
+      </div>
+    </div>
+    <div class="restore-source" style="margin-top:8px;background:var(--purple-soft);border-color:color-mix(in srgb, var(--purple) 24%, var(--line))">
+      <div class="topo-ico dns"><svg class="icon"><use href="#i-globe"/></svg></div>
+      <div>
+        <b>ClouDNS · tiger***（API 凭据）</b>
+        <span>只读发现：zone cf.tigerflying.top · NS 已委派 · api.cf.tigerflying.top A × 3（TTL 60）</span>
+      </div>
+    </div>
+    <div class="kv-list" style="margin-top:12px">
+      <div class="kv-row"><span>主域名（CF DNS CNAME）</span><b class="mono">gw.tigerflying.top</b></div>
+      <div class="kv-row"><span>隧道（CF Tunnel）</span><b class="mono">portal-hub（8f3c2a1b…）</b></div>
+      <div class="kv-row"><span>优选入口（ClouDNS）</span><b class="mono">api.cf.tigerflying.top</b></div>
+      <div class="kv-row"><span>优选 IP（ClouDNS A × 3）</span><b class="mono">104.16.34.1 / 104.16.28.1 / 104.16.32.1</b></div>
+      <div class="kv-row"><span>白名单 / 别名 / ph- 密钥</span><b class="muted">仅本机，不从账号同步</b></div>
+    </div>
+    <div class="note-box" style="margin-top:12px">
+      <b>应用说明：</b>确认后将以上发现值写入本机配置，并立即对账 ClouDNS：如远端仍是 <span class="mono">104.17.160.128 / 104.19.160.64 / 104.18.192.1</span>，已托管记录会替换为本地优选列表；未托管记录不自动覆盖。若本机已有不同配置，会先展示逐项差异，默认保留本机，可逐项选择采用账号发现值。
+    </div>
+    <p class="hint" style="margin-top:10px">账号信息与凭据只保存在本机 <span class="mono">portal-hub-accounts.json</span>，不上传云端；本方案不保存云端配置备份。</p>
+    <div class="modal-actions">
+      <button class="btn ghost" type="button" onclick="closeModal('restore-modal')">稍后再说</button>
+      <button class="btn primary" type="button" id="restore-confirm"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>填充并同步</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 弹窗：本地凭据与同步边界 ============ -->
+<div class="modal-backdrop" id="security-modal" hidden>
+  <div class="modal md" role="dialog" aria-modal="true" aria-labelledby="security-title">
+    <h3 id="security-title">
+      <svg class="icon" style="color:var(--orange)"><use href="#i-shield"/></svg>本地凭据与同步边界
+      <button class="modal-close" type="button" aria-label="关闭" onclick="closeModal('security-modal')"><svg class="icon" style="width:15px;height:15px"><use href="#i-x"/></svg></button>
+    </h3>
+    <p>账号信息与本地配置只留在本机，不上传云端；换机时仅只读发现已登录账号下的现有资源用于自动填充。</p>
+    <div id="security-modal-body"></div>
+    <div class="modal-actions">
+      <button class="btn primary" type="button" onclick="closeModal('security-modal')">知道了</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 弹窗：差异详情 ============ -->
+<div class="modal-backdrop" id="diff-modal" hidden>
+  <div class="modal md" role="dialog" aria-modal="true" aria-labelledby="diff-title">
+    <h3 id="diff-title"><svg class="icon" style="color:var(--orange)"><use href="#i-eye"/></svg>解析差异详情</h3>
+    <p id="diff-desc"></p>
+    <div class="diff-cols">
+      <div class="diff-col want">
+        <b>本地期望（唯一事实来源）</b>
+        <ul id="diff-want"></ul>
+      </div>
+      <div class="diff-col bad">
+        <b>云端实际（ClouDNS）</b>
+        <ul id="diff-actual"></ul>
+      </div>
+    </div>
+    <div class="calc-box" id="diff-calc"></div>
+    <div class="modal-actions">
+      <button class="btn ghost" type="button" onclick="closeModal('diff-modal')">关闭</button>
+      <button class="btn primary" type="button" id="diff-repair">立即修复并校验</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 弹窗：首次连接向导 ============ -->
+<div class="modal-backdrop" id="wizard-modal" hidden>
+  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="wizard-title">
+    <h3 id="wizard-title" style="margin-bottom:2px">
+      <svg class="icon" style="color:var(--orange)"><use href="#i-wand"/></svg>首次连接向导
+      <button class="modal-close" type="button" aria-label="关闭" onclick="closeModal('wizard-modal')"><svg class="icon" style="width:15px;height:15px"><use href="#i-x"/></svg></button>
+    </h3>
+    <p>一次登录，自动填充域名、隧道与优选入口；首次确认接管后，后续本地更新自动同步到 DNS。</p>
+    <div class="wizard-steps" id="wizard-steps">
+      <div class="wstep on" data-step="1"><i>1</i><span>登录 Cloudflare</span></div>
+      <div class="wstep" data-step="2"><i>2</i><span>域名与隧道</span></div>
+      <div class="wstep" data-step="3"><i>3</i><span>登录 DNS 账号</span></div>
+      <div class="wstep" data-step="4"><i>4</i><span>预览并开启</span></div>
+    </div>
+
+    <!-- Step 1 -->
+    <div class="wpanel" data-wpanel="1">
+      <h4>登录 Cloudflare 账号</h4>
+      <p>优先使用浏览器 OAuth 2.0 授权；若环境不支持，可改用最小权限 API Token。</p>
+      <button class="btn primary" type="button" id="wiz-oauth">
+        <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg>使用浏览器登录 Cloudflare（OAuth 2.0 + PKCE）
+      </button>
+      <div class="wait-box" id="wiz-oauth-wait" hidden>
+        <span class="spinner"></span>
+        <span>已打开系统浏览器，等待完成授权… 授权成功后会自动回到本机回调并保存到本地凭据文件。</span>
+      </div>
+      <div class="divider">或使用 API Token</div>
+      <div class="chips" style="margin-bottom:10px">
+        <span class="chip">Zone:Read</span>
+        <span class="chip">DNS:Edit</span>
+        <span class="chip">Cloudflare Tunnel:Edit</span>
+        <span class="chip">SSL and Certificates:Edit（启用优选时）</span>
+      </div>
+      <input class="input mono" type="password" placeholder="粘贴 API Token（仅提交到本机 127.0.0.1 面板）" aria-label="Cloudflare API Token">
+      <p class="hint" style="margin-top:10px">凭据只保存在本机 <span class="mono">~/.config/magpie/portal-hub-accounts.json</span>，不会写入插件目录、页面快照、导出或任何云端存储。</p>
+    </div>
+
+    <!-- Step 2 -->
+    <div class="wpanel" data-wpanel="2" hidden>
+      <h4>自动填充域名与隧道</h4>
+      <p>已从 Cloudflare 账号读取 zone 与命名隧道，按本机入口推荐如下配置，可随时修改。</p>
+      <div class="field-row">
+        <div class="field">
+          <label class="field-label" for="wiz-zone">Cloudflare Zone（已自动填充）</label>
+          <select class="input" id="wiz-zone">
+            <option>tigerflying.top</option>
+            <option>example.org</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="field-label" for="wiz-host">主域名 / Fallback Origin</label>
+          <input class="input mono" id="wiz-host" value="gw.tigerflying.top">
+        </div>
+      </div>
+      <div class="field">
+        <label class="field-label" for="wiz-tunnel">命名隧道（已自动匹配）</label>
+        <select class="input" id="wiz-tunnel">
+          <option>portal-hub · 8f3c2a1b-4d7e-4c9a-9b21-6e2f1a0c9d31</option>
+          <option>＋ 创建新的 portal-hub 隧道</option>
+        </select>
+      </div>
+      <div class="preview-box" style="margin-top:4px">
+        <b>将同步到 Cloudflare DNS：</b><br>
+        <code>gw.tigerflying.top  CNAME  →  8f3c2a1b-….cfargotunnel.com（Proxied）</code><br>
+        同时写入本机 <code>~/.cloudflared/config.yml</code> 的 hostname / tunnel / ingress 指向 <code>http://127.0.0.1:3486</code>。
+      </div>
+    </div>
+
+    <!-- Step 3 -->
+    <div class="wpanel" data-wpanel="3" hidden>
+      <h4>登录 DNS 账号并绑定优选入口</h4>
+      <p>优选入口域名不在 Cloudflare 账号下时，需要连接 DNS 服务商（当前支持 ClouDNS；同 zone 在 Cloudflare 下则自动复用）。</p>
+      <div class="field-row">
+        <div class="field">
+          <label class="field-label" for="wiz-dns-provider">DNS 服务商</label>
+          <select class="input" id="wiz-dns-provider">
+            <option>ClouDNS</option>
+            <option>Cloudflare DNS（同账号复用）</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="field-label" for="wiz-dns-zone">DNS Zone（已自动读取）</label>
+          <select class="input" id="wiz-dns-zone">
+            <option>cf.tigerflying.top</option>
+          </select>
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label class="field-label" for="wiz-cd-auth">ClouDNS auth-id / sub-auth-id</label>
+          <input class="input mono" id="wiz-cd-auth" value="tiger***" autocomplete="off">
+        </div>
+        <div class="field">
+          <label class="field-label" for="wiz-cd-pass">ClouDNS API 密码</label>
+          <input class="input" id="wiz-cd-pass" type="password" value="demo-password-masked" autocomplete="off">
+        </div>
+      </div>
+      <div class="field">
+        <label class="field-label" for="wiz-pref-host">优选入口域名（已自动建议）</label>
+        <input class="input mono" id="wiz-pref-host" value="api.cf.tigerflying.top">
+      </div>
+      <div class="note-box">
+        <b>NS 委派提示：</b>读取到 ClouDNS zone 的 NS 为 <span class="mono">ns71.cloudns.net</span> / <span class="mono">ns72.cloudns.com</span>。若 <span class="mono">cf.tigerflying.top</span> 尚未在注册商委派到这两条 NS，请到注册商添加；未生效前不会阻塞保存账号，但该 zone 的解析同步会等待生效。
+      </div>
+      <p class="hint" style="margin-top:10px">凭据仅写入本机 <span class="mono">portal-hub-accounts.json</span>，不会进入 Magpie 页面请求载荷、快照或任何云端存储。</p>
+    </div>
+
+    <!-- Step 4 -->
+    <div class="wpanel" data-wpanel="4" hidden>
+      <h4>预览配置与 DNS 变更</h4>
+      <p>以下内容将在确认后写入本地并同步到 Cloudflare 与 ClouDNS；首次接管的冲突记录需要勾选确认。</p>
+      <div class="summary-tiles">
+        <div class="mini-stat"><span>主域名</span><b class="mono" style="font-size:11.5px">gw.tigerflying.top</b></div>
+        <div class="mini-stat"><span>隧道</span><b>portal-hub</b></div>
+        <div class="mini-stat"><span>优选入口</span><b class="mono" style="font-size:11.5px">api.cf.tigerflying.top</b></div>
+        <div class="mini-stat"><span>优选 IP</span><b>3 个 · TTL 60</b></div>
+      </div>
+      <div class="diff-table">
+        <div class="diff-item">
+          <div class="diff-main">
+            <b>Cloudflare · <span class="mono">gw.tigerflying.top</span> <span class="pill sm blue">新增</span></b>
+            <span>CNAME → <span class="mono">8f3c2a1b-….cfargotunnel.com</span>（Proxied）</span>
+          </div>
+          <span class="pill sm">auto</span>
+        </div>
+        <div class="diff-item">
+          <div class="diff-main">
+            <b>Cloudflare for SaaS · <span class="mono">api.cf.tigerflying.top</span> <span class="pill sm purple">创建 / 复用</span></b>
+            <span>Custom Hostname（DCV 验证）· Fallback Origin = <span class="mono">gw.tigerflying.top</span></span>
+          </div>
+          <span class="pill sm">auto</span>
+        </div>
+        <div class="diff-item">
+          <div class="diff-main">
+            <b>ClouDNS · 验证记录 <span class="pill sm blue">新增</span></b>
+            <span>写入 <span class="mono">_acme-challenge.api.cf.tigerflying.top TXT</span> 与临时 CNAME，等待证书 active</span>
+          </div>
+          <span class="pill sm">auto</span>
+        </div>
+        <div class="diff-item conflict">
+          <div class="diff-main">
+            <b>ClouDNS · <span class="mono">api.cf.tigerflying.top</span> <span class="pill sm warn">接管并替换</span></b>
+            <span>云端实际：<span class="bad mono">104.17.160.128 / 104.19.160.64 / 104.18.192.1</span></span>
+            <span>本地期望：<span class="mono" style="color:var(--green);font-weight:650">104.16.34.1 / 104.16.28.1 / 104.16.32.1</span>（3 条 A · TTL 60）</span>
+          </div>
+          <span class="pill sm warn">需确认</span>
+        </div>
+      </div>
+      <div class="confirm-box">
+        <b>ClouDNS 已有 3 条 A 记录且与本地优选列表不一致。</b><br>
+        继续将接管这 3 条记录并严格替换为本地列表；不会改动其它未托管记录。接管后，后续本地优选 IP 变更与云端漂移修复将自动执行，不再重复确认。
+        <label><input type="checkbox" id="wiz-confirm-adopt"> 我确认接管并替换 <span class="mono">api.cf.tigerflying.top</span> 的 3 条 A 记录</label>
+      </div>
+      <div class="progress-list" id="wiz-progress" hidden>
+        <div class="prog-item" data-prog="1"><span class="prog-dot"></span>写入 Cloudflare 隧道 CNAME 与 Fallback Origin<span class="pstate">等待</span></div>
+        <div class="prog-item" data-prog="2"><span class="prog-dot"></span>创建 Custom Hostname 并写入验证 TXT / 临时 CNAME<span class="pstate">等待</span></div>
+        <div class="prog-item" data-prog="3"><span class="prog-dot"></span>等待 Cloudflare 证书 active（两阶段切换）<span class="pstate">等待</span></div>
+        <div class="prog-item" data-prog="4"><span class="prog-dot"></span>替换 ClouDNS A 记录为本地 3 个优选 IP<span class="pstate">等待</span></div>
+        <div class="prog-item" data-prog="5"><span class="prog-dot"></span>回读 API + DoH 校验并完成首次同步<span class="pstate">等待</span></div>
+      </div>
+    </div>
+
+    <div class="modal-actions" id="wizard-actions">
+      <button class="btn ghost" type="button" id="wiz-cancel">取消</button>
+      <button class="btn ghost" type="button" id="wiz-prev" hidden>上一步</button>
+      <button class="btn primary" type="button" id="wiz-next">下一步</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+
+  const SAMPLE = {
+    zone: "tigerflying.top",
+    primaryHost: "gw.tigerflying.top",
+    tunnel: "portal-hub",
+    tunnelId: "8f3c2a1b-4d7e-4c9a-9b21-6e2f1a0c9d31",
+    dnsZone: "cf.tigerflying.top",
+    preferredHost: "api.cf.tigerflying.top",
+    preferredIps: ["104.16.34.1", "104.16.28.1", "104.16.32.1"],
+    remoteIps: ["104.17.160.128", "104.19.160.64", "104.18.192.1"],
+  };
+
+  const state = {
+    scenario: "synced",
+    tab: "sync",
+    busy: false,
+    syncingStep: "",
+    localConfigured: true,
+    remoteIps: [...SAMPLE.preferredIps],
+    rules: {
+      enabled: true,
+      mode: "auto",
+      interval: 300,
+      autoRefresh: false,
+      scopes: { primaryDns: true, ingressDns: true, saasPreferred: true, syncPreferredIps: true },
+    },
+    autofill: { autoFillOnLogin: true, adoptMatching: true },
+    accounts: {},
+    history: [],
+    wizardStep: 1,
+    wizardAdopted: false,
+    wizardProgressing: false,
+  };
+
+  function esc(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function icon(name, cls) {
+    return '<svg class="icon ' + (cls || "") + '" aria-hidden="true"><use href="#i-' + name + '"/></svg>';
+  }
+
+  let toastTimer = null;
+  function toast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+  }
+
+  function closeModal(id) { $(id).hidden = true; }
+
+  // ---------- 场景初始化 ----------
+
+  function connectedAccounts() {
+    return {
+      cloudflare: {
+        connected: true, expired: false, label: "TigerFlying", authType: "OAuth 2.0 · PKCE",
+        zones: ["tigerflying.top"], caps: ["DNS", "Tunnel", "SaaS", "Zone 读取"], lastVerified: "18:00",
+      },
+      clouddns: {
+        connected: true, expired: false, label: "tiger***", authType: "API 凭据 · 主账号",
+        zones: ["cf.tigerflying.top"], caps: ["A / CNAME / TXT", "NS 查询"], lastVerified: "18:00",
+      },
+    };
+  }
+
+  function applyScenario(name) {
+    state.scenario = name;
+    state.busy = false;
+    state.syncingStep = "";
+    state.localConfigured = true;
+    state.remoteIps = [...SAMPLE.preferredIps];
+    state.accounts = connectedAccounts();
+
+    if (name === "synced") {
+      state.history = [
+        { time: "18:40:12", trigger: "本地变更", title: "优选 IP 更新已同步", detail: "ClouDNS A 记录严格匹配本地 3 个 IP · 回读 + DoH 通过", status: "ok", dur: "1.4s" },
+        { time: "18:35:00", trigger: "定时巡检", title: "巡检通过", detail: "Cloudflare 与 ClouDNS 共 5 项托管资源一致", status: "ok", dur: "820ms" },
+        { time: "18:22:41", trigger: "首次同步", title: "接管并完成两阶段编排", detail: "替换 3 条 A 记录 · Custom Hostname 证书 Active", status: "ok", dur: "46s" },
+      ];
+    } else if (name === "drift") {
+      state.remoteIps = [...SAMPLE.remoteIps];
+      state.history = [
+        { time: "18:35:00", trigger: "定时巡检", title: "检测到 1 项云端漂移", detail: "ClouDNS api.cf.tigerflying.top 的 A 记录与本地优选列表不一致", status: "warn", dur: "790ms" },
+        { time: "18:22:41", trigger: "首次同步", title: "接管并完成两阶段编排", detail: "替换 3 条 A 记录 · Custom Hostname 证书 Active", status: "ok", dur: "46s" },
+      ];
+    } else if (name === "restore") {
+      state.localConfigured = false;
+      state.history = [];
+    } else if (name === "auth_expired") {
+      state.accounts.clouddns.expired = true;
+      state.history = [
+        { time: "18:42:10", trigger: "定时巡检", title: "ClouDNS 登录已失效", detail: "API 返回 401，已暂停写入并保留 3 项本地变更待同步", status: "danger", dur: "—" },
+        { time: "18:40:12", trigger: "本地变更", title: "本地优选 IP 已更新（待同步）", detail: "3 项变更排队，重新登录后自动补推", status: "warn", dur: "—" },
+        { time: "18:35:00", trigger: "定时巡检", title: "巡检通过", detail: "Cloudflare 与 ClouDNS 共 5 项托管资源一致", status: "ok", dur: "820ms" },
+      ];
+    } else if (name === "unlinked") {
+      state.accounts.cloudflare = { connected: false };
+      state.accounts.clouddns = { connected: false };
+      state.history = [];
+    }
+
+    document.querySelectorAll("#scenario-seg .seg-btn").forEach((b) => {
+      b.classList.toggle("on", b.dataset.scenario === name);
+    });
+    render();
+  }
+
+  // ---------- 状态推导 ----------
+
+  function computeStatus() {
+    const sc = state.scenario;
+    if (sc === "unlinked") {
+      return {
+        code: "unlinked", tone: "", pill: "未连接账号", title: "登录账号，自动填充并同步设置",
+        sub: "连接 Cloudflare 与 ClouDNS 账号后，域名、隧道、优选入口与 DNS 解析自动填充；换电脑只需登录同一账号即可从账号现有资源自动填充。",
+        badge: 0,
+      };
+    }
+    if (state.busy) {
+      return {
+        code: "syncing", tone: "blue", pill: "同步中", title: "正在同步设置与解析…",
+        sub: state.syncingStep || "正在写入远端并校验", badge: 1,
+      };
+    }
+    if (sc === "auth_expired") {
+      return {
+        code: "auth_expired", tone: "danger", pill: "登录已失效", title: "ClouDNS 登录已失效，同步已暂停",
+        sub: "本地变更不会丢失；重新登录后自动补推 ClouDNS 解析，无需重填配置。",
+        badge: 3,
+      };
+    }
+    if (sc === "restore") {
+      return {
+        code: "discovering", tone: "blue", pill: "发现账号资源", title: "发现账号已有配置，可自动填充",
+        sub: "已登录 Cloudflare 与 ClouDNS；只读发现隧道、DNS 与优选 A 记录，确认后自动填充本机配置并同步解析（不上传、不保存云端备份）。",
+        badge: 1,
+      };
+    }
+    if (!state.rules.enabled) {
+      return {
+        code: "paused", tone: "", pill: "自动同步已关闭", title: "自动同步已关闭",
+        sub: "账号保持连接，本地修改不会自动写入远端；可随时开启或手动点击「立即同步」。",
+        badge: 0,
+      };
+    }
+    if (sc === "drift") {
+      const auto = state.rules.mode === "auto";
+      return {
+        code: "drift", tone: "warn", pill: "发现 1 项漂移", title: "发现 1 项云端漂移",
+        sub: auto
+          ? "ClouDNS 的优选入口解析与本地不一致，已托管记录将按本地列表自动修复，并在写入后回读 + DoH 校验。"
+          : "ClouDNS 的优选入口解析与本地不一致；当前为仅提示模式，不会自动写入，请点击「立即修复」。",
+        badge: 1,
+      };
+    }
+    return {
+      code: "synced", tone: "ok", pill: "已同步", title: "本地设置已全部同步",
+      sub: "本机配置与 ClouDNS 解析一致；账号信息只保存在本机，后续本地改动会自动同步远端，远端漂移自动修复。",
+      badge: 0,
+    };
+  }
+
+  // ---------- 渲染：Hero / 顶部 ----------
+
+  function renderHero(st) {
+    const sc = state.scenario;
+    const cfOk = state.accounts.cloudflare && state.accounts.cloudflare.connected;
+    const dnsAcc = state.accounts.clouddns || {};
+    const dnsOk = dnsAcc.connected && !dnsAcc.expired;
+    const dnsWarn = dnsAcc.connected && dnsAcc.expired;
+    const drift = sc === "drift";
+
+    let actions = "";
+    if (sc === "unlinked") {
+      actions = '<button class="btn primary" type="button" onclick="openWizard()">' + icon("wand") + '登录并恢复配置</button>'
+        + '<button class="btn" type="button" onclick="switchTab(\'settings\')">' + icon("settings") + '前往设置</button>';
+    } else if (sc === "auth_expired") {
+      actions = '<button class="btn primary" type="button" onclick="reconnectDns()">' + icon("key") + '重新登录 ClouDNS</button>'
+        + '<button class="btn" type="button" onclick="switchTab(\'settings\')">' + icon("settings") + '账号设置</button>';
+    } else if (sc === "restore") {
+      actions = '<button class="btn primary" type="button" onclick="openModal(\'restore-modal\')">' + icon("download") + '预览并自动填充</button>'
+        + '<button class="btn" type="button" onclick="toast(\'设计稿：可忽略账号已有资源，从空白开始配置\')">从空白开始</button>';
+    } else if (drift) {
+      actions = '<button class="btn primary" type="button" onclick="repairDrift()">' + icon("sync") + '立即修复</button>'
+        + '<button class="btn" type="button" onclick="openDiff()">' + icon("eye") + '查看差异</button>';
+    } else {
+      actions = '<button class="btn primary" type="button" onclick="manualSync()">' + icon("sync") + '立即同步</button>'
+        + '<button class="btn" type="button" onclick="switchTab(\'settings\')">' + icon("settings") + '同步设置</button>';
+    }
+
+    const topoPill = sc === "unlinked"
+      ? '<span class="pill sm">等待登录</span>'
+      : sc === "auth_expired"
+        ? '<span class="pill sm danger">ClouDNS 已失效</span>'
+        : sc === "restore"
+          ? '<span class="pill sm blue">发现可填充配置</span>'
+          : drift
+            ? '<span class="pill sm warn">1 项待修复</span>'
+            : '<span class="pill sm ok">配置只留本机</span>';
+
+    const cfStatus = cfOk ? "ok" : "off";
+    const dnsStatus = dnsOk ? (drift ? "warn" : "ok") : (dnsWarn ? "danger" : "off");
+    const link1 = cfOk ? (sc === "restore" ? "只读发现 Zone / 隧道 / DNS" : "同步 DNS · 复用隧道") : "未登录";
+    const link2 = dnsOk ? (sc === "restore" ? "只读发现 3 条 A 记录" : (drift ? "1 项漂移待修复" : "3 条 A 记录 · 已一致")) : (dnsWarn ? "登录失效 · 已暂停" : "未登录");
+
+    $("hero").innerHTML =
+      '<div>'
+      + '<span class="hero-eyebrow">' + icon("sync", "icon") + '账号与自动同步</span>'
+      + '<h2>' + esc(st.title) + '</h2>'
+      + '<p class="hero-sub">' + esc(st.sub) + '</p>'
+      + '<div class="hero-actions">' + actions + '</div>'
+      + '<div class="hero-meta">'
+      + '<span>上次同步 <b>' + (sc === "unlinked" || sc === "restore" ? "—" : "18:40:12") + '</b></span>'
+      + '<span>下次巡检 <b>' + (sc === "unlinked" ? "—" : (state.rules.enabled ? "18:45:00" : "已关闭")) + '</b></span>'
+      + '<span>本地配置 <b>' + (state.localConfigured ? "已就绪 · 只留本机" : "等待从账号资源填充") + '</b></span>'
+      + '</div>'
+      + '</div>'
+      + '<div class="topo-card">'
+      + '<div class="topo-node"><div class="topo-ico local">' + icon("server") + '</div><div class="topo-info"><b>本机 Hub</b><span>' + (state.localConfigured ? "唯一配置来源 · 只留本机" : "等待从账号资源填充") + '</span></div><i class="topo-status ' + (state.localConfigured ? "ok" : "off") + '"></i></div>'
+      + '<div class="topo-link">' + link1 + '</div>'
+      + '<div class="topo-node"><div class="topo-ico cf">' + icon("cloud") + '</div><div class="topo-info"><b>Cloudflare</b><span>' + (cfOk ? (sc === "restore" ? "发现 Zone / 隧道 / DNS" : "Zone · Tunnel · DNS（只读发现）") : "未登录") + '</span></div><i class="topo-status ' + cfStatus + '"></i></div>'
+      + '<div class="topo-link">' + link2 + '</div>'
+      + '<div class="topo-node"><div class="topo-ico dns">' + icon("globe") + '</div><div class="topo-info"><b>ClouDNS</b><span>' + (dnsOk ? "cf.tigerflying.top · A 记录" : (dnsWarn ? "登录失效 · 待重新登录" : "未登录")) + '</span></div><i class="topo-status ' + dnsStatus + '"></i></div>'
+      + '<div class="topo-foot"><span>账号与配置</span><b>' + (sc === "unlinked" ? "未连接" : "仅本机保存") + '</b></div>'
+      + '</div>';
+
+    const pill = $("top-state-pill");
+    pill.className = "pill " + (st.tone || "");
+    $("top-state-text").textContent = st.pill;
+
+    const badge = $("tab-sync-badge");
+    badge.textContent = String(st.badge || "");
+    badge.hidden = !st.badge;
+    badge.className = "count" + (st.tone === "warn" ? " warn" : st.tone === "danger" ? " danger" : "");
+  }
+
+  // ---------- 渲染：通知横幅 ----------
+
+  function renderBanner(st) {
+    const b = $("banner");
+    const sc = state.scenario;
+    if (sc === "unlinked" || sc === "synced" || state.busy) { b.hidden = true; return; }
+
+    if (sc === "drift") {
+      b.className = "banner warn";
+      b.innerHTML =
+        '<div class="banner-text"><b>ClouDNS 解析与本地优选列表不一致</b>'
+        + '<span><span class="mono">api.cf.tigerflying.top</span> 云端为 <span class="mono">104.17.160.128 / 104.19.160.64 / 104.18.192.1</span>，本地期望 <span class="mono">104.16.34.1 / 104.16.28.1 / 104.16.32.1</span>。'
+        + (state.rules.mode === "notify" ? "当前为仅提示模式，确认后手动修复。" : "已托管记录将严格替换为本地列表。") + '</span></div>'
+        + '<div class="banner-actions"><button class="btn sm" type="button" onclick="openDiff()">查看差异</button>'
+        + '<button class="btn primary sm" type="button" onclick="repairDrift()">' + icon("sync") + '立即修复</button></div>';
+      b.hidden = false;
+    } else if (sc === "restore") {
+      b.className = "banner info";
+      b.innerHTML =
+        '<div class="banner-text"><b>发现账号已有配置（Cloudflare 隧道 + ClouDNS 解析）</b>'
+        + '<span>已只读发现主域名、隧道与 3 条优选 A 记录，确认后自动填充本机配置并同步解析；不上传配置、不保存云端备份。</span></div>'
+        + '<div class="banner-actions"><button class="btn primary sm" type="button" onclick="openModal(\'restore-modal\')">' + icon("download") + '预览并填充</button></div>';
+      b.hidden = false;
+    } else if (sc === "auth_expired") {
+      b.className = "banner error";
+      b.innerHTML =
+        '<div class="banner-text"><b>ClouDNS 登录已失效，同步已暂停</b>'
+        + '<span>API 返回 401。已停止对 ClouDNS 的写入；3 项本地变更已保留，重新登录后自动补推。</span></div>'
+        + '<div class="banner-actions"><button class="btn primary sm" type="button" onclick="reconnectDns()">' + icon("key") + '重新登录</button></div>';
+      b.hidden = false;
+    } else if (!state.rules.enabled) {
+      b.className = "banner";
+      b.innerHTML =
+        '<div class="banner-text"><b>自动同步已关闭</b>'
+        + '<span>本地变更仅保留在本机，不会写入远端解析。需要时可在「设置」页的同步规则中重新开启。</span></div>'
+        + '<div class="banner-actions"><button class="btn sm" type="button" onclick="switchTab(\'settings\')">打开设置</button>'
+        + '<button class="btn primary sm" type="button" onclick="setRule(\'enabled\', true)">重新开启</button></div>';
+      b.hidden = false;
+    } else {
+      b.hidden = true;
+    }
+  }
+
+  // ---------- 渲染：账号卡 ----------
+
+  function renderAccountCard(kind, acc, inSettings) {
+    const isCf = kind === "cloudflare";
+    const title = isCf ? "Cloudflare" : "ClouDNS";
+    const sub = isCf ? "域名 · 隧道 · Cloudflare for SaaS" : "DNS 解析 · 优选入口 A 记录";
+    const icoCls = isCf ? "cf" : "dns";
+    const icoName = isCf ? "cloud" : "globe";
+    const baseCls = "account-card" + (inSettings ? " flat" : "");
+
+    if (!acc || !acc.connected) {
+      return '<section class="' + baseCls + '">'
+        + '<div class="account-top"><div class="acc-ico ' + icoCls + '">' + icon(icoName) + '</div>'
+        + '<div class="acc-main"><b>' + title + '</b><span>' + sub + '</span></div>'
+        + '<span class="pill">未连接</span></div>'
+        + '<p class="hint">' + (isCf ? "登录后自动读取 zone、隧道与现有 DNS 记录，自动填充本机配置（凭据只保存在本机）。" : "登录后自动读取 DNS zone 与现有记录，用于自动填充优选入口并同步 A 记录。") + '</p>'
+        + '<div class="acc-foot"><span class="hint">凭据只保存在本机</span>'
+        + '<div class="row"><button class="btn primary sm" type="button" onclick="openModal(\'connect-modal\')">' + icon("key") + '登录账号</button></div></div>'
+        + '</section>';
+    }
+
+    const expired = !!acc.expired;
+    const statusPill = expired ? '<span class="pill danger"><i class="dot"></i>登录已失效</span>' : '<span class="pill ok"><i class="dot"></i>已连接</span>';
+    const reconnectBtn = expired
+      ? '<button class="btn primary sm" type="button" onclick="reconnectDns()">重新登录</button>'
+      : '<button class="btn sm" type="button" onclick="openModal(\'connect-modal\')">重新登录</button>';
+    const manageBtn = inSettings
+      ? '<button class="btn ghost sm" type="button" style="color:var(--red)" onclick="toast(\'设计稿：断开账号仅删除本机凭据，远端 DNS 记录与台账保留\')">断开</button>'
+      : '<button class="btn ghost sm" type="button" onclick="toast(\'设计稿：管理 ' + title + ' 账号\')">管理</button>';
+    const footActions = reconnectBtn + manageBtn;
+
+    return '<section class="' + baseCls + (expired ? " expired" : "") + '">'
+      + '<div class="account-top">'
+      + '<div class="acc-ico ' + icoCls + '">' + icon(icoName) + '</div>'
+      + '<div class="acc-main"><b>' + title + '</b><span>' + esc(acc.label) + ' · ' + esc(acc.authType) + '</span></div>'
+      + statusPill
+      + '</div>'
+      + '<div class="acc-meta">'
+      + '<div class="acc-meta-row"><span>' + (isCf ? "可访问 Zone" : "DNS Zone") + '</span><div class="chips">'
+      + acc.zones.map((z) => '<span class="chip mono">' + esc(z) + '</span>').join("") + '</div></div>'
+      + '<div class="acc-meta-row"><span>' + (isCf ? "授权能力" : "管理记录") + '</span><div class="chips">'
+      + acc.caps.map((c) => '<span class="chip">' + esc(c) + '</span>').join("") + '</div></div>'
+      + '<div class="acc-meta-row"><span>上次校验</span><b>' + (expired ? "18:42 失败（401）" : "今天 " + esc(acc.lastVerified)) + '</b></div>'
+      + '</div>'
+      + '<div class="acc-foot"><span class="hint">' + (expired ? "本地变更已保留，等待重新登录" : "凭据仅存本机 accounts.json") + '</span>'
+      + '<div class="row">' + footActions + '</div></div>'
+      + '</section>';
+  }
+
+  // ---------- 渲染：同步页侧栏（账号状态 / 自动填充来源 / 规则摘要） ----------
+
+  function renderAccountsStatus() {
+    const el = $("accounts-status-card");
+    const acc = state.accounts;
+    const cf = acc.cloudflare || { connected: false };
+    const dns = acc.clouddns || { connected: false };
+    const connectedCount = (cf.connected ? 1 : 0) + (dns.connected ? 1 : 0);
+    const dnsExpired = dns.connected && dns.expired;
+
+    const row = (kind, a) => {
+      const isCf = kind === "cloudflare";
+      const title = isCf ? "Cloudflare" : "ClouDNS";
+      const icoCls = isCf ? "cf" : "dns";
+      const icoName = isCf ? "cloud" : "globe";
+      if (!a || !a.connected) {
+        return '<div class="status-row"><div class="acc-ico ' + icoCls + '">' + icon(icoName) + '</div>'
+          + '<div class="acc-main"><b>' + title + '</b><span>未登录</span></div>'
+          + '<div class="status-row-side"><span class="pill sm">未连接</span>'
+          + '<button class="btn ghost xs" type="button" onclick="openModal(\'connect-modal\')">连接</button></div></div>';
+      }
+      const expired = !!a.expired;
+      const pill = expired ? '<span class="pill sm danger"><i class="dot"></i>已失效</span>' : '<span class="pill sm ok"><i class="dot"></i>已连接</span>';
+      const btn = expired
+        ? '<button class="btn primary xs" type="button" onclick="reconnectDns()">重新登录</button>'
+        : '<button class="btn ghost xs" type="button" onclick="switchTab(\'settings\')">管理</button>';
+      return '<div class="status-row"><div class="acc-ico ' + icoCls + '">' + icon(icoName) + '</div>'
+        + '<div class="acc-main"><b>' + title + '</b><span>' + esc(a.label) + ' · ' + esc(a.zones && a.zones[0] ? a.zones[0] : "") + '</span></div>'
+        + '<div class="status-row-side">' + pill + btn + '</div></div>';
+    };
+
+    el.innerHTML = '<div class="card-head"><h2 class="card-title">' + icon("key") + '账号状态</h2>'
+      + '<span class="pill sm ' + (connectedCount === 2 ? (dnsExpired ? "danger" : "ok") : "") + '">' + connectedCount + ' / 2 已连接</span></div>'
+      + row("cloudflare", cf) + row("clouddns", dns)
+      + '<div class="card-foot-link"><button class="btn ghost sm" type="button" onclick="switchTab(\'settings\')">账号与登录设置 →</button></div>';
+  }
+
+  // ---------- 渲染：自动填充来源卡（同步页摘要） ----------
+
+  function renderAutofillCard() {
+    const sc = state.scenario;
+    const el = $("autofill-card");
+    const pending = sc === "restore" && !state.localConfigured;
+
+    el.className = "card" + (pending ? " highlight" : "");
+    el.innerHTML =
+      '<div class="card-head"><h2 class="card-title">' + icon("download") + '自动填充来源</h2>'
+      + (pending ? '<span class="pill sm blue"><i class="dot"></i>发现可填充配置</span>' : '<span class="pill sm ok"><i class="dot"></i>账号资源已发现</span>')
+      + '</div>'
+      + '<p class="card-sub">登录后只读发现 Cloudflare 与 ClouDNS 的现有资源，自动填充本机配置；不上传配置、不保存云端备份。</p>'
+      + '<div class="kv-list" style="margin-top:10px">'
+      + '<div class="kv-row"><span>主域名</span><b class="mono">gw.tigerflying.top</b></div>'
+      + '<div class="kv-row"><span>隧道</span><b>portal-hub（CF Tunnel）</b></div>'
+      + '<div class="kv-row"><span>优选入口</span><b class="mono">api.cf.tigerflying.top</b></div>'
+      + '<div class="kv-row"><span>优选 IP</span><b>' + (state.localConfigured ? "3 个 · 来自 ClouDNS A" : "3 个（待填充）") + '</b></div>'
+      + '<div class="kv-row"><span>白名单 / 别名 / 密钥</span><b class="muted">仅本机，不同步</b></div>'
+      + '</div>'
+      + '<div class="hero-actions" style="margin-top:12px">'
+      + (pending
+        ? '<button class="btn primary sm" type="button" onclick="openModal(\'restore-modal\')">' + icon("download") + '预览并自动填充</button>'
+        : '<button class="btn sm" type="button" onclick="openModal(\'restore-modal\')">' + icon("eye") + '预览自动填充</button>')
+      + '<button class="btn ghost sm" type="button" onclick="switchTab(\'settings\')">自动填充规则 →</button>'
+      + '</div>';
+  }
+
+  // ---------- 渲染：托管资源 ----------
+
+  function buildResources() {
+    const sc = state.scenario;
+    const dnsExpired = state.accounts.clouddns && state.accounts.clouddns.expired;
+    const pendingFill = sc === "restore" && !state.localConfigured;
+    const remoteMatch = state.remoteIps.length === SAMPLE.preferredIps.length
+      && state.remoteIps.every((ip, i) => ip === SAMPLE.preferredIps[i]);
+    const drift = sc === "drift" && !remoteMatch;
+
+    const aStatus = pendingFill ? "pending" : dnsExpired ? "error" : drift ? "drift" : "synced";
+    const aText = pendingFill ? "待填充" : dnsExpired ? "登录失效" : drift ? "云端漂移" : "已同步";
+    const aMsg = pendingFill
+      ? "将从账号现有资源自动填充优选 IP，再对账 ClouDNS 记录"
+      : dnsExpired
+        ? "ClouDNS 登录已失效，已暂停写入；本地 3 个优选 IP 待同步"
+        : drift
+          ? "云端 3 条 A 记录与本地优选列表不一致，需严格替换为本地列表"
+          : "已托管 · 回读 API + DoH 校验通过";
+
+    const txtStatus = pendingFill ? "pending" : dnsExpired ? "error" : "synced";
+    const txtText = pendingFill ? "待填充" : dnsExpired ? "登录失效" : "已同步";
+    const txtMsg = pendingFill ? "将从账号现有资源自动填充验证记录" : dnsExpired ? "登录已失效，暂停写入" : "Custom Hostname 证书 Active · 验证记录保留";
+
+    const cfPending = pendingFill ? "pending" : "synced";
+
+    return [
+      {
+        group: "ClouDNS · 优选入口", zone: SAMPLE.dnsZone, icon: "globe", rows: [
+          {
+            key: "A:api.cf.tigerflying.top", type: "A", typeCls: "a", name: SAMPLE.preferredHost, managed: true,
+            status: aStatus, statusText: aText, msg: aMsg,
+            desired: pendingFill ? "待自动填充" : SAMPLE.preferredIps.join(" / ") + " · TTL 60",
+            actual: pendingFill ? "未配置" : state.remoteIps.join(" / "),
+            hasDiff: drift,
+          },
+          {
+            key: "TXT:_acme-challenge", type: "TXT", typeCls: "txt", name: "_acme-challenge.api.cf.tigerflying.top", managed: true,
+            status: txtStatus, statusText: txtText, msg: txtMsg,
+            desired: "dcv-token-7f3a…（Cloudflare 验证记录）",
+            actual: pendingFill ? "未配置" : "dcv-token-7f3a…",
+            hasDiff: false,
+          },
+        ],
+      },
+      {
+        group: "Cloudflare · 主域名与入口", zone: SAMPLE.zone, icon: "cloud", rows: [
+          {
+            key: "CNAME:gw", type: "CNAME", typeCls: "cname", name: SAMPLE.primaryHost, managed: true,
+            status: cfPending, statusText: pendingFill ? "待填充" : "已同步",
+            msg: pendingFill ? "将从账号现有资源自动填充主域名与隧道绑定" : "已托管 · Proxied 已开启",
+            desired: SAMPLE.tunnelId.slice(0, 8) + "….cfargotunnel.com（Proxied）",
+            actual: pendingFill ? "未配置" : SAMPLE.tunnelId.slice(0, 8) + "….cfargotunnel.com（Proxied）",
+            hasDiff: false,
+          },
+        ],
+      },
+      {
+        group: "Cloudflare for SaaS", zone: SAMPLE.zone, icon: "shield", rows: [
+          {
+            key: "SAAS:fallback", type: "SaaS", typeCls: "saas", name: "Fallback Origin", managed: true,
+            status: cfPending, statusText: pendingFill ? "待填充" : "已同步",
+            msg: pendingFill ? "将从账号现有资源自动填充 Fallback Origin" : "已拦截 100:: 占位地址校验",
+            desired: SAMPLE.primaryHost,
+            actual: pendingFill ? "未配置" : SAMPLE.primaryHost,
+            hasDiff: false,
+          },
+          {
+            key: "SAAS:host", type: "SaaS", typeCls: "saas", name: SAMPLE.preferredHost + "（Custom Hostname）", managed: true,
+            status: cfPending, statusText: pendingFill ? "待填充" : "已同步",
+            msg: pendingFill ? "将从账号现有资源自动填充 Custom Hostname" : "证书 Active · 两阶段验证已完成",
+            desired: "Active · 证书有效",
+            actual: pendingFill ? "未配置" : "Active",
+            hasDiff: false,
+          },
+        ],
+      },
+    ];
+  }
+
+  function renderResources() {
+    const el = $("resources-card");
+    const sc = state.scenario;
+    if (sc === "unlinked") { el.hidden = true; return; }
+    el.hidden = false;
+    const groups = buildResources();
+    const total = groups.reduce((n, g) => n + g.rows.length, 0);
+
+    let html = '<div class="card-head">'
+      + '<div><h2 class="card-title">' + icon("globe") + '托管资源与解析同步</h2>'
+      + '<p class="card-sub">只管理带「Hub 托管」标记的记录；未托管记录永不自动修改或删除。</p></div>'
+      + '<div class="card-head-right"><span class="pill sm">' + total + ' 项托管</span>'
+      + '<button class="btn ghost sm" type="button" onclick="manualSync()">' + icon("sync") + '对账刷新</button></div>'
+      + '</div>';
+
+    for (const g of groups) {
+      html += '<div class="res-group">'
+        + '<div class="res-group-head"><div class="res-group-title">' + icon(g.icon) + esc(g.group) + '</div>'
+        + '<span class="res-group-zone">' + esc(g.zone) + '</span></div>'
+        + '<div class="res-list">';
+      for (const r of g.rows) {
+        const pillCls = r.status === "synced" ? "ok" : r.status === "drift" ? "warn" : r.status === "error" ? "danger" : r.status === "pending" ? "blue" : "";
+        const dot = (r.status === "synced" || r.status === "drift" || r.status === "error") ? '<i class="dot"></i>' : "";
+        html += '<div class="res-row ' + (r.status === "synced" || r.status === "pending" ? "" : r.status) + '">'
+          + '<div class="res-top">'
+          + '<span class="type-badge ' + r.typeCls + '">' + esc(r.type) + '</span>'
+          + '<span class="res-name">' + esc(r.name) + '</span>'
+          + '<span class="lock-chip">' + icon("lock") + 'Hub 托管</span>'
+          + '<span class="res-spacer"></span>'
+          + '<span class="pill sm ' + pillCls + '">' + dot + esc(r.statusText) + '</span>'
+          + '</div>'
+          + '<dl class="res-vals">'
+          + '<dt>本地期望</dt><dd class="want">' + esc(r.desired) + '</dd>'
+          + '<dt>云端实际</dt><dd class="' + (r.hasDiff ? "bad" : "") + '">' + esc(r.actual) + '</dd>'
+          + '</dl>'
+          + '<div class="res-foot">'
+          + '<span class="res-msg">' + (r.status === "drift" || r.status === "error" ? icon("alert") : r.status === "pending" ? icon("info") : icon("check")) + esc(r.msg) + '</span>'
+          + '<div class="res-actions">'
+          + '<button class="btn ghost xs" type="button" onclick="openDiff(\'' + esc(r.key) + '\')">' + icon("eye") + '查看差异</button>';
+        if (r.status === "drift") {
+          html += '<button class="btn primary xs" type="button" onclick="repairDrift()">' + icon("sync") + '修复</button>';
+        } else if (r.status === "error" && r.type === "A") {
+          html += '<button class="btn primary xs" type="button" onclick="reconnectDns()">重新登录</button>';
+        } else if (r.status === "pending") {
+          html += '<button class="btn tonal xs" type="button" onclick="openModal(\'restore-modal\')">预览自动填充</button>';
+        } else {
+          html += '<button class="btn ghost xs" type="button" onclick="toast(\'已释放托管（不删除远端记录，设计稿演示）\')">释放</button>';
+        }
+        html += '</div></div></div>';
+      }
+      html += '</div></div>';
+    }
+    el.innerHTML = html;
+  }
+
+  // ---------- 渲染：同步历史 ----------
+
+  function renderHistory() {
+    const el = $("history-card");
+    const sc = state.scenario;
+    if (sc === "unlinked") { el.hidden = true; return; }
+    el.hidden = false;
+    if (!state.history.length) {
+      el.innerHTML = '<div class="card-head"><h2 class="card-title">' + icon("probe") + '最近同步</h2><span class="pill sm">暂无记录</span></div>'
+        + '<p class="hint">完成自动填充与首次对账后，这里会记录每次本地变更同步、巡检与修复结果。</p>';
+      return;
+    }
+    let rows = "";
+    for (const h of state.history) {
+      const cls = h.status === "warn" ? "warn" : h.status === "danger" ? "danger" : h.status === "info" ? "info" : "";
+      rows += '<div class="hist-row">'
+        + '<i class="hist-dot ' + cls + '"></i>'
+        + '<div class="hist-main"><div class="hist-title">' + esc(h.title) + ' <span class="pill sm">' + esc(h.trigger) + '</span></div>'
+        + '<div class="hist-sub">' + esc(h.detail) + '</div></div>'
+        + '<div class="hist-side"><div class="hist-time">' + esc(h.time) + '</div><div class="hist-dur">' + esc(h.dur) + '</div></div>'
+        + '</div>';
+    }
+    el.innerHTML = '<div class="card-head"><div><h2 class="card-title">' + icon("probe") + '最近同步</h2>'
+      + '<p class="card-sub">记录本地变更同步、自动填充、巡检与漂移修复；不保存任何凭据。</p></div>'
+      + '<button class="btn ghost sm" type="button" onclick="toast(\'设计稿：查看全部同步历史\')">查看全部</button></div>'
+      + '<div class="hist-list">' + rows + '</div>';
+  }
+
+  // ---------- 渲染：同步页规则摘要 ----------
+
+  function renderRulesSummary() {
+    const el = $("rules-summary-card");
+    const r = state.rules;
+    const disabled = state.scenario === "unlinked";
+    const scopeCount = Object.values(r.scopes).filter(Boolean).length;
+    el.innerHTML = '<div class="card-head"><h2 class="card-title">' + icon("sync") + '同步规则</h2>'
+      + '<span class="pill sm ' + (!disabled && r.enabled ? "ok" : "") + '">' + (disabled ? "未连接" : r.enabled ? "自动同步开" : "已暂停") + '</span></div>'
+      + '<div class="kv-list">'
+      + '<div class="kv-row"><span>同步模式</span><b>' + (r.mode === "auto" ? "自动应用" : "仅提示（手动应用）") + '</b></div>'
+      + '<div class="kv-row"><span>巡检间隔</span><b>每 ' + (r.interval < 60 ? r.interval + " 秒" : r.interval / 60 + " 分钟") + '</b></div>'
+      + '<div class="kv-row"><span>同步范围</span><b>' + scopeCount + ' / 4 项已开启</b></div>'
+      + '<div class="kv-row"><span>自动刷新优选 IP</span><b>' + (r.autoRefresh ? "开启" : "关闭") + '</b></div>'
+      + '</div>'
+      + '<p class="hint" style="margin-top:10px">同步规则与自动填充规则已移至「设置」页统一管理。</p>'
+      + '<div class="card-foot-link"><button class="btn tonal sm" type="button" onclick="switchTab(\'settings\')">打开设置 →</button></div>';
+  }
+
+  function renderSecurity() {
+    const el = $("security-modal-body");
+    el.innerHTML =
+      '<div class="sec-section-title">' + icon("shield") + '本地凭据与同步边界</div>'
+      + '<div class="sec-card"><div class="sec-list">'
+      + '<div class="sec-item">' + icon("lock") + '<div>登录凭据只保存在本机 <code>~/.config/magpie/portal-hub-accounts.json</code>（权限 0600），不进入插件目录、快照、导出、日志或任何云端存储。</div></div>'
+      + '<div class="sec-item">' + icon("lock") + '<div>不保存云端配置备份：换电脑不会复制凭据；新电脑各自登录账号后，仅从 Cloudflare / ClouDNS 现有资源只读发现并自动填充域名、隧道与优选 IP。</div></div>'
+      + '<div class="sec-item">' + icon("lock") + '<div>Cloudflare 使用 OAuth 2.0 + PKCE（首选）或最小权限 API Token；ClouDNS 使用本地面板输入的 API 凭据。</div></div>'
+      + '<div class="sec-item">' + icon("lock") + '<div>模型白名单 / 别名、<code>ph-</code> 密钥与机器专属项（端口、路径、服务状态、日志、测速样本）始终保留在本机，不跨设备同步。</div></div>'
+      + '</div></div>'
+      + '<div class="sec-section-title">' + icon("lock") + '仅留本机（不同步）<span class="pill sm" style="margin-left:auto">机器专属</span></div>'
+      + '<div class="sec-card">'
+      + '<p class="card-sub" style="margin-bottom:8px">以下内容不会上传云端，也不会同步到其它电脑：</p>'
+      + '<div class="local-only-list">'
+      + ['登录凭据 / OAuth token', '本机配置文件', '模型白名单 / 别名', 'ph- 密钥', '端口与安装路径', 'cloudflared 路径', '服务运行态 / 电源设置', '请求日志', '网络波动样本', '测速与诊断结果', '页面回执与临时明文'].map((t) => '<span class="chip">' + t + '</span>').join("")
+      + '</div></div>'
+      + '<p class="hint" style="margin-top:10px">其它本机设置（防休眠、服务自动维护、端口等）沿用现有位置；不保存云端配置备份，也不向任何第三方仓库上传配置。</p>';
+  }
+
+  // ---------- 渲染：设置页 ----------
+
+  function renderSettings(st) {
+    const sc = state.scenario;
+    const r = state.rules;
+    const af = state.autofill;
+    const disabled = sc === "unlinked";
+    const acc = state.accounts;
+    const cf = acc.cloudflare || { connected: false };
+    const dns = acc.clouddns || { connected: false };
+    const connectedCount = (cf.connected ? 1 : 0) + (dns.connected ? 1 : 0);
+    const dnsExpired = dns.connected && dns.expired;
+
+    // 1. 账号与登录
+    $("settings-accounts").innerHTML =
+      '<div class="card-head"><div><h2 class="card-title">' + icon("key") + '账号与登录</h2>'
+      + '<p class="card-sub">登录 Cloudflare 与 DNS 账号后，自动填充域名、隧道与优选入口；换电脑只需登录同一账号即可从账号现有资源自动填充。</p></div>'
+      + '<div class="card-head-right"><span class="pill sm ' + (connectedCount === 2 ? (dnsExpired ? "danger" : "ok") : "") + '">' + connectedCount + ' / 2 已连接</span>'
+      + '<button class="btn sm" type="button" onclick="openWizard()">' + icon("wand") + '首次连接向导</button></div></div>'
+      + '<div class="accounts-grid">'
+      + renderAccountCard("cloudflare", cf, true)
+      + renderAccountCard("clouddns", dns, true)
+      + '</div>'
+      + '<p class="hint" style="margin-top:12px">安全边界：登录凭据只保存在本机 <span class="mono">~/.config/magpie/portal-hub-accounts.json</span>（权限 0600），不进入插件目录、页面快照、配置导出、日志或任何云端存储；不保存云端配置备份。点击右上角盾牌图标查看完整说明。</p>';
+
+    // 2. 同步规则
+    $("settings-rules").innerHTML =
+      '<div class="card-head"><div><h2 class="card-title">' + icon("sync") + '同步规则</h2>'
+      + '<p class="card-sub">控制本地配置何时同步到 DNS、远端漂移如何处理；首次接管确认后按此规则自动执行。</p></div>'
+      + '<span class="pill sm ' + (!disabled && r.enabled ? "ok" : "") + '">' + (disabled ? "未连接" : r.enabled ? "自动同步开" : "已暂停") + '</span></div>'
+      + '<div class="switch-row"><div><b>自动同步总开关</b><span>本地配置变更约 2 秒去抖后自动同步 DNS；关闭后仍可手动对账</span></div>'
+      + '<button class="switch ' + (r.enabled ? "on" : "") + '" type="button" role="switch" aria-checked="' + r.enabled + '" aria-label="自动同步总开关" ' + (disabled ? "disabled" : "") + ' onclick="setRule(\'enabled\', ' + (!r.enabled) + ')"></button></div>'
+      + '<div class="switch-row"><div><b>仅提示模式（不自动写入）</b><span>发现漂移或本地改动时只提示，由用户手动点击应用</span></div>'
+      + '<button class="switch ' + (r.mode === "notify" ? "on" : "") + '" type="button" role="switch" aria-checked="' + (r.mode === "notify") + '" aria-label="仅提示模式" ' + (disabled ? "disabled" : "") + ' onclick="setRule(\'mode\', \'' + (r.mode === "auto" ? "notify" : "auto") + '\')"></button></div>'
+      + '<div class="switch-row"><div><b>巡检发现更优 IP 自动刷新</b><span>默认关闭；开启后先更新本地 preferredIps 再同步 DNS</span></div>'
+      + '<button class="switch ' + (r.autoRefresh ? "on" : "") + '" type="button" role="switch" aria-checked="' + r.autoRefresh + '" aria-label="自动刷新优选 IP" ' + (disabled ? "disabled" : "") + ' onclick="setRule(\'autoRefresh\', ' + (!r.autoRefresh) + ')"></button></div>'
+      + '<div class="field"><label class="field-label" for="rule-interval">定时巡检间隔</label>'
+      + '<select class="input" id="rule-interval" ' + (disabled ? "disabled" : "") + ' onchange="setRule(\'interval\', Number(this.value))">'
+      + [60, 300, 900, 1800, 3600].map((s) => '<option value="' + s + '"' + (r.interval === s ? " selected" : "") + '>每 ' + (s < 60 ? s + " 秒" : s / 60 + " 分钟") + (s === 300 ? "（推荐）" : "") + '</option>').join("")
+      + '</select></div>'
+      + '<div class="field"><span class="field-label">同步范围</span>'
+      + '<div class="scope-list">'
+      + '<label class="scope-item"><input type="checkbox" ' + (r.scopes.primaryDns ? "checked" : "") + ' onchange="setScope(\'primaryDns\', this.checked)">主域名解析</label>'
+      + '<label class="scope-item"><input type="checkbox" ' + (r.scopes.ingressDns ? "checked" : "") + ' onchange="setScope(\'ingressDns\', this.checked)">多入口 ingress</label>'
+      + '<label class="scope-item"><input type="checkbox" ' + (r.scopes.saasPreferred ? "checked" : "") + ' onchange="setScope(\'saasPreferred\', this.checked)">Cloudflare for SaaS</label>'
+      + '<label class="scope-item"><input type="checkbox" ' + (r.scopes.syncPreferredIps ? "checked" : "") + ' onchange="setScope(\'syncPreferredIps\', this.checked)">优选 IP → DNS</label>'
+      + '</div></div>'
+      + '<div class="note-box"><b>托管边界：</b>只修改台账中带 Hub 托管标记的记录；首次遇到同名不同值的未托管记录需勾选接管一次；删除与清理始终需要确认。</div>';
+
+    // 3. 自动填充规则
+    const afPill = disabled
+      ? '<span class="pill sm">未连接</span>'
+      : (sc === "restore" && !state.localConfigured)
+        ? '<span class="pill sm blue"><i class="dot"></i>发现可填充配置</span>'
+        : '<span class="pill sm ok">只留本机</span>';
+    const afSwitch = (key, title, desc) => {
+      const on = !!af[key];
+      return '<div class="switch-row"><div><b>' + title + '</b><span>' + desc + '</span></div>'
+        + '<button class="switch ' + (on ? "on" : "") + '" type="button" role="switch" aria-checked="' + on + '" aria-label="' + title + '" ' + (disabled ? "disabled" : "") + ' onclick="setAutofill(\'' + key + '\', ' + (!on) + ')"></button></div>';
+    };
+    $("settings-autofill").innerHTML =
+      '<div class="card-head"><div><h2 class="card-title">' + icon("download") + '自动填充规则</h2>'
+      + '<p class="card-sub">登录 Cloudflare / ClouDNS 后，只读发现账号现有资源并填充本机配置；本机是唯一事实来源，不上传配置、不保存云端备份。</p></div>'
+      + afPill + '</div>'
+      + '<div class="cloud-doc-row"><div><b>发现来源：Cloudflare（zone / 隧道 / DNS / SaaS）+ ClouDNS（zone / NS / A 记录）</b><span>仅只读查询，不向云端写入任何配置备份</span></div>'
+      + '<div class="row" style="display:flex;gap:6px;flex-wrap:wrap">'
+      + '<button class="btn sm" type="button" onclick="openModal(\'restore-modal\')">' + icon("eye") + '预览自动填充</button>'
+      + '<button class="btn sm" type="button" onclick="manualSync()">' + icon("sync") + '立即对账</button>'
+      + '</div></div>'
+      + afSwitch("autoFillOnLogin", "登录后自动发现并填充", "登录成功即只读读取账号现有资源并生成填充预览；本机为空时确认后一键填充")
+      + afSwitch("adoptMatching", "匹配记录自动标记为 Hub 托管", "发现与期望一致的已有 DNS 记录时直接纳入托管台账，免重复确认")
+      + '<div class="switch-row"><div><b>首次遇到不一致记录需确认接管</b><span>同名不同值不会静默覆盖，首次必须勾选「接管并替换」（固定开启）</span></div>'
+      + '<button class="switch on" type="button" role="switch" aria-checked="true" aria-label="首次不一致需确认接管" onclick="toast(\'首次接管确认固定开启，防止误覆盖未托管记录\')"></button></div>'
+      + '<div class="note-box"><b>可自动填充：</b>主域名与隧道绑定、ingress 域名、优选入口与优选 IP、Cloudflare for SaaS 状态。<br><b>仅留本机（不同步）：</b>模型白名单 / 别名、<code>ph-</code> 密钥、访问控制、端口路径、服务状态与日志。</div>'
+      + '<div class="note-box"><b>不保存云端配置备份：</b>账号信息、凭据与本地配置只保存在本机；账号资源仅只读发现用于自动填充，不会上传任何配置。</div>';
+  }
+
+  // ---------- 渲染：未连接引导 ----------
+
+  function renderOnboarding() {
+    const el = $("onboarding-card");
+    if (state.scenario !== "unlinked") { el.hidden = true; return; }
+    el.hidden = false;
+    el.innerHTML =
+      '<div class="card-head" style="margin-bottom:6px"><div><h2 class="card-title">' + icon("wand") + '登录账号，自动填充并同步设置</h2>'
+      + '<p class="card-sub">一次登录，当前配置自动填充；之后换电脑只需登录同一账号，即可从账号现有资源自动填充主域名、隧道与优选 IP。</p></div></div>'
+      + '<div class="onboard-steps">'
+      + '<div class="onboard-step"><span class="step-num">1</span><b>登录 Cloudflare</b><span>浏览器 OAuth 2.0 + PKCE（或最小权限 API Token）。自动读取 zone、命名隧道与解析记录，填充主域名与隧道绑定。</span></div>'
+      + '<div class="onboard-step"><span class="step-num">2</span><b>登录 DNS 账号</b><span>ClouDNS（或同账号下的 Cloudflare DNS）。自动填充优选入口 zone 与 host，并读取现有 A 记录。</span></div>'
+      + '<div class="onboard-step"><span class="step-num">3</span><b>确认并开启自动同步</b><span>首次预览差异，确认接管冲突记录；之后本地更新自动同步 DNS，远端漂移自动修复。</span></div>'
+      + '</div>'
+      + '<div class="onboard-foot">'
+      + '<span class="hint">账号信息与凭据只保存到本机，不上传云端；不保存云端配置备份，白名单 / 别名 / 密钥仅留本机。</span>'
+      + '<div style="display:flex;gap:8px;flex-wrap:wrap">'
+      + '<button class="btn" type="button" onclick="switchTab(\'settings\')">' + icon("settings") + '前往设置</button>'
+      + '<button class="btn primary" type="button" onclick="openWizard()">' + icon("wand") + '开始连接并自动填充</button>'
+      + '</div></div>';
+  }
+
+  // ---------- 渲染：看板预览 ----------
+
+  function renderBoard(st) {
+    const sc = state.scenario;
+    const pillCls = st.tone === "ok" ? "ok" : st.tone === "warn" ? "warn" : st.tone === "danger" ? "danger" : st.tone === "blue" ? "blue" : "";
+    const hostedText = sc === "unlinked" ? "—" : sc === "restore" ? "5 项待填充" : sc === "drift" ? "4 项一致 · 1 漂移" : sc === "auth_expired" ? "3 项正常 · 2 暂停" : "5 项一致";
+    $("board-main").innerHTML =
+      '<section class="card">'
+      + '<div class="card-head"><h2 class="card-title">' + icon("sync") + '账号与自动同步</h2>'
+      + '<span class="pill ' + pillCls + '"><i class="dot"></i>' + esc(st.pill) + '</span></div>'
+      + '<p class="card-sub" style="margin-bottom:12px">' + esc(st.sub) + '</p>'
+      + '<div class="cloud-stats" style="margin-top:0">'
+      + '<div class="mini-stat"><span>托管资源</span><b>' + hostedText + '</b></div>'
+      + '<div class="mini-stat"><span>已连接账号</span><b>' + (sc === "unlinked" ? "0 / 2" : sc === "auth_expired" ? "1 / 2" : "2 / 2") + '</b></div>'
+      + '<div class="mini-stat"><span>自动填充来源</span><b>' + (sc === "unlinked" ? "—" : "2 个账号") + '</b></div>'
+      + '<div class="mini-stat"><span>上次同步</span><b>' + (sc === "unlinked" || sc === "restore" ? "—" : "18:40:12") + '</b></div>'
+      + '</div>'
+      + '<div class="hero-actions" style="margin-top:14px">'
+      + '<button class="btn primary sm" type="button" onclick="switchTab(\'sync\')">' + icon("sync") + '查看同步页</button>'
+      + (sc === "drift" ? '<button class="btn tonal sm" type="button" onclick="repairDrift()">立即修复 1 项漂移</button>' : '')
+      + (sc === "restore" ? '<button class="btn tonal sm" type="button" onclick="openModal(\'restore-modal\')">预览自动填充</button>' : '')
+      + (sc === "unlinked" ? '<button class="btn tonal sm" type="button" onclick="openWizard()">登录并恢复配置</button>' : '')
+      + '</div></section>'
+      + '<section class="card">'
+      + '<div class="card-head"><h2 class="card-title">' + icon("globe") + '主调用地址（OpenAI 兼容）</h2></div>'
+      + '<div class="board-hero-url"><span class="url-tag">优选入口</span>https://api.cf.tigerflying.top/v1</div>'
+      + '<p class="card-sub">主调用地址优先展示客户端优选入口；本地修改优选 IP 后会更新 ClouDNS A 记录；换电脑登录同一账号后从账号现有资源自动填充（不保存云端备份）。</p>'
+      + '<div class="kv-list" style="margin-top:12px">'
+      + '<div class="kv-row"><span>主隧道域名</span><b class="mono">https://gw.tigerflying.top/v1</b></div>'
+      + '<div class="kv-row"><span>本地优选 IP</span><b class="mono">104.16.34.1 / 104.16.28.1 / 104.16.32.1</b></div>'
+      + '<div class="kv-row"><span>云端实际解析</span><b class="mono" style="' + (sc === "drift" ? "color:var(--red)" : "") + '">' + (sc === "drift" ? "104.17.160.128 / 104.19.160.64 / 104.18.192.1" : "104.16.34.1 / 104.16.28.1 / 104.16.32.1") + '</b></div>'
+      + '</div></section>';
+
+    $("board-side").innerHTML =
+      '<section class="card">'
+      + '<div class="card-head"><h2 class="card-title">' + icon("activity") + '快捷操作</h2></div>'
+      + '<div class="quick-grid">'
+      + '<button class="quick" type="button" onclick="switchTab(\'sync\')"><span class="quick-icon tone-orange">' + icon("sync") + '</span><span><span class="quick-title">账号与同步</span><span class="quick-sub">' + esc(st.pill) + '</span></span></button>'
+      + '<button class="quick" type="button" onclick="manualSync()"><span class="quick-icon tone-blue">' + icon("upload") + '</span><span><span class="quick-title">立即同步</span><span class="quick-sub">对账 DNS · 修复漂移</span></span></button>'
+      + '<button class="quick" type="button" onclick="openWizard()"><span class="quick-icon tone-green">' + icon("wand") + '</span><span><span class="quick-title">首次连接向导</span><span class="quick-sub">自动填充并接管</span></span></button>'
+      + '<button class="quick" type="button" onclick="switchTab(\'settings\')"><span class="quick-icon tone-purple">' + icon("settings") + '</span><span><span class="quick-title">同步设置</span><span class="quick-sub">账号 · 规则 · 自动填充</span></span></button>'
+      + '</div></section>'
+      + '<section class="card">'
+      + '<div class="card-head"><h2 class="card-title">' + icon("probe") + '最近同步</h2><button class="btn ghost xs" type="button" onclick="switchTab(\'sync\')">查看全部</button></div>'
+      + (state.history.length
+        ? state.history.slice(0, 3).map((h) => '<div class="hist-row"><i class="hist-dot ' + (h.status === "warn" ? "warn" : h.status === "danger" ? "danger" : h.status === "info" ? "info" : "") + '"></i><div class="hist-main"><div class="hist-title">' + esc(h.title) + '</div><div class="hist-sub">' + esc(h.detail) + '</div></div><div class="hist-side"><div class="hist-time">' + esc(h.time) + '</div></div></div>').join("")
+        : '<p class="hint">暂无同步记录。</p>')
+      + '</section>';
+  }
+
+  // ---------- 主渲染 ----------
+
+  function render() {
+    const st = computeStatus();
+    renderHero(st);
+    renderBanner(st);
+
+    const isUnlinked = state.scenario === "unlinked";
+    $("sync-main").hidden = isUnlinked;
+    renderOnboarding();
+
+    if (!isUnlinked) {
+      renderAccountsStatus();
+      renderAutofillCard();
+      renderResources();
+      renderHistory();
+    } else {
+      $("resources-card").hidden = true;
+      $("history-card").hidden = true;
+    }
+    renderRulesSummary();
+    renderSecurity();
+    renderSettings(st);
+    renderBoard(st);
+
+    const isBoard = state.tab === "board";
+    const isSettings = state.tab === "settings";
+    $("view-sync").hidden = isBoard || isSettings;
+    $("view-board").hidden = !isBoard;
+    $("view-settings").hidden = !isSettings;
+    document.querySelectorAll(".tabs .tab").forEach((t) => {
+      const on = t.dataset.tab === state.tab;
+      t.classList.toggle("on", on);
+      t.setAttribute("aria-selected", on ? "true" : "false");
+    });
+  }
+
+  // ---------- 交互逻辑 ----------
+
+  function setRule(key, val) {
+    if (key === "mode") state.rules.mode = val;
+    else if (key === "interval") state.rules.interval = val;
+    else state.rules[key] = !!val;
+    render();
+    if (key === "enabled") toast(val ? "已开启自动同步" : "已关闭自动同步，本地修改将仅保留在本机");
+    if (key === "mode") toast(val === "notify" ? "已切换为仅提示模式" : "已切换为自动应用模式");
+  }
+
+  function setScope(key, val) {
+    state.rules.scopes[key] = !!val;
+    render();
+    toast(val ? "已开启该同步范围" : "已关闭该同步范围");
+  }
+
+  function setAutofill(key, val) {
+    state.autofill[key] = !!val;
+    render();
+    toast(val ? "已开启该自动填充选项" : "已关闭该自动填充选项");
+  }
+
+  function switchTab(tab) {
+    if (tab === "board" || tab === "sync" || tab === "settings") {
+      state.tab = tab;
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } else {
+      toast("设计稿仅演示「看板」「同步」「设置」页签，其它页签沿用现有界面");
+    }
+  }
+
+  function openModal(id) {
+    if (id === "restore-modal") {
+      // 若在非 restore 场景点击预览，也展示恢复弹窗内容
+    }
+    $(id).hidden = false;
+  }
+
+  function openDiff(key) {
+    const sc = state.scenario;
+    const remote = state.remoteIps;
+    const want = SAMPLE.preferredIps;
+    const same = remote.length === want.length && remote.every((v, i) => v === want[i]);
+    $("diff-desc").textContent = "资源：" + (key === "A:api.cf.tigerflying.top" || !key ? "ClouDNS · api.cf.tigerflying.top（A 记录集合，TTL 60）" : key)
+      + (same ? " — 当前与本地一致。" : " — 云端与本地不一致，自动同步模式会按本地期望修复。");
+    $("diff-want").innerHTML = want.map((ip) => "<li>" + esc(ip) + "</li>").join("");
+    $("diff-actual").innerHTML = remote.map((ip) => "<li>" + esc(ip) + "</li>").join("");
+    const missing = want.filter((ip) => !remote.includes(ip));
+    const extra = remote.filter((ip) => !want.includes(ip));
+    $("diff-calc").innerHTML = same
+      ? "集合相等：<code>D = R</code>，无需写入；最近校验：回读 API + DoH 通过。"
+      : "集合差异：<code>D = { " + want.join(", ") + " }</code><br><code>R = { " + remote.join(", ") + " }</code><br>"
+        + "需新增：" + (missing.length ? "<code>" + missing.join(", ") + "</code>" : "无")
+        + " · 需删除：" + (extra.length ? "<code>" + extra.join(", ") + "</code>" : "无")
+        + "<br>执行顺序：先加后删（避免空窗），写入后回读 ClouDNS API 并用 DoH（1.1.1.1 / 223.5.5.5）校验解析集合等于本地列表。";
+    const btn = $("diff-repair");
+    btn.hidden = same;
+    $("diff-modal").hidden = false;
+  }
+
+  function repairDrift() {
+    if (state.busy) return;
+    if (state.scenario === "auth_expired") { reconnectDns(); return; }
+    if (state.scenario === "unlinked") { openWizard(); return; }
+    closeModal("diff-modal");
+    state.busy = true;
+    state.syncingStep = "正在替换 ClouDNS A 记录…";
+    render();
+    setTimeout(() => {
+      state.syncingStep = "回读 ClouDNS API 并用 DoH 校验解析集合…";
+      render();
+    }, 700);
+    setTimeout(() => {
+      state.busy = false;
+      state.scenario = "synced";
+      state.remoteIps = [...SAMPLE.preferredIps];
+      state.history.unshift({
+        time: "18:44:20", trigger: "漂移修复", title: "漂移已修复并校验通过",
+        detail: "ClouDNS api.cf.tigerflying.top A 记录已严格替换为 104.16.34.1 / 104.16.28.1 / 104.16.32.1",
+        status: "ok", dur: "1.6s",
+      });
+      document.querySelectorAll("#scenario-seg .seg-btn").forEach((b) => b.classList.toggle("on", b.dataset.scenario === "synced"));
+      render();
+      toast("已修复：api.cf.tigerflying.top 已严格同步为本地 3 个优选 IP");
+    }, 1500);
+  }
+
+  function manualSync() {
+    if (state.busy) return;
+    if (state.scenario === "unlinked") { openWizard(); return; }
+    if (state.scenario === "auth_expired") { reconnectDns(); return; }
+    if (state.scenario === "restore" && !state.localConfigured) { openModal("restore-modal"); return; }
+    if (state.scenario === "drift") { repairDrift(); return; }
+    state.busy = true;
+    state.syncingStep = "正在对账远端解析与托管台账…";
+    render();
+    setTimeout(() => {
+      state.busy = false;
+      state.history.unshift({
+        time: "18:44:30", trigger: "手动同步", title: "手动对账完成",
+        detail: "本机配置与 5 项托管资源一致，无需写入", status: "ok", dur: "740ms",
+      });
+      render();
+      toast("对账完成：本机配置与 DNS 解析一致");
+    }, 900);
+  }
+
+  function reconnectDns() {
+    state.accounts.clouddns = {
+      connected: true, expired: false, label: "tiger***", authType: "API 凭据 · 主账号",
+      zones: ["cf.tigerflying.top"], caps: ["A / CNAME / TXT", "NS 查询"], lastVerified: "18:45",
+    };
+    state.busy = true;
+    state.syncingStep = "重新登录成功，正在补推 3 项本地变更…";
+    state.scenario = "synced";
+    document.querySelectorAll("#scenario-seg .seg-btn").forEach((b) => b.classList.toggle("on", b.dataset.scenario === "synced"));
+    render();
+    setTimeout(() => {
+      state.busy = false;
+      state.remoteIps = [...SAMPLE.preferredIps];
+      state.history.unshift({
+        time: "18:45:02", trigger: "重新登录", title: "已重新登录 ClouDNS 并补推变更",
+        detail: "3 项本地变更已写入并校验通过", status: "ok", dur: "2.1s",
+      });
+      render();
+      toast("ClouDNS 已重新登录，离线期间的本地变更已补推");
+    }, 1100);
+  }
+
+  // ---------- 换机自动填充 ----------
+
+  $("restore-confirm").addEventListener("click", () => {
+    closeModal("restore-modal");
+    state.busy = true;
+    state.syncingStep = "正在从账号资源填充本机配置并同步 DNS…";
+    render();
+    setTimeout(() => {
+      state.busy = false;
+      state.scenario = "synced";
+      state.localConfigured = true;
+      state.remoteIps = [...SAMPLE.preferredIps];
+      state.history = [
+        { time: "18:45:10", trigger: "自动填充", title: "已从账号资源填充本地配置", detail: "主域名、隧道、优选入口、优选 IP 由 Cloudflare / ClouDNS 只读发现写入本机", status: "info", dur: "420ms" },
+        { time: "18:45:11", trigger: "自动填充", title: "ClouDNS 解析已对齐", detail: "api.cf.tigerflying.top A 记录严格等于本地 3 个优选 IP", status: "ok", dur: "1.2s" },
+      ];
+      document.querySelectorAll("#scenario-seg .seg-btn").forEach((b) => b.classList.toggle("on", b.dataset.scenario === "synced"));
+      render();
+      toast("已填充本机配置并完成 DNS 同步");
+    }, 1000);
+  });
+
+  // ---------- 差异弹窗修复按钮 ----------
+
+  $("diff-repair").addEventListener("click", repairDrift);
+
+  // ---------- 连接账号弹窗 ----------
+
+  $("oauth-start").addEventListener("click", () => {
+    $("oauth-wait").hidden = false;
+    setTimeout(() => {
+      $("oauth-wait").hidden = true;
+      closeModal("connect-modal");
+      toast("已通过 OAuth 2.0 登录 Cloudflare（设计稿演示）");
+    }, 1500);
+  });
+
+  // ---------- 首次连接向导 ----------
+
+  function openWizard() {
+    state.wizardStep = 1;
+    state.wizardAdopted = false;
+    state.wizardProgressing = false;
+    $("wiz-confirm-adopt").checked = false;
+    $("wiz-oauth-wait").hidden = true;
+    $("wiz-progress").hidden = true;
+    document.querySelectorAll("#wiz-progress .prog-item").forEach((el) => {
+      el.classList.remove("done", "running");
+      el.querySelector(".pstate").textContent = "等待";
+    });
+    renderWizard();
+    $("wizard-modal").hidden = false;
+  }
+
+  function renderWizard() {
+    const step = state.wizardStep;
+    document.querySelectorAll("#wizard-steps .wstep").forEach((el) => {
+      const n = Number(el.dataset.step);
+      el.classList.toggle("on", n === step);
+      el.classList.toggle("done", n < step);
+    });
+    document.querySelectorAll(".wpanel").forEach((p) => {
+      p.hidden = Number(p.dataset.wpanel) !== step;
+    });
+    const prev = $("wiz-prev");
+    const next = $("wiz-next");
+    const cancel = $("wiz-cancel");
+    prev.hidden = step === 1 || state.wizardProgressing;
+    cancel.hidden = state.wizardProgressing;
+    if (step < 4) {
+      next.textContent = "下一步";
+      next.disabled = state.wizardProgressing;
+    } else {
+      next.textContent = state.wizardProgressing ? "正在应用…" : "开启自动同步并应用 5 项变更";
+      next.disabled = !state.wizardAdopted || state.wizardProgressing;
+    }
+  }
+
+  $("wiz-cancel").addEventListener("click", () => closeModal("wizard-modal"));
+  $("wiz-prev").addEventListener("click", () => {
+    if (state.wizardStep > 1) { state.wizardStep -= 1; renderWizard(); }
+  });
+  $("wiz-oauth").addEventListener("click", () => {
+    $("wiz-oauth-wait").hidden = false;
+  });
+  $("wiz-confirm-adopt").addEventListener("change", (e) => {
+    state.wizardAdopted = e.target.checked;
+    renderWizard();
+  });
+  $("wiz-next").addEventListener("click", () => {
+    if (state.wizardStep < 4) {
+      state.wizardStep += 1;
+      renderWizard();
+      return;
+    }
+    if (!state.wizardAdopted || state.wizardProgressing) return;
+    runWizardApply();
+  });
+
+  function runWizardApply() {
+    state.wizardProgressing = true;
+    $("wiz-progress").hidden = false;
+    renderWizard();
+    const items = Array.from(document.querySelectorAll("#wiz-progress .prog-item"));
+    let idx = 0;
+    const step = () => {
+      items.forEach((el, i) => {
+        el.classList.toggle("done", i < idx);
+        el.classList.toggle("running", i === idx);
+        el.querySelector(".pstate").textContent = i < idx ? "完成" : i === idx ? "进行中…" : "等待";
+      });
+      if (idx >= items.length) {
+        state.wizardProgressing = false;
+        closeModal("wizard-modal");
+        applyScenario("synced");
+        state.history.unshift({
+          time: "18:46:00", trigger: "首次同步", title: "首次连接完成并开启自动同步",
+          detail: "接管 ClouDNS 3 条 A 记录并替换为本地优选列表 · 首次同步完成",
+          status: "ok", dur: "5.8s",
+        });
+        render();
+        toast("首次同步完成：已接管记录并开启自动同步");
+        return;
+      }
+      idx += 1;
+      setTimeout(step, 520);
+    };
+    step();
+  }
+
+  // ---------- 顶部场景切换 / 页签 / 主题 ----------
+
+  document.querySelectorAll("#scenario-seg .seg-btn").forEach((b) => {
+    b.addEventListener("click", () => applyScenario(b.dataset.scenario));
+  });
+
+  document.querySelectorAll(".tabs .tab").forEach((t) => {
+    t.addEventListener("click", () => switchTab(t.dataset.tab));
+  });
+
+  $("btn-wizard").addEventListener("click", openWizard);
+
+  $("btn-theme").addEventListener("click", () => {
+    const root = document.documentElement;
+    const dark = root.dataset.theme === "dark";
+    root.dataset.theme = dark ? "" : "dark";
+    $("theme-icon").innerHTML = '<use href="#i-' + (dark ? "moon" : "sun") + '"/>';
+  });
+
+  document.querySelectorAll(".modal-backdrop").forEach((bd) => {
+    bd.addEventListener("click", (e) => {
+      if (e.target !== bd) return;
+      if (bd.id === "wizard-modal" && state.wizardProgressing) return;
+      bd.hidden = true;
+    });
+  });
+
+  // 暴露给内联 onclick
+  window.toast = toast;
+  window.openModal = openModal;
+  window.closeModal = closeModal;
+  window.openWizard = openWizard;
+  window.openDiff = openDiff;
+  window.repairDrift = repairDrift;
+  window.manualSync = manualSync;
+  window.reconnectDns = reconnectDns;
+  window.switchTab = switchTab;
+  window.setRule = setRule;
+  window.setScope = setScope;
+  window.setAutofill = setAutofill;
+
+  applyScenario("synced");
+})();
+</script>
+</body>
+</html>

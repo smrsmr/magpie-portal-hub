@@ -60,6 +60,15 @@
     "lan-key-reset": "重置 LAN 密钥",
     "lan-key-reveal": "查看 LAN 密钥",
     "open-panel": "打开独立面板",
+    "sync-connect": "登录账号",
+    "sync-discover": "发现账号资源",
+    "sync-autofill": "应用自动填充",
+    "sync-preview": "预览同步计划",
+    "sync-apply": "应用同步计划",
+    "sync-run": "立即同步",
+    "sync-config": "保存同步规则",
+    "sync-resource": "同步单资源",
+    "sync-account": "账号操作",
   };
 
   const SECRET_TITLES = {
@@ -78,7 +87,50 @@
     "lan-key-reveal": "LAN 网关密钥明文仅在弹窗中临时显示（约 60 秒后自动从快照移除），请及时复制保存；关闭或过期后可再次点击「查看」重新读取。",
   };
 
-  const TAB_NAMES = ["board", "service", "keys", "models", "logs", "lan"];
+  const TAB_NAMES = ["board", "sync", "service", "keys", "models", "logs", "lan", "settings"];
+  const SYNC_STATUS_META = {
+    unlinked: { label: "未连接账号", cls: "", icon: "globe" },
+    synced: { label: "已同步", cls: "ok", icon: "check" },
+    pending: { label: "待同步", cls: "warn", icon: "clock" },
+    syncing: { label: "同步中", cls: "blue", icon: "sync" },
+    discovering: { label: "发现中", cls: "blue", icon: "sync" },
+    drift: { label: "发现漂移", cls: "warn", icon: "alert" },
+    conflict: { label: "需确认接管", cls: "warn", icon: "alert" },
+    waiting: { label: "等待证书验证", cls: "blue", icon: "clock" },
+    blocked: { label: "资源阻塞", cls: "warn", icon: "alert" },
+    auth_expired: { label: "登录已失效", cls: "danger", icon: "alert" },
+    error: { label: "同步异常", cls: "danger", icon: "alert" },
+    partial: { label: "部分同步失败", cls: "warn", icon: "alert" },
+    paused: { label: "自动同步已关闭", cls: "", icon: "stop" },
+  };
+  const SYNC_TRIGGER_LABELS = {
+    startup: "插件启动对账",
+    timer: "定时巡检",
+    "local-change": "本地变更",
+    "preferred-ips": "优选 IP 更新",
+    "permanent-domain": "主域名变更",
+    ingress: "ingress 变更",
+    "auto-fill": "自动填充",
+    manual: "手动同步",
+    "config-enabled": "开启自动同步",
+  };
+  const SYNC_ACTION_LABELS = {
+    noop: "已一致",
+    adopt: "接管台账",
+    create: "新增",
+    update: "更新",
+    replace_set: "替换集合",
+    "replace-set": "替换集合",
+    conflict: "冲突待确认",
+    delete: "删除（需确认）",
+    blocked: "已跳过",
+  };
+  const SYNC_SCOPE_META = [
+    { key: "primaryDns", title: "主域名 CNAME", desc: "确保主域名指向当前 Cloudflare 隧道" },
+    { key: "ingressDns", title: "多入口 ingress CNAME", desc: "为同 zone 的显式 ingress hostname 建 CNAME（危险规则跳过）" },
+    { key: "saasPreferred", title: "Cloudflare for SaaS", desc: "Fallback Origin 与 Custom Hostname 证书验证" },
+    { key: "syncPreferredIps", title: "优选入口 A 记录", desc: "严格替换优选入口 A 集合（TTL 60，先加后删）" },
+  ];
   const THEME = {
     serviceStates: {
       running: "运行中",
@@ -105,6 +157,8 @@
     riverDetailsOpen: { board: true, logs: true },
     river: null,
     riverHighlightTimer: null,
+    syncShowAll: false,
+    syncHistoryAll: false,
   };
 
   // ---------- DOM / 通用 ----------
@@ -459,11 +513,463 @@
   }
 
   function closeTopModal() {
+    if (!$("ph-security-modal").hidden) { closeSecurityModal(); return true; }
+    if (!$("ph-sync-modal").hidden) { closeSyncModal(); return true; }
     if (!$("ph-secret-modal").hidden) { closeSecretModal(); return true; }
     if (!$("ph-policy-modal").hidden) { closePolicyModal(); return true; }
     if (!$("ph-input-modal").hidden) { finishInput(null); return true; }
     if (!$("ph-confirm-modal").hidden) { finishConfirm(false); return true; }
     return false;
+  }
+
+  function closeSecurityModal() {
+    const m = $("ph-security-modal");
+    if (m) m.hidden = true;
+  }
+
+  function closeSyncModal() {
+    const m = $("ph-sync-modal");
+    if (m) m.hidden = true;
+    state.syncModal = null;
+  }
+
+  // ---------- 账号与同步：状态辅助 / 弹窗 ----------
+
+  function syncMeta(status) {
+    return SYNC_STATUS_META[status] || { label: status || "未知", cls: "", icon: "sync" };
+  }
+
+  function resourceStatusMeta(r) {
+    if (!r) return { label: "未知", cls: "" };
+    if (r.status === "synced") return { label: r.statusText || "已同步", cls: "ok" };
+    if (r.status === "conflict") return { label: r.statusText || "需确认接管", cls: "warn" };
+    if (r.status === "pending_delete") return { label: r.statusText || "待清理（需确认）", cls: "warn" };
+    if (r.status === "drift" || r.status === "pending" || r.status === "blocked") return { label: r.statusText || "待同步", cls: "warn" };
+    if (r.status === "waiting") return { label: r.statusText || "等待证书验证", cls: "blue" };
+    if (r.status === "error") return { label: r.statusText || "失败", cls: "danger" };
+    return { label: r.statusText || r.status || "未知", cls: "" };
+  }
+
+  function syncAccounts(s) {
+    const a = (s && s.accounts) || {};
+    const list = Array.isArray(a.accounts) ? a.accounts : ((s && s.sync && Array.isArray(s.sync.accounts)) ? s.sync.accounts : []);
+    return list;
+  }
+
+  function accountFor(s, provider) {
+    return syncAccounts(s).find((a) => a && a.provider === provider) || null;
+  }
+
+  function providerLabel(provider) {
+    return provider === "cloudflare" ? "Cloudflare" : provider === "clouddns" ? "ClouDNS" : String(provider || "未知");
+  }
+
+  function accountStatusMeta(acc) {
+    if (!acc) return { label: "未连接", cls: "" };
+    if (acc.status === "connected") return { label: "已连接", cls: "ok" };
+    if (acc.status === "expired") return { label: "登录已失效", cls: "danger" };
+    return { label: "异常", cls: "danger" };
+  }
+
+  function fmtAnyValue(v) {
+    if (Array.isArray(v)) return v.length ? v.join(" / ") : "未配置";
+    if (v == null || v === "") return "未配置";
+    if (typeof v === "object") {
+      if (v.content) return String(v.content);
+      if (v.values) return Array.isArray(v.values) ? v.values.join(" / ") : String(v.values);
+      return JSON.stringify(v);
+    }
+    return String(v);
+  }
+
+  function fmtInterval(sec) {
+    const n = Number(sec) || 300;
+    if (n < 60) return n + " 秒";
+    if (n % 3600 === 0) return (n / 3600) + " 小时";
+    return Math.round(n / 60) + " 分钟";
+  }
+
+  function fmtSyncDesired(item) {
+    const d = item && item.desired;
+    if (!d) return "—";
+    if (item.kind === "cf_saas_fallback") return "Fallback Origin = " + (d.origin || "");
+    if (item.kind === "cf_saas_host") return "Custom Hostname " + (d.hostname || item.name || "") + (d.fallbackOrigin ? "（回退源 " + d.fallbackOrigin + "）" : "");
+    if (item.kind === "cf_dns" || (!Array.isArray(d) && d.type === "CNAME")) {
+      return (d.type || item.recordType || "CNAME") + " " + (d.name || item.name || "") + " → " + (d.content || "");
+    }
+    if (item.kind === "dns_a_set" || (!Array.isArray(d) && Array.isArray(d.values))) {
+      return (item.name || d.name || "") + " → " + ((d.values || []).join(" / ") || "—") + (d.ttl ? "（TTL " + d.ttl + "）" : "");
+    }
+    if (typeof d === "string") return d;
+    if (d.content) return (d.type || item.recordType || "") + " " + (d.name || item.name || "") + " → " + d.content;
+    return JSON.stringify(d);
+  }
+
+  function fmtSyncActual(item) {
+    const a = item && item.actual;
+    if (a == null) return "远端未配置";
+    if (typeof a === "string") return a;
+    if (Array.isArray(a)) return a.join(" / ") || "无记录";
+    if (a.type && a.content) return a.type + " " + (a.name || item.name || "") + " → " + a.content;
+    if (a.hostname) return "Custom Hostname " + a.hostname + " · 证书 " + ((a.ssl && a.ssl.status) || (a.ssl && typeof a.ssl === "string" ? a.ssl : "") || a.status || "pending");
+    if (Array.isArray(a.values)) return (a.name || item.name || "") + " → " + a.values.join(" / ");
+    return JSON.stringify(a);
+  }
+
+  function openSyncModal(title, buildBody, buildActions) {
+    const modal = $("ph-sync-modal");
+    if (!modal) return;
+    $("ph-sync-title").textContent = title || "自动同步";
+    const body = clearNode($("ph-sync-body"));
+    const actions = clearNode($("ph-sync-actions"));
+    if (buildBody) buildBody(body);
+    if (buildActions) buildActions(actions);
+    else actions.append(btn("关闭", "ghost", closeSyncModal));
+    modal.hidden = false;
+  }
+
+  function openSecurityModal() {
+    const modal = $("ph-security-modal");
+    const box = $("ph-security-body");
+    if (!modal || !box) return;
+    clearNode(box);
+    const head = el("div", "sec-head");
+    const title = el("h3");
+    title.id = "ph-security-title";
+    append(title, icon("shield"), " 本地凭据与同步边界");
+    head.append(title, pill("仅本机", "ok"));
+    box.append(head);
+
+    const sec1 = el("div", "sec-section");
+    sec1.append(el("div", "sec-sec-title", "本地凭据与同步边界"));
+    const ul = el("ul", "sec-list");
+    const addItem = (...parts) => {
+      const li = el("li");
+      li.append(icon("lock"));
+      const span = el("span");
+      append(span, ...parts);
+      li.append(span);
+      ul.append(li);
+    };
+    addItem("登录凭据只保存在本机 ", el("code", null, "~/.config/magpie/portal-hub-accounts.json"), "（权限 0600），不进入插件目录、页面快照、配置导出、日志或任何云端存储。");
+    addItem("换电脑不会复制凭据：另一台电脑各自登录账号，只读发现账号现有资源并自动填充本机配置；不保存也不拉取任何云端配置备份。");
+    addItem("Cloudflare 使用 OAuth 2.0 + PKCE（首选）或最小权限 API Token；ClouDNS 使用本地面板输入的 API 凭据。");
+    addItem("机器专属项（端口、路径、服务状态、日志、测速样本、ph- 密钥等）不参与同步，始终保留在本机。");
+    sec1.append(ul);
+    box.append(sec1);
+
+    const sec2 = el("div", "sec-section");
+    const sec2Head = el("div", "sec-sec-title-row");
+    sec2Head.append(el("div", "sec-sec-title", "仅留本机（不同步）"), pill("机器专属", ""));
+    sec2.append(sec2Head);
+    sec2.append(el("p", "hint", "以下内容不会上传，也不会同步到其它电脑："));
+    const chips = el("div", "sec-chips");
+    [
+      "登录凭据 / OAuth token",
+      "端口与安装路径",
+      "cloudflared 路径",
+      "服务运行态 / 电源设置",
+      "请求日志",
+      "网络波动样本",
+      "测速与诊断结果",
+      "页面回执与临时明文",
+      "未同步的 ph- 密钥",
+    ].forEach((text) => chips.append(el("span", "sec-chip", text)));
+    sec2.append(chips);
+    sec2.append(el("p", "hint", "其它本机设置（防休眠、服务自动维护、端口等）沿用现有位置；本页聚焦账号登录与同步设置。"));
+    box.append(sec2);
+    modal.hidden = false;
+  }
+
+  function openConnectModal(provider) {
+    const s = state.snapshot || {};
+    const accounts = s.accounts || {};
+    const locked = requests.status().locked;
+    if (provider === "clouddns") {
+      openSyncModal("登录 ClouDNS 账号", (body) => {
+        body.append(el("p", "modal-lead", "ClouDNS 使用 API 凭据（主账号 / 子账号 auth-id + API 密码）。凭据表单只在本机独立面板中出现，保存后自动校验并读取 zone、NS 与 A 记录。"));
+        const tags = el("div", "cap-row");
+        ["Zone / NS 查询", "A / TXT 记录读写", "优选入口同步"].forEach((t) => tags.append(pill(t, "blue")));
+        body.append(tags);
+        const callout = el("div", "modal-callout");
+        callout.append(
+          el("b", null, "操作步骤"),
+          el("div", "callout-line", "1. 点击下方按钮打开本机独立面板（仅监听 127.0.0.1）"),
+          el("div", "callout-line", "2. 在面板「账号与同步」粘贴 ClouDNS 凭据并保存"),
+          el("div", "callout-line", "3. 返回本页刷新快照，即可看到账号与自动填充建议")
+        );
+        body.append(callout);
+        const hint = el("p", "hint", "登录凭据只保存在本机 ~/.config/magpie/portal-hub-accounts.json（0600），不上传云端；页面不会收集任何密码或 Token。");
+        body.append(hint);
+      }, (actions) => {
+        const go = btn("打开本地面板登录 ClouDNS", "primary", async () => {
+          closeSyncModal();
+          await confirmAndSubmit("sync-connect", { provider: "clouddns", mode: "credentials" });
+        }, "external");
+        go.disabled = locked;
+        actions.append(btn("取消", "ghost", closeSyncModal), go);
+      });
+      return;
+    }
+    const oauthConfigured = !!(accounts.oauth && accounts.oauth.cloudflare && accounts.oauth.cloudflare.configured);
+    openSyncModal("登录 Cloudflare 账号", (body) => {
+      body.append(el("p", "modal-lead", "登录 Cloudflare 账号后，将只读读取 zone、命名隧道、DNS 记录与 Cloudflare for SaaS 状态，用于自动填充本机配置并同步主域名 / ingress / 优选入口解析。"));
+      const tags = el("div", "cap-row");
+      ["Zone:Read", "DNS:Edit", "Cloudflare Tunnel:Edit", "SSL and Certificates:Edit（优选）"].forEach((t) => tags.append(pill(t, "blue")));
+      body.append(tags);
+      const callout = el("div", "modal-callout");
+      callout.append(
+        el("b", null, oauthConfigured ? "Cloudflare OAuth 2.0 + PKCE 已就绪" : "OAuth 客户端未配置时的回退方式"),
+        el("div", "callout-line", oauthConfigured
+          ? "将打开系统浏览器完成授权码 + PKCE 登录，回调本机回环地址并由服务端换取 Token；state 一次性有效（10 分钟）。"
+          : "当前未配置 Cloudflare OAuth 客户端（PORTAL_HUB_CF_OAUTH_CLIENT_ID）；点击浏览器登录会自动回退到本地面板，在面板中粘贴最小权限 API Token 完成登录。")
+      );
+      body.append(callout);
+      body.append(el("p", "hint", "凭据只保存在本机配置文件（0600），不上传云端、不保存云端配置备份；网页不会要求输入 Token 或密码。"));
+    }, (actions) => {
+      const cancel = btn("取消", "ghost", closeSyncModal);
+      const tokenBtn = btn("使用 API Token（本地面板）", "", async () => {
+        closeSyncModal();
+        await confirmAndSubmit("sync-connect", { provider: "cloudflare", mode: "token" });
+      }, "external");
+      const oauthBtn = btn("使用浏览器登录 Cloudflare（OAuth 2.0）", "primary", async () => {
+        closeSyncModal();
+        await confirmAndSubmit("sync-connect", { provider: "cloudflare", mode: "oauth" });
+      }, "globe");
+      tokenBtn.disabled = locked;
+      oauthBtn.disabled = locked;
+      actions.append(cancel, tokenBtn, oauthBtn);
+    });
+  }
+
+  function openAutofillModal() {
+    const s = state.snapshot || {};
+    const sync = s.sync || {};
+    const af = sync.autofill || {};
+    const items = Array.isArray(af.items) ? af.items : [];
+    const evidence = Array.isArray(af.evidence) ? af.evidence : [];
+    const locked = requests.status().locked;
+    if (!af.hasSuggestion || !items.length) {
+      openSyncModal("预览自动填充", (body) => {
+        body.append(el("p", "modal-lead", "点击「只读发现账号资源」后，会读取 Cloudflare 与 ClouDNS 下的 zone、隧道、DNS 记录并生成可填充建议；全程只读，不修改远端。"));
+        body.append(el("p", "hint", "模型白名单、模型别名与 ph- 密钥仅留本机，不会从账号发现或同步。"));
+      }, (actions) => {
+        const go = btn("只读发现账号资源", "primary", async () => {
+          closeSyncModal();
+          await confirmAndSubmit("sync-discover", {});
+        }, "wand");
+        go.disabled = locked;
+        actions.append(btn("取消", "ghost", closeSyncModal), go);
+      });
+      return;
+    }
+    const draft = {};
+    for (const it of items) {
+      draft[it.field] = it.status === "new";
+    }
+    openSyncModal("发现可自动填充的配置", (body) => {
+      body.append(el("p", "modal-lead", "以下内容来自已登录账号现有资源（只读发现，未修改远端）。确认后写入本机配置并按同步规则对账 DNS；本机已有不同值时默认保留本机，可逐项勾选采用发现值。"));
+      if (evidence.length) {
+        const evBox = el("div", "modal-callout");
+        evBox.append(el("b", null, "发现来源"));
+        evidence.forEach((ev) => {
+          const line = el("div", "evidence-row");
+          append(line,
+            el("span", "evidence-label", ev.label || ev.field || ""),
+            el("span", "mono evidence-value", fmtAnyValue(ev.value)),
+            ev.detail ? el("span", "evidence-detail", ev.detail) : null
+          );
+          evBox.append(line);
+        });
+        body.append(evBox);
+      }
+      const list = el("div", "autofill-list");
+      items.forEach((it) => {
+        const row = el("div", "autofill-row");
+        const st = it.status === "same" ? { text: "一致", cls: "ok" }
+          : it.status === "new" ? { text: "可填充", cls: "blue" }
+          : it.status === "diff" ? { text: "与本机不同", cls: "warn" }
+          : { text: "仅本机", cls: "" };
+        const head = el("div", "autofill-row-head");
+        append(head, el("b", null, it.label || it.field || ""), pill(st.text, st.cls));
+        const vals = el("div", "autofill-vals");
+        append(vals,
+          el("span", "mono", "本机：" + fmtAnyValue(it.local)),
+          el("span", "autofill-arrow", "→"),
+          el("span", "mono", "发现：" + fmtAnyValue(it.discovered))
+        );
+        row.append(head, vals);
+        if (it.status === "new" || it.status === "diff") {
+          const label = el("label", "confirm-check");
+          const cb = el("input");
+          cb.type = "checkbox";
+          cb.checked = !!draft[it.field];
+          cb.disabled = locked;
+          cb.addEventListener("change", () => { draft[it.field] = !!cb.checked; });
+          label.append(cb, document.createTextNode(it.status === "new" ? "填充此字段" : "采用账号发现值覆盖本机（默认保留本机）"));
+          row.append(label);
+        }
+        list.append(row);
+      });
+      body.append(list);
+      body.append(el("p", "hint", "模型白名单、模型别名与 ph- 密钥仅留本机，不从账号同步；若远端已有同名不同值记录，随后仍需首次确认接管。"));
+    }, (actions) => {
+      const rediscover = btn("重新发现", "ghost", async () => {
+        closeSyncModal();
+        await confirmAndSubmit("sync-discover", {});
+      }, "probe");
+      rediscover.disabled = locked;
+      const applyBtn = btn("填充并同步", "primary", async () => {
+        const selection = {};
+        items.forEach((it) => { selection[it.field] = draft[it.field] ? "discovered" : "local"; });
+        closeSyncModal();
+        await confirmAndSubmit("sync-autofill", { selection, fresh: false });
+      }, "check");
+      applyBtn.disabled = locked;
+      actions.append(rediscover, btn("取消", "ghost", closeSyncModal), applyBtn);
+    });
+  }
+
+  function openSyncPlanModal() {
+    const s = state.snapshot || {};
+    const sync = s.sync || {};
+    const plan = sync.plan || null;
+    const locked = requests.status().locked;
+    if (!plan || !Array.isArray(plan.items) || !plan.items.length) {
+      openSyncModal("同步差异与计划", (body) => {
+        body.append(el("p", "modal-lead", "当前没有缓存的同步计划。可先生成计划查看远端与本地期望的差异（不写入远端）。"));
+        if (sync.headline) body.append(el("p", "hint", sync.headline + (sync.sub ? " · " + sync.sub : "")));
+      }, (actions) => {
+        const go = btn("预览变更", "primary", async () => {
+          closeSyncModal();
+          await confirmAndSubmit("sync-preview", {});
+        }, "eye");
+        go.disabled = locked;
+        actions.append(btn("取消", "ghost", closeSyncModal), go);
+      });
+      return;
+    }
+    const confirmed = new Set();
+    const changes = plan.items.filter((it) => it.action !== "noop");
+    const showItems = changes.length ? changes : plan.items;
+    openSyncModal("同步差异与确认", (body) => {
+      const summary = el("div", "plan-summary");
+      summary.append(
+        pill("待变更 " + (plan.count || changes.length), changes.length ? "warn" : "ok"),
+        pill("冲突 " + (plan.conflictCount || 0), plan.conflictCount ? "warn" : ""),
+        pill("等待验证 " + (plan.waitingCount || 0), plan.waitingCount ? "blue" : ""),
+        pill("已跳过 " + (plan.blockedCount || 0), "")
+      );
+      body.append(summary);
+      const list = el("div", "plan-list");
+      showItems.forEach((it) => {
+        const row = el("div", "plan-row" + (it.requiresConfirm ? " confirm" : ""));
+        const head = el("div", "plan-row-head");
+        append(head,
+          el("b", null, (it.name || it.key || "") + " "),
+          pill(it.recordType || it.kind || "", ""),
+          pill(SYNC_ACTION_LABELS[it.action] || it.action || "", it.action === "noop" ? "ok" : (it.requiresConfirm || it.action === "blocked" ? "warn" : "blue"))
+        );
+        row.append(head);
+        if (it.summary) row.append(el("div", "plan-summary-text", it.summary));
+        if (it.action !== "delete") {
+          row.append(el("div", "plan-vals mono", "期望：" + fmtSyncDesired(it)));
+        }
+        if (it.action !== "create" && it.action !== "adopt" && it.action !== "delete") {
+          row.append(el("div", "plan-vals mono", "远端：" + fmtSyncActual(it)));
+        }
+        if (it.requiresConfirm) {
+          const label = el("label", "confirm-check");
+          const cb = el("input");
+          cb.type = "checkbox";
+          cb.disabled = locked;
+          cb.addEventListener("change", () => {
+            if (cb.checked) confirmed.add(it.key);
+            else confirmed.delete(it.key);
+          });
+          label.append(cb, document.createTextNode(it.action === "delete" ? "确认删除这条托管记录" : "确认接管并替换这条已有记录（首次需确认一次）"));
+          row.append(label);
+        }
+        list.append(row);
+      });
+      body.append(list);
+      if (plan.requiresConfirm || (plan.waitingCount || 0) > 0 || (plan.blockedCount || 0) > 0) {
+        body.append(el("p", "hint", "未勾选的需确认项与已跳过项不会写入远端；证书未 active 时优选 A 记录会等待验证完成后自动切换。"));
+      }
+    }, (actions) => {
+      const applyBtn = btn("应用 " + (plan.count || 0) + " 项变更", "primary", async () => {
+        const confirmations = Array.from(confirmed);
+        closeSyncModal();
+        await confirmAndSubmit("sync-apply", { planId: plan.id, confirmations });
+      }, "check");
+      applyBtn.disabled = locked || !(plan.count > 0);
+      actions.append(btn("取消", "ghost", closeSyncModal), applyBtn);
+    });
+  }
+
+  function openWizardModal() {
+    const s = state.snapshot || {};
+    const cf = accountFor(s, "cloudflare");
+    const dns = accountFor(s, "clouddns");
+    if (!cf || cf.status === "expired") { openConnectModal("cloudflare"); return; }
+    if (!dns || dns.status === "expired") { openConnectModal("clouddns"); return; }
+    const af = (s.sync && s.sync.autofill) || {};
+    if (af.hasSuggestion && Array.isArray(af.items) && af.items.length) { openAutofillModal(); return; }
+    openSyncModal("首次连接向导", (body) => {
+      body.append(el("p", "modal-lead", "Cloudflare 与 ClouDNS 账号均已连接。下一步只读发现账号现有资源并预览可自动填充的配置，确认后即可开启自动同步。"));
+      const steps = el("div", "modal-callout");
+      steps.append(
+        el("div", "callout-line", "① Cloudflare 已连接：" + (cf.label || "Cloudflare") + " · zone " + ((cf.zones || []).map((z) => z.name).join(" / ") || "无")),
+        el("div", "callout-line", "② ClouDNS 已连接：" + (dns.label || "ClouDNS") + " · zone " + ((dns.zones || []).map((z) => z.name).join(" / ") || "无")),
+        el("div", "callout-line", "③ 只读发现账号资源并预览本机配置差异（不修改远端）"),
+        el("div", "callout-line", "④ 预览 DNS / SaaS 变更并确认开启自动同步")
+      );
+      body.append(steps);
+    }, (actions) => {
+      const discoverBtn = btn("只读发现并预览", "primary", async () => {
+        closeSyncModal();
+        await confirmAndSubmit("sync-discover", {});
+      }, "wand");
+      const syncBtn = btn("立即同步", "", async () => {
+        closeSyncModal();
+        await confirmAndSubmit("sync-run", {});
+      }, "sync");
+      discoverBtn.disabled = requests.status().locked;
+      syncBtn.disabled = requests.status().locked;
+      actions.append(btn("取消", "ghost", closeSyncModal), syncBtn, discoverBtn);
+    });
+  }
+
+  function openZonePickerModal(inputEl) {
+    const s = state.snapshot || {};
+    const cf = accountFor(s, "cloudflare");
+    const zones = (cf && Array.isArray(cf.zones)) ? cf.zones : [];
+    if (!cf || cf.status !== "connected" || !zones.length) {
+      openSyncModal("从 Cloudflare 选择域名", (body) => {
+        body.append(el("p", "modal-lead", "尚未读取到已连接 Cloudflare 账号的 zone 列表。请先登录 Cloudflare 并完成校验。"));
+      }, (actions) => {
+        actions.append(btn("取消", "ghost", closeSyncModal), btn("登录 Cloudflare", "primary", () => { closeSyncModal(); openConnectModal("cloudflare"); }, "globe"));
+      });
+      return;
+    }
+    openSyncModal("从 Cloudflare 选择域名", (body) => {
+      body.append(el("p", "modal-lead", "选择 zone 后会填入主域名建议 gw.<zone>，仍可手动修改后再保存；不会自动修改远端 DNS。"));
+      const list = el("div", "zone-picker");
+      zones.forEach((z) => {
+        const name = z && z.name ? String(z.name) : "";
+        if (!name) return;
+        const b = el("button", "zone-option");
+        b.type = "button";
+        b.append(el("span", "mono", name), el("span", "muted", "填入 gw." + name + (z.status ? " · " + z.status : "")));
+        b.addEventListener("click", () => {
+          if (inputEl) inputEl.value = "gw." + name;
+          closeSyncModal();
+          toast("已填入主域名建议：gw." + name);
+        });
+        list.append(b);
+      });
+      body.append(list);
+    }, (actions) => actions.append(btn("取消", "ghost", closeSyncModal)));
   }
 
   // ---------- 请求提交 / 快照轮询 ----------
@@ -839,6 +1345,28 @@
     $("ph-tab-keys").textContent = String((s.keys && s.keys.length) || 0);
     $("ph-tab-models").textContent = String((cfg.allowedModels && cfg.allowedModels.length) || 0);
     $("ph-tab-logs").textContent = String((s.stats && s.stats.recent) || 0);
+    const syncBadge = $("ph-tab-sync");
+    if (syncBadge) {
+      const sync = s.sync || {};
+      const st = sync.status || "unlinked";
+      const plan = sync.plan || {};
+      syncBadge.className = "count";
+      let txt = "";
+      let cls = "";
+      if (st === "synced") { txt = "已同步"; cls = "ok"; }
+      else if (st === "drift") { txt = String(plan.count || "漂移"); cls = "warn"; }
+      else if (st === "conflict") { txt = "待确认"; cls = "warn"; }
+      else if (st === "pending") { txt = String(plan.count || "待同步"); cls = "warn"; }
+      else if (st === "auth_expired") { txt = "失效"; cls = "danger"; }
+      else if (st === "error") { txt = "异常"; cls = "danger"; }
+      else if (st === "waiting") { txt = "等待"; cls = "blue"; }
+      else if (st === "blocked") { txt = "阻塞"; cls = "warn"; }
+      else if (st === "paused") { txt = "暂停"; }
+      else if (st === "syncing") { txt = "同步中"; cls = "blue"; }
+      else if (st === "discovering") { txt = "发现中"; cls = "blue"; }
+      syncBadge.textContent = txt;
+      if (cls) syncBadge.classList.add(cls);
+    }
   }
 
   function renderNotice() {
@@ -878,6 +1406,12 @@
     if (ingDanger.length) alerts.push(ingDanger[0].message);
     const autoWarnings = (s.autostart && Array.isArray(s.autostart.warnings)) ? s.autostart.warnings.filter((w) => w.level === "warn") : [];
     if (autoWarnings.length) alerts.push(autoWarnings[0].message);
+    const sync = s.sync || {};
+    if (sync.status === "auth_expired") alerts.push("账号登录已失效，自动同步已暂停");
+    else if (sync.status === "drift") alerts.push("自动同步：" + (sync.headline || "发现云端漂移"));
+    else if (sync.status === "conflict") alerts.push("自动同步：" + (sync.headline || "有待确认接管项"));
+    else if (sync.status === "waiting") alerts.push("自动同步：" + (sync.headline || "等待 Cloudflare 证书验证"));
+    else if (sync.status === "error") alerts.push("自动同步失败：" + (sync.lastError || sync.headline || "请查看同步页"));
     if (alerts.length) {
       n.hidden = false;
       n.className = "banner warn";
@@ -939,11 +1473,13 @@
     if (state.tab !== "board" && state.tab !== "logs") disposeRiver();
     try {
       if (state.tab === "board") renderBoard(panel, s);
+      else if (state.tab === "sync") renderSync(panel, s);
       else if (state.tab === "service") renderService(panel, s);
       else if (state.tab === "keys") renderKeys(panel, s);
       else if (state.tab === "models") renderModels(panel, s);
       else if (state.tab === "logs") renderLogs(panel, s);
       else if (state.tab === "lan") renderLan(panel, s);
+      else if (state.tab === "settings") renderSettings(panel, s);
     } catch (e) {
       append(panel, el("div", "card empty", "页面渲染失败：" + String((e && e.message) || e)));
     }
@@ -1364,6 +1900,86 @@
     return list;
   }
 
+  function primarySyncSpec(s) {
+    const sync = (s && s.sync) || {};
+    const st = sync.status || "unlinked";
+    if (st === "syncing" || st === "discovering") {
+      return { label: st === "syncing" ? "同步中…" : "发现中…", icon: "sync", disabled: true, action: null };
+    }
+    if (st === "unlinked") {
+      const cf = accountFor(s, "cloudflare");
+      const provider = (!cf || cf.status !== "connected") ? "cloudflare" : "clouddns";
+      return { label: "开始连接并自动填充", icon: "globe", action: () => openConnectModal(provider) };
+    }
+    if (st === "auth_expired") {
+      const cf = accountFor(s, "cloudflare");
+      const dns = accountFor(s, "clouddns");
+      const provider = (dns && dns.status === "expired") ? "clouddns" : ((cf && cf.status === "expired") ? "cloudflare" : "cloudflare");
+      return { label: "重新登录", icon: "globe", action: () => openConnectModal(provider) };
+    }
+    if (st === "conflict") {
+      return { label: "查看差异 / 确认接管", icon: "eye", action: () => openSyncPlanModal() };
+    }
+    if (st === "drift" || st === "error") {
+      return { label: "立即修复", icon: "wrench", action: () => confirmAndSubmit("sync-run", {}) };
+    }
+    if (st === "waiting") {
+      return { label: "立即检查证书", icon: "probe", action: () => confirmAndSubmit("sync-run", {}) };
+    }
+    if (st === "blocked") {
+      return { label: "查看阻塞 / 设置", icon: "settings", action: () => openSyncPlanModal() };
+    }
+    return { label: "立即同步", icon: "sync", action: () => confirmAndSubmit("sync-run", {}) };
+  }
+
+  function primarySyncButton(s, cls) {
+    const spec = primarySyncSpec(s);
+    const b = btn(spec.label, (cls ? cls + " " : "") + "sm", spec.action, spec.icon);
+    b.disabled = requests.status().locked || !!spec.disabled;
+    return b;
+  }
+
+  function buildBoardSyncCard(s) {
+    const sync = s.sync || {};
+    const meta = syncMeta(sync.status || "unlinked");
+    const card = el("section", "card board-sync-card");
+    const head = el("div", "card-head");
+    const left = el("div");
+    const title = el("h2", "card-title");
+    append(title, icon("sync"), " 账号与自动同步");
+    append(left, title, el("p", "card-sub", sync.headline || meta.label));
+    const right = el("div", "row");
+    right.append(pill(meta.label, meta.cls, sync.status === "synced" ? "pulse" : false));
+    head.append(left, right);
+    card.append(head);
+    card.append(el("p", "hint", sync.sub || "登录 Cloudflare 与 ClouDNS 后自动填充并同步远端 DNS；账号信息只保存在本机、不上传云端。"));
+
+    const metrics = el("div", "board-sync-metrics");
+    const cf = accountFor(s, "cloudflare");
+    const dns = accountFor(s, "clouddns");
+    const connCount = [cf, dns].filter((a) => a && a.status === "connected").length;
+    const resources = Array.isArray(sync.resources) ? sync.resources : [];
+    const syncedCount = resources.filter((r) => r && r.status === "synced").length;
+    const addMetric = (label, val, sub) => {
+      const box = el("div", "board-sync-metric");
+      append(box, el("span", null, label), el("b", null, val), sub ? el("small", null, sub) : null);
+      metrics.append(box);
+    };
+    addMetric("已连接账号", connCount + " / 2", (cf ? "CF" : "CF 未连") + " · " + (dns ? "ClouDNS" : "ClouDNS 未连"));
+    addMetric("托管资源", resources.length ? syncedCount + " / " + resources.length : "0", resources.length ? "已同步 / 总计" : "尚未对账");
+    addMetric("上次同步", sync.lastSyncAt ? agoText(sync.lastSyncAt) : "尚未同步", sync.nextCheckAt ? "下次巡检 " + fmtTime(sync.nextCheckAt) : "尚未安排巡检");
+    card.append(metrics);
+
+    const actions = el("div", "row board-sync-actions");
+    actions.append(
+      primarySyncButton(s, "primary"),
+      btn("查看同步页", "tonal sm", () => setTab("sync"), "sync"),
+      btn("同步设置", "ghost sm", () => setTab("settings"), "settings")
+    );
+    card.append(actions);
+    return card;
+  }
+
   function renderBoard(panel, s) {
     const svc = s.service || {};
     const cfg = s.config || {};
@@ -1556,7 +2172,10 @@
     tunnelCard.append(el("p", "hint", "启用永久域名后会尝试启动本机 cloudflared 服务；若需要管理员权限，请到「服务」页启动并确认 UAC。"));
     const domainCheckRow = el("div", "row");
     domainCheckRow.style.marginTop = "8px";
-    domainCheckRow.append(actionButton("检查域名配置", "", "domain-check", {}, null, "wrench", "sm ghost"));
+    domainCheckRow.append(
+      btn("从 Cloudflare 选择域名", "sm", () => openZonePickerModal(input), "globe"),
+      actionButton("检查域名配置", "", "domain-check", {}, null, "wrench", "sm ghost")
+    );
     tunnelCard.append(domainCheckRow);
 
     const gRow = el("div", "switch-row");
@@ -1595,7 +2214,8 @@
       quickTile("copy", "tone-blue", "复制调用地址", preferredEntryHost(s) ? "优选入口 /v1" : "OpenAI 兼容 /v1", () => copyText(primaryCallUrl(state.snapshot), "已复制调用地址")),
       quickTile("chip", "tone-purple", "刷新模型", "重新扫描可用模型", () => { if (!requests.status().locked) confirmAndSubmit("models-refresh", {}); }),
       quickTile("external", "tone-green", "打开独立面板", "图标上传 / 高级设置", () => { if (!requests.status().locked) confirmAndSubmit("open-panel", {}); }),
-      quickTile("shield", "tone-green", "端到端自检", "本地 / 隧道 / 公网鉴权", () => { if (!requests.status().locked) confirmAndSubmit("self-check", {}); })
+      quickTile("shield", "tone-green", "端到端自检", "本地 / 隧道 / 公网鉴权", () => { if (!requests.status().locked) confirmAndSubmit("self-check", {}); }),
+      quickTile("settings", "tone-blue", "同步设置", (s.sync && s.sync.headline) ? s.sync.headline : "账号登录 · 同步规则 · 自动填充", () => setTab("settings"))
     );
 
     // 服务启停磁贴（与其他快捷操作同尺寸）
@@ -1626,6 +2246,9 @@
     quickCard.append(quickGrid);
     grid2.append(quickCard);
     panel.append(grid2);
+
+    // 账号与自动同步摘要卡
+    panel.append(buildBoardSyncCard(s));
 
     // 自动化与保活（独立双列卡片）
     const policyCard = el("section", "card policy-card");
@@ -1891,6 +2514,15 @@
     append(title, icon("activity"), " 客户端入口优选与多入口测速");
     const hasAlert = Array.isArray(pref.alerts) && pref.alerts.length > 0;
     head.append(title, pill(hasAlert ? "漂移告警" : ((pref.ips && pref.ips.length) ? "已配置" : "未配置"), hasAlert ? "warn" : ((pref.ips && pref.ips.length) ? "ok" : "")));
+    const syncResList = (s.sync && Array.isArray(s.sync.resources)) ? s.sync.resources : [];
+    const ipRes = syncResList.find((r) => r && r.recordType === "A" && (!pref.host || !r.name || r.name === pref.host))
+      || syncResList.find((r) => r && r.recordType === "A");
+    if (ipRes) {
+      const ipMeta = resourceStatusMeta(ipRes);
+      head.append(pill("DNS：" + ipMeta.label, ipMeta.cls));
+    } else if ((s.sync && s.sync.status && s.sync.status !== "unlinked") || (pref.host && pref.ips && pref.ips.length)) {
+      head.append(pill("DNS 未托管", ""));
+    }
     card.append(head);
     card.append(el("p", "card-sub", "对调用端 443 端口扫描 Cloudflare 公开网段优选 IP（TLS + TTFB），导出 hosts / DNS A 记录，并支持定时漂移巡检与多入口横向对比测速。"));
 
@@ -1921,7 +2553,7 @@
       await submitAction("client-edge-scan", { host, timeoutMs: 1500, limit: 20 });
     }, "probe");
     scanBtn.disabled = locked;
-    const saveBtn = btn("保存优选 IP", "sm", async () => {
+    const saveBtn = btn("保存并同步 DNS", "sm", async () => {
       const host = String(hostInp.value || "").trim();
       let ips = String(ipsInp.value || "").split(/[,\s]+/).filter(Boolean);
       if (!ips.length && Array.isArray(scan.results)) ips = scan.results.slice(0, 3).map((r) => r.ip);
@@ -1951,6 +2583,9 @@
     }
     if (pref.host && pref.ips && pref.ips.length) {
       card.append(el("p", "hint", "当前优选：" + pref.host + " → " + pref.ips.join(", ") + (pref.lastCheckAt ? "（上次巡检：" + (pref.lastCheckOk ? "通过" : "异常") + "）" : "")));
+    }
+    if (ipRes) {
+      card.append(el("p", "hint", "DNS 同步：" + (ipRes.desired || "—") + " · 实际：" + (ipRes.actual || "—") + " · " + (ipRes.statusText || ipRes.status || "")));
     }
     if (hasAlert) {
       card.append(el("p", "hint", "告警：" + pref.alerts.map((a) => a.message).join("；")));
@@ -2539,6 +3174,648 @@
     panel.append(card);
   }
 
+  // ---------- 同步 ----------
+
+  function buildSyncTopo(s) {
+    const box = el("div", "sync-topo");
+    const head = el("div", "sync-topo-head");
+    head.append(el("span", "sync-topo-title", "同步拓扑"), pill("账号凭据仅本机", ""));
+    box.append(head);
+    const cf = accountFor(s, "cloudflare");
+    const dns = accountFor(s, "clouddns");
+    const node = (iconName, title, sub, acc, tone) => {
+      const row = el("div", "topo-node " + (tone || ""));
+      const ic = el("span", "topo-icon");
+      ic.append(icon(iconName));
+      const main = el("div", "topo-main");
+      append(main, el("b", null, title), el("span", null, sub));
+      const am = accountStatusMeta(acc);
+      row.append(ic, main, pill(am.label, am.cls, acc && acc.status === "connected"));
+      return row;
+    };
+    box.append(node("server", "本机 Hub", "唯一配置来源 · 只留本地", { status: "connected" }, "local"));
+    box.append(el("div", "topo-link-line"));
+    box.append(node("cloud", "Cloudflare", "zone · 隧道 · DNS · SaaS", cf, "cf"));
+    box.append(el("div", "topo-link-line"));
+    box.append(node("globe", "ClouDNS", "优选入口 A 记录 · NS", dns, "dns"));
+    return box;
+  }
+
+  function buildSyncBanners(s, locked) {
+    const sync = s.sync || {};
+    const st = sync.status || "unlinked";
+    const banners = [];
+    const mk = (cls, text, primary, secondary) => {
+      const b = el("div", "banner " + cls);
+      b.append(el("span", null, text));
+      const acts = el("span", "banner-actions");
+      if (primary) acts.append(primary);
+      if (secondary) acts.append(secondary);
+      b.append(acts);
+      return b;
+    };
+    if (st === "auth_expired") {
+      const cf = accountFor(s, "cloudflare");
+      const dns = accountFor(s, "clouddns");
+      const provider = (dns && dns.status === "expired") ? "clouddns" : ((cf && cf.status === "expired") ? "cloudflare" : "cloudflare");
+      const login = btn("重新登录", "primary sm", () => openConnectModal(provider), "globe");
+      login.disabled = locked;
+      banners.push(mk("error", "账号登录已失效，自动同步已暂停；本地变更不会丢失，重新登录后自动补推。", login, btn("前往设置", "sm ghost", () => setTab("settings"))));
+    } else if (st === "conflict") {
+      const openPlan = btn("查看差异 / 合并", "primary sm", () => openSyncPlanModal(), "eye");
+      openPlan.disabled = locked;
+      banners.push(mk("warn", "发现未托管同名不同值记录或配置冲突；未托管记录不会被自动覆盖，需确认接管后才会写入远端。", openPlan, btn("重新预览", "sm ghost", () => confirmAndSubmit("sync-preview", {}))));
+    } else if (st === "drift" || st === "error" || st === "partial") {
+      const fix = btn(st === "error" ? "重试同步" : "立即修复", "primary sm", () => confirmAndSubmit("sync-run", {}), "wrench");
+      fix.disabled = locked;
+      const text = sync.lastError || (sync.plan && sync.plan.count ? "发现 " + sync.plan.count + " 项远端与本地不一致，将按本地配置同步远端 DNS。" : (sync.sub || "远端与本地不一致"));
+      banners.push(mk(st === "error" ? "error" : "warn", text, fix, btn("查看差异", "sm ghost", () => openSyncPlanModal())));
+    } else if (st === "waiting") {
+      const check = btn("立即检查", "primary sm", () => confirmAndSubmit("sync-run", {}), "probe");
+      check.disabled = locked;
+      banners.push(mk("info", "已写入 Cloudflare / DNS 验证记录，等待证书 active；active 后自动删除临时 CNAME 并切换为优选 A 记录。", check, null));
+    } else if (st === "blocked") {
+      const retry = btn("重新同步", "primary sm", () => confirmAndSubmit("sync-run", {}), "sync");
+      retry.disabled = locked;
+      const text = (sync.sub || "部分资源被阻塞，已跳过写入") + "（常见原因：Cloudflare for SaaS 未启用、Fallback Origin 为 100:: 占位地址、ingress 指向网关端口）";
+      banners.push(mk("warn", text, retry, btn("打开设置", "sm ghost", () => setTab("settings"))));
+    } else if (st === "pending") {
+      const run = btn("立即同步", "primary sm", () => confirmAndSubmit("sync-run", {}), "sync");
+      run.disabled = locked;
+      const text = (sync.config && sync.config.mode === "notify")
+        ? "当前为仅提示模式：已发现差异但不会自动写入远端，点击「立即同步」应用。"
+        : (sync.sub || "本地有变更等待同步。");
+      banners.push(mk("warn", text, run, btn("预览变更", "sm ghost", () => confirmAndSubmit("sync-preview", {}))));
+    }
+    const af = sync.autofill || {};
+    if (af.hasSuggestion && st !== "auth_expired" && st !== "unlinked" && st !== "syncing" && st !== "discovering") {
+      const n = Array.isArray(af.items) ? af.items.filter((it) => it && (it.status === "new" || it.status === "diff")).length : 0;
+      if (n > 0) {
+        const preview = btn("预览并填充", "primary sm", () => openAutofillModal(), "wand");
+        preview.disabled = locked;
+        banners.push(mk("info", "账号只读发现 " + n + " 项可自动填充配置（不会自动覆盖本机已有不同配置）。", preview, btn("重新发现", "sm ghost", () => confirmAndSubmit("sync-discover", {}))));
+      }
+    }
+    return banners;
+  }
+
+  function buildSyncAccountsCard(s, locked) {
+    const card = el("section", "card sync-side-card");
+    const head = el("div", "card-head");
+    const title = el("h2", "card-title");
+    append(title, icon("cloud"), " 账号状态");
+    head.append(title, btn("管理", "sm ghost", () => setTab("settings"), "chevron"));
+    card.append(head);
+    const list = el("div", "acc-compact-list");
+    ["cloudflare", "clouddns"].forEach((provider) => {
+      const acc = accountFor(s, provider);
+      const row = el("div", "acc-compact-row");
+      const ic = el("span", "row-icon " + (provider === "cloudflare" ? "grad-orange" : "grad-blue"));
+      ic.append(icon(provider === "cloudflare" ? "cloud" : "globe"));
+      const main = el("div", "row-main");
+      const titleRow = el("div", "row-title");
+      const am = accountStatusMeta(acc);
+      append(titleRow, providerLabel(provider) + " ", pill(am.label, am.cls, acc && acc.status === "connected"));
+      const zones = acc && Array.isArray(acc.zones) && acc.zones.length ? acc.zones.map((z) => z.name).slice(0, 3).join(" / ") : "";
+      const subText = acc
+        ? ((acc.authType === "oauth" ? "OAuth 2.0" : acc.authType === "token" ? "API Token" : "API 凭据") + (acc.label ? " · " + acc.label : "") + (zones ? " · " + zones : ""))
+        : "尚未登录账号";
+      append(main, titleRow, el("div", "row-sub", subText));
+      const actionBtn = (!acc || acc.status === "expired")
+        ? btn(acc ? "重新登录" : "登录", "primary sm", () => openConnectModal(provider), "globe")
+        : btn("重新登录", "sm ghost", () => openConnectModal(provider), "globe");
+      actionBtn.disabled = locked;
+      row.append(ic, main, actionBtn);
+      list.append(row);
+    });
+    card.append(list);
+    const foot = el("div", "card-foot-link");
+    foot.append(btn("账号与登录设置", "sm ghost", () => setTab("settings"), "chevron"));
+    card.append(foot);
+    return card;
+  }
+
+  function buildSyncAutofillCard(s, locked) {
+    const sync = s.sync || {};
+    const af = sync.autofill || {};
+    const st = sync.status || "unlinked";
+    const card = el("section", "card sync-side-card");
+    const head = el("div", "card-head");
+    const title = el("h2", "card-title");
+    append(title, icon("wand"), " 自动填充来源");
+    head.append(title, pill("只读发现", "blue"));
+    card.append(head);
+    const evidence = Array.isArray(af.evidence) ? af.evidence : [];
+    const items = Array.isArray(af.items) ? af.items : [];
+    if (evidence.length) {
+      const evList = el("div", "evidence-list");
+      evidence.slice(0, 4).forEach((ev) => {
+        const row = el("div", "evidence-item");
+        const top = el("div", "evidence-top");
+        append(top, el("span", "evidence-label", ev.label || ev.field || ""), el("span", "mono", fmtAnyValue(ev.value)));
+        row.append(top);
+        if (ev.detail) row.append(el("div", "evidence-detail", ev.detail));
+        evList.append(row);
+      });
+      card.append(evList);
+      if (Array.isArray(af.errors) && af.errors.length) {
+        card.append(el("p", "hint", "部分资源读取失败（已降级）：" + af.errors[0].message));
+      }
+      if (af.discoveredAt) card.append(el("p", "hint", "最近发现：" + agoText(af.discoveredAt)));
+    } else {
+      card.append(el("p", "hint", st === "unlinked"
+        ? "登录 Cloudflare 与 DNS 账号后，将只读发现 zone、隧道、DNS 记录并生成自动填充建议。"
+        : "尚未读取到可自动填充的资源；点击「预览自动填充」开始只读发现。"));
+    }
+    const row = el("div", "row sync-side-actions");
+    if (af.hasSuggestion && items.length) {
+      const preview = btn("预览自动填充", "primary sm", () => openAutofillModal(), "wand");
+      preview.disabled = locked || st === "discovering" || st === "syncing";
+      row.append(preview);
+    } else {
+      const discover = btn(st === "discovering" ? "发现中…" : "预览自动填充", "primary sm", () => confirmAndSubmit("sync-discover", {}), "wand");
+      discover.disabled = locked || st === "discovering" || st === "syncing";
+      row.append(discover);
+    }
+    const run = btn("立即对账", "sm", () => confirmAndSubmit("sync-run", {}), "sync");
+    run.disabled = locked || st === "syncing" || st === "discovering";
+    row.append(run);
+    card.append(row);
+    card.append(el("p", "hint", "不保存云端备份，账号信息只留本机；模型白名单 / 别名 / ph- 密钥仅本机不同步。"));
+    const foot = el("div", "card-foot-link");
+    foot.append(btn("自动填充规则", "sm ghost", () => setTab("settings"), "chevron"));
+    card.append(foot);
+    return card;
+  }
+
+  function buildSyncRulesSummary(s) {
+    const sync = s.sync || {};
+    const cfg = sync.config || {};
+    const scopes = cfg.scopes || {};
+    const enabledScopes = SYNC_SCOPE_META.filter((x) => scopes[x.key] !== false).map((x) => x.title);
+    const card = el("section", "card sync-side-card");
+    const head = el("div", "card-head");
+    const title = el("h2", "card-title");
+    append(title, icon("settings"), " 同步规则摘要");
+    head.append(title, pill(cfg.enabled === false ? "自动同步关闭" : (cfg.mode === "notify" ? "仅提示" : "自动同步"), cfg.enabled === false ? "" : (cfg.mode === "notify" ? "warn" : "ok")));
+    card.append(head);
+    const dl = el("div", "rule-summary");
+    const add = (k, v) => {
+      const r = el("div", "rule-row");
+      append(r, el("span", null, k), el("b", null, v));
+      dl.append(r);
+    };
+    add("同步模式", cfg.mode === "notify" ? "仅提示（不自动写入）" : "自动同步（本地改动自动推送）");
+    add("巡检间隔", fmtInterval(cfg.intervalSec || 300));
+    add("同步范围", enabledScopes.length ? enabledScopes.join("、") : "未选择");
+    add("自动刷新优选 IP", cfg.autoRefreshPreferred ? "开启" : "关闭");
+    card.append(dl);
+    const foot = el("div", "card-foot-link");
+    foot.append(btn("打开设置", "sm ghost", () => setTab("settings"), "chevron"));
+    card.append(foot);
+    return card;
+  }
+
+  function buildSyncResourcesCard(s, locked) {
+    const sync = s.sync || {};
+    const st = sync.status || "unlinked";
+    const all = Array.isArray(sync.resources) ? sync.resources : [];
+    const card = el("section", "card sync-resources-card");
+    const head = el("div", "card-head");
+    const left = el("div");
+    const title = el("h2", "card-title");
+    append(title, icon("server"), " 托管资源与解析同步");
+    const synced = all.filter((r) => r && r.status === "synced").length;
+    append(left, title, el("p", "card-sub", all.length ? "共 " + all.length + " 项 · 已同步 " + synced + " 项" : "尚未生成托管资源计划"));
+    const right = el("div", "row");
+    const previewBtn = btn("预览变更", "sm ghost", () => confirmAndSubmit("sync-preview", {}), "eye");
+    previewBtn.disabled = locked || st === "syncing" || st === "discovering";
+    right.append(previewBtn);
+    head.append(left, right);
+    card.append(head);
+    if (!all.length) {
+      card.append(el("div", "empty", st === "unlinked"
+        ? "连接 Cloudflare 与 DNS 账号后，这里会列出主域名、ingress、SaaS 与优选入口 A 记录的同步状态。"
+        : "暂无托管资源；点击「预览变更」或「立即同步」生成差异计划。"));
+      return card;
+    }
+    const showAll = state.syncShowAll || all.length <= 12;
+    const shown = showAll ? all : all.slice(0, 12);
+    const groups = new Map();
+    shown.forEach((r) => {
+      const g = r.group || (r.provider === "cloudflare" ? "Cloudflare" : "ClouDNS");
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(r);
+    });
+    groups.forEach((list, groupName) => {
+      const sec = el("div", "res-group");
+      sec.append(el("div", "res-group-title", groupName));
+      list.forEach((r) => {
+        const meta = resourceStatusMeta(r);
+        const row = el("div", "res-row");
+        const main = el("div", "res-row-main");
+        const titleRow = el("div", "res-row-title");
+        append(titleRow,
+          el("span", "res-name mono", r.name || "—"),
+          pill(r.recordType || "", ""),
+          pill(meta.label, meta.cls)
+        );
+        if (r.managed) {
+          const lock = el("span", "res-managed");
+          lock.title = "Hub 托管记录";
+          lock.append(icon("lock"));
+          titleRow.append(lock);
+        }
+        main.append(titleRow);
+        const desiredStr = typeof r.desired === "string" ? r.desired : fmtAnyValue(r.desired);
+        const actualStr = typeof r.actual === "string" ? r.actual : fmtAnyValue(r.actual);
+        const isDiff = ["drift", "pending", "conflict", "error"].includes(r.status);
+        const valBox = el("div", "res-vals mono");
+        valBox.append(el("div", "res-val", "期望：" + (desiredStr || "—")));
+        valBox.append(el("div", "res-val" + (isDiff ? " diff" : ""), "实际：" + (actualStr || "—")));
+        main.append(valBox);
+        if (r.message) main.append(el("div", "res-message", r.message));
+        row.append(main);
+
+        const acts = el("div", "res-actions");
+        if (r.status === "conflict" || r.status === "pending_delete") {
+          const view = btn(r.status === "conflict" ? "确认接管" : "确认清理", "sm primary", () => openSyncPlanModal(), "eye");
+          view.disabled = locked;
+          acts.append(view);
+        } else if (r.status === "drift" || r.status === "pending" || r.status === "error") {
+          const fix = btn(r.status === "error" ? "重试" : "修复", "sm", () => confirmAndSubmit("sync-resource", { key: r.key, op: "sync" }, {
+            title: "同步该资源？",
+            body: "将按本机期望写入远端：" + (desiredStr || r.name || "") + (r.managed ? "。" : "（未托管记录确认后接管）。"),
+            okLabel: "同步",
+          }), "wrench");
+          fix.disabled = locked || st === "syncing" || st === "discovering";
+          acts.append(fix);
+        }
+        if (r.managed) {
+          const release = btn("释放", "sm ghost", () => confirmAndSubmit("sync-resource", { key: r.key, op: "release" }, {
+            title: "释放该托管记录？",
+            body: "仅解除本机托管标记，不会删除远端记录。",
+            okLabel: "释放",
+            danger: true,
+          }));
+          release.disabled = locked;
+          acts.append(release);
+        }
+        if (acts.childNodes.length) row.append(acts);
+        sec.append(row);
+      });
+      card.append(sec);
+    });
+    if (all.length > 12) {
+      card.append(btn(showAll ? "收起部分资源" : "展开全部 " + all.length + " 项", "sm ghost", () => {
+        state.syncShowAll = !state.syncShowAll;
+        render();
+      }, "chevron"));
+    }
+    return card;
+  }
+
+  function buildSyncHistoryCard(s) {
+    const sync = s.sync || {};
+    const all = Array.isArray(sync.history) ? sync.history : [];
+    const card = el("section", "card sync-history-card");
+    const head = el("div", "card-head");
+    const left = el("div");
+    const title = el("h2", "card-title");
+    append(title, icon("clock"), " 最近同步记录");
+    append(left, title, el("p", "card-sub", all.length ? "共 " + all.length + " 条 · 最近一次 " + agoText(all[0].at) : "暂无同步历史"));
+    const right = el("div", "row");
+    if (all.length > 5) {
+      right.append(btn(state.syncHistoryAll ? "收起" : "查看全部", "sm ghost", () => {
+        state.syncHistoryAll = !state.syncHistoryAll;
+        render();
+      }));
+    }
+    head.append(left, right);
+    card.append(head);
+    if (!all.length) {
+      card.append(el("div", "empty", "完成首次同步后，这里会记录每次同步、漂移修复与自动填充的结果。"));
+      return card;
+    }
+    const list = el("div", "hist-list");
+    const rows = state.syncHistoryAll ? all : all.slice(0, 5);
+    rows.forEach((h) => {
+      const meta = syncMeta(h.status || "synced");
+      const row = el("div", "hist-row");
+      const main = el("div", "hist-main");
+      const top = el("div", "hist-title");
+      append(top,
+        pill(meta.label, meta.cls),
+        el("b", null, SYNC_TRIGGER_LABELS[h.trigger] || h.trigger || "同步"),
+        el("span", "hist-msg", h.message || (h.changes ? "变更 " + h.changes + " 项" : ""))
+      );
+      const sub = [];
+      if (h.changes) sub.push("变更 " + h.changes + " 项");
+      if (h.conflicts) sub.push("冲突 " + h.conflicts + " 项");
+      if (h.errors) sub.push("错误 " + h.errors + " 项");
+      if (h.durationMs != null) sub.push("耗时 " + fmtMs(h.durationMs));
+      main.append(top);
+      if (sub.length) main.append(el("div", "hist-meta", sub.join(" · ")));
+      const side = el("div", "hist-side");
+      side.append(el("span", "time", fmtTime(h.at)));
+      row.append(main, side);
+      list.append(row);
+    });
+    card.append(list);
+    return card;
+  }
+
+  function renderSync(panel, s) {
+    const sync = s.sync || {};
+    const st = sync.status || "unlinked";
+    const meta = syncMeta(st);
+    const locked = requests.status().locked;
+
+    const hero = el("section", "sync-hero");
+    const heroLeft = el("div", "sync-hero-left");
+    const eyebrow = el("div", "sync-eyebrow");
+    append(eyebrow, icon("sync"), " 账号与自动同步");
+    const h3 = el("h3", null, sync.headline || meta.label);
+    const sub = el("p", "sync-hero-sub", sync.sub || "登录 Cloudflare 与 ClouDNS 后自动填充并同步设置；账号信息只保存在本机、不上传云端。");
+    const metaRow = el("div", "sync-hero-meta");
+    append(metaRow,
+      pill(meta.label, meta.cls, st === "synced" ? "pulse" : false),
+      el("span", "sync-meta-text", sync.lastSyncAt ? "上次同步 " + agoText(sync.lastSyncAt) : "尚未同步"),
+      sync.nextCheckAt ? el("span", "sync-meta-text", "下次巡检 " + fmtTime(sync.nextCheckAt)) : null
+    );
+    const actions = el("div", "row sync-hero-actions");
+    const previewBtn = btn("预览变更", "sm", () => confirmAndSubmit("sync-preview", {}), "eye");
+    previewBtn.disabled = locked || st === "syncing" || st === "discovering";
+    actions.append(
+      primarySyncButton(s, "primary"),
+      previewBtn,
+      btn("同步设置", "sm ghost", () => setTab("settings"), "settings")
+    );
+    heroLeft.append(eyebrow, h3, sub, metaRow, actions);
+    hero.append(heroLeft, buildSyncTopo(s));
+    panel.append(hero);
+
+    buildSyncBanners(s, locked).forEach((b) => panel.append(b));
+
+    const grid = el("div", "sync-grid");
+    grid.append(buildSyncResourcesCard(s, locked));
+    const side = el("div", "sync-side");
+    side.append(
+      buildSyncAccountsCard(s, locked),
+      buildSyncAutofillCard(s, locked),
+      buildSyncRulesSummary(s)
+    );
+    grid.append(side);
+    panel.append(grid);
+    panel.append(buildSyncHistoryCard(s));
+  }
+
+  // ---------- 设置 ----------
+
+  function settingSwitchRow(title, desc, checked, onToggle, disabled) {
+    const row = el("div", "switch-row");
+    const info = el("div");
+    append(info, el("b", null, title), el("span", null, desc));
+    row.append(info, switchEl(!!checked, onToggle, title, disabled));
+    return row;
+  }
+
+  function saveSyncConfig(patch) {
+    if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+    submitAction("sync-config", patch);
+  }
+
+  function renderSettings(panel, s) {
+    const locked = requests.status().locked;
+    const sync = s.sync || {};
+    const cfg = sync.config || {};
+    const scopes = cfg.scopes || {};
+    const afCfg = cfg.autofill || {};
+
+    // 标题栏：右侧盾牌图标按钮打开安全边界弹窗（不在页面平铺两张边界卡片）
+    const headRow = el("div", "settings-head");
+    const headText = el("div");
+    append(headText, el("h2", null, "设置"), el("p", null, "账号登录、同步规则与自动填充规则集中在这里；账号信息与凭据仅保存在本机。"));
+    const shieldBtn = el("button", "icon-orb");
+    shieldBtn.type = "button";
+    shieldBtn.id = "ph-security-btn";
+    shieldBtn.setAttribute("aria-label", "本地凭据与同步边界");
+    shieldBtn.title = "本地凭据与同步边界";
+    shieldBtn.append(icon("shield"));
+    shieldBtn.addEventListener("click", openSecurityModal);
+    headRow.append(headText, shieldBtn);
+    panel.append(headRow);
+
+    // 1. 账号与登录
+    const accCard = el("section", "card");
+    const accHead = el("div", "card-head");
+    const accLeft = el("div");
+    const accTitle = el("h2", "card-title");
+    append(accTitle, icon("shield"), " 账号与登录");
+    append(accLeft, accTitle, el("p", "card-sub", "登录 Cloudflare 与 ClouDNS 后，只读发现账号资源并自动填充本机配置；换电脑只需各自登录同一账号即可恢复。"));
+    const wizardBtn = btn("首次连接向导", "sm tonal", openWizardModal, "wand");
+    wizardBtn.disabled = locked;
+    accHead.append(accLeft, wizardBtn);
+    accCard.append(accHead);
+
+    const accGrid = el("div", "settings-accounts");
+    ["cloudflare", "clouddns"].forEach((provider) => {
+      const acc = accountFor(s, provider);
+      const am = accountStatusMeta(acc);
+      const card = el("div", "acc-card");
+      const cHead = el("div", "acc-card-head");
+      const cTitle = el("div", "acc-card-title");
+      const badge = el("span", "acc-provider-icon " + (provider === "cloudflare" ? "tone-orange" : "tone-blue"));
+      badge.append(icon(provider === "cloudflare" ? "cloud" : "globe"));
+      cTitle.append(badge);
+      const nameWrap = el("div");
+      const authText = acc ? (acc.authType === "oauth" ? "OAuth 2.0" : acc.authType === "token" ? "API Token" : "API 凭据") : "";
+      append(nameWrap, el("b", null, providerLabel(provider)), el("span", "muted", authText || (provider === "cloudflare" ? "OAuth 2.0 + PKCE / API Token" : "API 凭据")));
+      cTitle.append(nameWrap);
+      cHead.append(cTitle, pill(am.label, am.cls, acc && acc.status === "connected"));
+      card.append(cHead);
+
+      const body = el("div", "acc-card-body");
+      if (acc) {
+        body.append(el("div", "acc-line", "账号：" + (acc.label || providerLabel(provider))));
+        const zones = Array.isArray(acc.zones) && acc.zones.length ? acc.zones.map((z) => z.name).join(" / ") : "未读取到 zone";
+        body.append(el("div", "acc-line", "Zone：" + zones));
+      } else {
+        body.append(el("div", "acc-line muted", "尚未登录；登录后凭据只保存在本机 ~/.config/magpie/portal-hub-accounts.json。"));
+      }
+      const tags = el("div", "acc-tags");
+      (provider === "cloudflare"
+        ? ["Zone 读取", "DNS 编辑", "Tunnel 管理", "SaaS / SSL"]
+        : ["Zone / NS 查询", "A / TXT 记录读写", "优选入口同步"]
+      ).forEach((t) => tags.append(pill(t, "")));
+      body.append(tags);
+      if (acc) {
+        body.append(el("div", "acc-line muted", "上次校验：" + (acc.lastVerifiedAt ? fmtTime(acc.lastVerifiedAt) : "—")
+          + (Array.isArray(acc.scopes) && acc.scopes.length ? " · 权限：" + acc.scopes.slice(0, 4).join(" / ") : "")));
+      }
+      if (acc && acc.error) body.append(el("div", "acc-error", "错误：" + acc.error));
+      card.append(body);
+
+      const acts = el("div", "acc-card-actions");
+      if (!acc) {
+        const login = btn(provider === "cloudflare" ? "登录 Cloudflare" : "登录 ClouDNS", "primary sm", () => openConnectModal(provider), provider === "cloudflare" ? "globe" : "cloud");
+        login.disabled = locked;
+        acts.append(login);
+      } else {
+        const relogin = btn("重新登录", acc.status === "expired" ? "primary sm" : "sm", () => openConnectModal(provider), "globe");
+        relogin.disabled = locked;
+        acts.append(relogin);
+        if (acc.status === "expired") {
+          const retry = btn("重试校验", "sm", () => confirmAndSubmit("sync-account", { accountId: acc.id, op: "reconnect" }), "probe");
+          retry.disabled = locked;
+          acts.append(retry);
+        }
+        const disconnect = btn("断开", "sm danger", () => confirmAndSubmit("sync-account", { accountId: acc.id, op: "disconnect" }, {
+          title: "断开 " + providerLabel(provider) + " 账号？",
+          body: "将删除本机保存的登录凭据并停止自动同步；远端 DNS 记录与托管台账保留，不会自动删除。",
+          okLabel: "断开账号",
+          danger: true,
+        }), "trash");
+        disconnect.disabled = locked;
+        acts.append(disconnect);
+      }
+      card.append(acts);
+      accGrid.append(card);
+    });
+    accCard.append(accGrid);
+    accCard.append(el("p", "hint", "登录凭据只保存在本机 ~/.config/magpie/portal-hub-accounts.json（权限 0600），不上传云端；点击右上角盾牌图标查看完整边界。"));
+    panel.append(accCard);
+
+    // 2. 同步规则
+    const ruleCard = el("section", "card");
+    const rHead = el("div", "card-head");
+    const rLeft = el("div");
+    const rTitle = el("h2", "card-title");
+    append(rTitle, icon("sync"), " 同步规则");
+    append(rLeft, rTitle, el("p", "card-sub", "本机是唯一事实来源；开启后本地域名、ingress 与优选 IP 变更会自动写入远端 DNS / SaaS，并定时巡检修复漂移。"));
+    rHead.append(rLeft, pill(cfg.enabled === false ? "已关闭" : (cfg.mode === "notify" ? "仅提示模式" : "自动同步中"), cfg.enabled === false ? "" : (cfg.mode === "notify" ? "warn" : "ok")));
+    ruleCard.append(rHead);
+
+    ruleCard.append(settingSwitchRow(
+      "自动同步总开关",
+      "关闭后账号保持连接但不自动写入远端，仍可手动点击「立即同步」。",
+      cfg.enabled !== false,
+      () => saveSyncConfig({ enabled: !(cfg.enabled !== false) }),
+      locked
+    ));
+    ruleCard.append(settingSwitchRow(
+      "仅提示模式",
+      "发现远端差异时只在同步页提示并等待确认，不自动写入远端。",
+      cfg.mode === "notify",
+      () => saveSyncConfig({ mode: cfg.mode === "notify" ? "auto" : "notify" }),
+      locked
+    ));
+    ruleCard.append(settingSwitchRow(
+      "巡检发现更优 IP 自动刷新",
+      "巡检发现更优 IP 时自动更新本机 preferredIps 并同步远端 DNS（默认关闭）。",
+      cfg.autoRefreshPreferred === true,
+      () => saveSyncConfig({ autoRefreshPreferred: !(cfg.autoRefreshPreferred === true) }),
+      locked
+    ));
+
+    const intervalRow = el("div", "switch-row");
+    const intervalInfo = el("div");
+    append(intervalInfo, el("b", null, "定时巡检间隔"), el("span", null, "定期读取远端 DNS / SaaS 状态，发现漂移时按同步模式处理（60–3600 秒）。"));
+    const intervalSel = el("select", "input select-inline");
+    intervalSel.setAttribute("aria-label", "定时巡检间隔");
+    [[60, "1 分钟"], [300, "5 分钟"], [900, "15 分钟"], [1800, "30 分钟"], [3600, "60 分钟"]].forEach(([val, label]) => {
+      const o = el("option", null, label);
+      o.value = String(val);
+      if (Number(cfg.intervalSec || 300) === val) o.selected = true;
+      intervalSel.append(o);
+    });
+    intervalSel.disabled = locked;
+    intervalSel.addEventListener("change", () => saveSyncConfig({ intervalSec: Number(intervalSel.value) }));
+    intervalRow.append(intervalInfo, intervalSel);
+    ruleCard.append(intervalRow);
+
+    const scopeBlock = el("div", "setting-block");
+    scopeBlock.append(el("div", "setting-block-title", "同步范围"), el("p", "hint", "选择需要同步到远端的资源类别；未勾选的类别保持仅本机。"));
+    const scopeGrid = el("div", "scope-grid");
+    SYNC_SCOPE_META.forEach((sc) => {
+      const enabled = scopes[sc.key] !== false;
+      const label = el("label", "scope-item" + (enabled ? " on" : ""));
+      const cb = el("input");
+      cb.type = "checkbox";
+      cb.checked = enabled;
+      cb.disabled = locked;
+      cb.addEventListener("change", () => {
+        const next = {};
+        SYNC_SCOPE_META.forEach((x) => { next[x.key] = scopes[x.key] !== false; });
+        next[sc.key] = !!cb.checked;
+        saveSyncConfig({ scopes: next });
+      });
+      const text = el("span", "scope-text");
+      append(text, el("b", null, sc.title), el("span", null, sc.desc));
+      label.append(cb, text);
+      scopeGrid.append(label);
+    });
+    scopeBlock.append(scopeGrid);
+    ruleCard.append(scopeBlock);
+    ruleCard.append(el("p", "hint", "托管边界：只管理 Hub 接管的记录；未托管记录首次同名不同值需确认接管，删除托管记录也需确认；不同步白名单、别名与 ph- 密钥。"));
+    panel.append(ruleCard);
+
+    // 3. 自动填充规则
+    const afCard = el("section", "card");
+    const aHead = el("div", "card-head");
+    const aLeft = el("div");
+    const aTitle = el("h2", "card-title");
+    append(aTitle, icon("wand"), " 自动填充规则");
+    append(aLeft, aTitle, el("p", "card-sub", "登录 Cloudflare / ClouDNS 后，只读发现账号现有资源并填充本机配置；本机是唯一事实来源，不上传配置、不保存云端备份。"));
+    aHead.append(aLeft, pill(afCfg.autoFillOnLogin !== false ? "登录后自动发现" : "仅手动发现", afCfg.autoFillOnLogin !== false ? "blue" : ""));
+    afCard.append(aHead);
+
+    afCard.append(settingSwitchRow(
+      "登录后自动发现并填充",
+      "账号登录成功后立即只读读取 zone、隧道、DNS 记录并展示可填充预览（不修改远端）。",
+      afCfg.autoFillOnLogin !== false,
+      () => saveSyncConfig({ autofill: { autoFillOnLogin: !(afCfg.autoFillOnLogin !== false), adoptMatching: afCfg.adoptMatching !== false } }),
+      locked
+    ));
+    afCard.append(settingSwitchRow(
+      "发现与期望匹配的已有记录自动标记为 Hub 托管",
+      "免去重复确认；仅在远端记录与本地期望完全一致时写入托管台账，不改远端。",
+      afCfg.adoptMatching !== false,
+      () => saveSyncConfig({ autofill: { autoFillOnLogin: afCfg.autoFillOnLogin !== false, adoptMatching: !(afCfg.adoptMatching !== false) } }),
+      locked
+    ));
+    afCard.append(settingSwitchRow(
+      "首次遇到同名不同值记录需确认接管",
+      "固定开启：未托管记录不会被自动覆盖，首次需勾选确认接管一次。",
+      true,
+      null,
+      true
+    ));
+
+    const mapBox = el("div", "modal-callout");
+    mapBox.append(
+      el("b", null, "发现来源映射"),
+      el("div", "callout-line", "Cloudflare zone / 命名隧道 / DNS CNAME → 主域名、隧道绑定、ingress 规则"),
+      el("div", "callout-line", "ClouDNS（或同账号 CF DNS）zone / NS / A 记录 → 优选入口与优选 IP 列表"),
+      el("div", "callout-line", "模型白名单 / 别名 / ph- 密钥仅留本机，不从账号发现也不同步；不保存任何云端配置备份。")
+    );
+    afCard.append(mapBox);
+
+    const afActs = el("div", "row settings-actions");
+    const af = sync.autofill || {};
+    const hasAf = af.hasSuggestion && Array.isArray(af.items) && af.items.length > 0;
+    const preview = btn(hasAf ? "预览自动填充" : "发现并预览", "primary sm", () => {
+      if (hasAf) openAutofillModal();
+      else confirmAndSubmit("sync-discover", {});
+    }, "wand");
+    preview.disabled = locked || sync.status === "discovering";
+    const reDiscover = btn("重新发现", "sm", () => confirmAndSubmit("sync-discover", {}), "probe");
+    reDiscover.disabled = locked || sync.status === "discovering";
+    afActs.append(preview, reDiscover);
+    afCard.append(afActs);
+    panel.append(afCard);
+  }
+
   // ---------- 静态事件与启动 ----------
 
   function bindStaticHandlers() {
@@ -2610,6 +3887,14 @@
     $("ph-policy-cancel").addEventListener("click", closePolicyModal);
     $("ph-policy-modal").addEventListener("click", (e) => {
       if (e.target === $("ph-policy-modal")) closePolicyModal();
+    });
+
+    $("ph-security-close").addEventListener("click", closeSecurityModal);
+    $("ph-security-modal").addEventListener("click", (e) => {
+      if (e.target === $("ph-security-modal")) closeSecurityModal();
+    });
+    $("ph-sync-modal").addEventListener("click", (e) => {
+      if (e.target === $("ph-sync-modal")) closeSyncModal();
     });
     $("ph-policy-ok").addEventListener("click", async () => {
       const keyId = state.policyKeyId;

@@ -110,6 +110,48 @@ export function normalizePreferredIps(raw) {
   };
 }
 
+// 账号与自动同步配置归一化（v3.2.0）：不含凭据；账号凭据独立保存在 portal-hub-accounts.json
+export function normalizeSyncConfig(raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const b = r.bindings && typeof r.bindings === "object" ? r.bindings : {};
+  const sc = r.scopes && typeof r.scopes === "object" ? r.scopes : {};
+  const af = r.autofill && typeof r.autofill === "object" ? r.autofill : {};
+  const str = (v) => String(v == null ? "" : v).trim();
+  const lower = (v) => str(v).toLowerCase();
+  const intervalSec = Number.isFinite(Number(r.intervalSec))
+    ? Math.min(3600, Math.max(60, Math.round(Number(r.intervalSec))))
+    : 300;
+  return {
+    enabled: r.enabled !== false,
+    mode: r.mode === "notify" ? "notify" : "auto",
+    intervalSec,
+    autoRefreshPreferred: r.autoRefreshPreferred === true,
+    autofill: {
+      autoFillOnLogin: af.autoFillOnLogin !== false,
+      adoptMatching: af.adoptMatching !== false,
+    },
+    bindings: {
+      cloudflareAccountId: str(b.cloudflareAccountId),
+      zoneId: str(b.zoneId),
+      zoneName: lower(b.zoneName),
+      primaryHost: lower(b.primaryHost),
+      tunnelId: str(b.tunnelId),
+      tunnelName: str(b.tunnelName),
+      fallbackOrigin: lower(b.fallbackOrigin),
+      dnsAccountId: str(b.dnsAccountId),
+      dnsProvider: str(b.dnsProvider),
+      dnsZone: lower(b.dnsZone),
+      preferredHost: lower(b.preferredHost),
+    },
+    scopes: {
+      primaryDns: sc.primaryDns !== false,
+      ingressDns: sc.ingressDns !== false,
+      saasPreferred: sc.saasPreferred !== false,
+      syncPreferredIps: sc.syncPreferredIps !== false,
+    },
+  };
+}
+
 export function loadConfig() {
   const c = readJson(CONFIG_FILE) || {};
   const aliases = {};
@@ -148,6 +190,8 @@ export function loadConfig() {
     ingressRules: normalizeIngressRulesConfig(c.ingressRules),
     // 客户端入口侧优选 IP 与漂移巡检状态
     preferredIps: normalizePreferredIps(c.preferredIps),
+    // 账号与自动同步配置（绑定关系 / 同步规则 / 自动填充规则；不含凭据）
+    syncConfig: normalizeSyncConfig(c.syncConfig),
   };
 }
 

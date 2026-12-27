@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>鹊枢</title>
   <script src="_magpie/bridge.js"></script>
-  <link rel="stylesheet" href="style.css?v=3.1.6">
-  <script src="requests.js?v=3.1.6" defer></script>
-  <script src="signal-river.js?v=3.1.6" defer></script>
-  <script src="app.js?v=3.1.6" defer></script>
+  <link rel="stylesheet" href="style.css?v=3.2.0">
+  <script src="requests.js?v=3.2.0" defer></script>
+  <script src="signal-river.js?v=3.2.0" defer></script>
+  <script src="app.js?v=3.2.0" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -36,6 +36,14 @@
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
   <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7.5 18.5h10a4 4 0 0 0 .6-7.95A5.8 5.8 0 0 0 6.9 9.4 4.6 4.6 0 0 0 7.5 18.5Z"/></symbol>
   <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 0-14.3-4.9L4 9M4 4v5h5M4 12a8 8 0 0 0 14.3 4.9L20 15M20 20v-5h-5"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.8 5.3 3.8 8.5s-1.3 6-3.8 8.5c-2.5-2.5-3.8-5.3-3.8-8.5S9.5 6 12 3.5Z"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5.5" y="10.5" width="13" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></symbol>
+  <symbol id="i-wand" viewBox="0 0 24 24"><path d="m4.5 19.5 9-9M8.5 10.5l5 5M12.5 5.5l.8-1.8.8 1.8 1.8.8-1.8.8-.8 1.8-.8-1.8-1.8-.8 1.8-.8ZM18 11l.6-1.4.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6Z"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 3.5 19h17L12 4Z"/><path d="M12 10v4M12 16.5h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
 </svg>
 <div class="shell" id="ph-app">
   <header class="topbar">
@@ -95,11 +103,13 @@
   <div class="tabs-wrap">
     <nav class="tabs" id="ph-tabs" role="tablist" aria-label="Portal Hub 页面">
       <button class="tab on" type="button" role="tab" aria-selected="true" data-tab="board">看板</button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="sync">同步 <span class="count" id="ph-tab-sync"></span></button>
       <button class="tab" type="button" role="tab" aria-selected="false" data-tab="service">服务 <span class="count" id="ph-tab-service"></span></button>
       <button class="tab" type="button" role="tab" aria-selected="false" data-tab="keys">密钥 <span class="count" id="ph-tab-keys"></span></button>
       <button class="tab" type="button" role="tab" aria-selected="false" data-tab="models">模型 <span class="count" id="ph-tab-models"></span></button>
       <button class="tab" type="button" role="tab" aria-selected="false" data-tab="logs">日志 <span class="count" id="ph-tab-logs"></span></button>
       <button class="tab" type="button" role="tab" aria-selected="false" data-tab="lan">局域网</button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="settings">设置</button>
     </nav>
   </div>
 
@@ -114,11 +124,13 @@
 
   <main>
     <section class="panel" data-panel="board" role="tabpanel"></section>
+    <section class="panel" data-panel="sync" role="tabpanel" hidden></section>
     <section class="panel" data-panel="service" role="tabpanel" hidden></section>
     <section class="panel" data-panel="keys" role="tabpanel" hidden></section>
     <section class="panel" data-panel="models" role="tabpanel" hidden></section>
     <section class="panel" data-panel="logs" role="tabpanel" hidden></section>
     <section class="panel" data-panel="lan" role="tabpanel" hidden></section>
+    <section class="panel" data-panel="settings" role="tabpanel" hidden></section>
   </main>
 </div>
 
@@ -179,6 +191,23 @@
   </div>
 </div>
 
+
+<div class="modal-backdrop" id="ph-security-modal" hidden>
+  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="ph-security-title">
+    <div id="ph-security-body" class="sync-modal-body"></div>
+    <div class="modal-actions">
+      <button class="btn primary" type="button" id="ph-security-close">知道了</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="ph-sync-modal" hidden>
+  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="ph-sync-title">
+    <h3 id="ph-sync-title">自动同步</h3>
+    <div id="ph-sync-body" class="sync-modal-body"></div>
+    <div class="modal-actions" id="ph-sync-actions"></div>
+  </div>
+</div>
 
 <div class="toast" id="ph-toast" role="status" aria-live="polite"></div>
 </body>

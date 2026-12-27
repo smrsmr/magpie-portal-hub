@@ -1,11 +1,17 @@
 # 更新记录
 
-## 未发布
+## 3.2.0 — 2026-12-27
 
-- 移除 Cloudflare for SaaS 与 ClouDNS 编排功能：删除 `saas.mjs`、相关面板/页面卡片、`/api/saas/*` 与 `/api/doc/topology` 接口、页面动作与测试，并清理首页关键信息中的 SaaS 展示。
-- 首页 Hero 新增 5 项核心业务指标条：24h 调用量、成功率、成功请求平均延迟（含 P50/P95）、Token 消耗（输入/输出）、活跃客户端（含 Top 模型），支持悬停查看完整口径与响应式布局。
-- `requests.mjs` 的 24h 聚合新增成功请求延迟字段（`successCount` / `successAvgMs` / `successP50` / `successP95` / `successP99`），仅统计 2xx/3xx 成功请求并排除 499 取消与噪声；旧 `avgMs` 等字段保留兼容。
-- 首页 Hero 主调用地址优先展示客户端优选入口域名（带「优选入口」标签），未配置时回退主隧道域名；复制地址与接入片段同步优先使用优选入口。
+**账号登录、只读自动填充与 DNS / SaaS 持续同步**
+
+- **账号中心（仅本机凭据）**：新增 `accounts.mjs`，Cloudflare / ClouDNS 登录凭据只保存在 `~/.config/magpie/portal-hub-accounts.json`（`0600` 原子写），不进入插件目录、页面快照、配置导出、日志、错误信息或任何云端；对外只输出脱敏账号摘要（`id / provider / label / authType / status / zones / scopes / lastVerifiedAt`）。**不做云端配置备份 / 同步通道**（无 `configDoc` / KV / R2 / Gist）。
+- **服务商适配器**：新增 `providers/cloudflare.mjs`、`providers/clouddns.mjs` 与 `providers/registry.mjs`；Cloudflare 支持 OAuth 2.0 + PKCE（授权码、一次性 state、10 分钟有效）与最小权限 API Token 备用、zone / 隧道 / DNS CRUD、Fallback Origin / Custom Hostname；ClouDNS 支持主/子账号 API 校验、zone / NS / 记录读写；错误码中文映射（如 1456 SaaS 未启用、10000 权限不足）。
+- **只读发现与自动填充**：新增 `discover.mjs`，登录后只读读取账号现有资源，推导主域名、隧道绑定、ingress、优选入口与优选 IP，并给出每项发现的证据（Cloudflare zone / 隧道 / DNS、ClouDNS zone / A 记录）；与本机配置逐项对比（`same / new / diff / local_only`），本机已有不同值时默认保留本机、按需逐项采用发现值；不修改远端。换电脑只需各自登录同一账号即可恢复配置。
+- **DNS / SaaS 同步引擎**：新增 `sync.mjs`，以本机配置为唯一事实来源：主域名 CNAME、多入口 ingress CNAME（危险网关端口规则安全跳过）、Cloudflare for SaaS 两阶段（先设 Fallback Origin，创建/复用 Custom Hostname，写验证 TXT 与临时 CNAME，证书 `active` 后删除临时 CNAME 再切 A 记录）、优选入口 A 集合严格替换（TTL 60，先加后删，回读 API + 公共 DoH 校验）；首次遇到未托管同名不同值记录（含同名 A / CNAME 冲突）或清理托管记录必须确认接管 / 删除，之后托管记录改动与漂移自动修复；401/403 熔断判定登录失效；支持仅提示模式、本地变更去抖（1.5s）、启动对账（15s）与定时巡检；台账 `portal-hub-sync.json` 与历史 `portal-hub-sync-history.jsonl` 均无凭据。
+- **设置页与同步页（Magpie 页面）**：新增「同步」页签（状态 Hero 与同步拓扑、账号状态、自动填充来源证据与预览确认弹窗、按目标分组的托管资源与单资源修复 / 释放、同步规则摘要、同步历史）与「设置」页签（账号与登录、同步规则、自动填充规则集中配置）；**不在设置页平铺安全边界卡片**，改为标题栏右侧圆形盾牌图标按钮打开「本地凭据与同步边界 / 仅留本机（不同步）」弹窗。看板新增同步摘要卡与「同步设置」快捷磁贴；永久域名新增「从 Cloudflare 选择域名」；客户端优选保存按钮改为「保存并同步 DNS」并展示 DNS 同步状态。页面不收集凭据，`page.mjs` 同步动作显式拒绝任何凭据字段。
+- **独立面板与 API**：`panel.mjs` 新增「账号与自动同步」卡片（唯一提供 Token / API 凭据输入的地方）、`/oauth/cloudflare/callback` 回调页，以及 `/api/accounts*`、`/api/sync/*` 接口（回环 Host 校验、同源或 `X-Portal-Hub: 1`、`Cache-Control: no-store`）；面板动作改为直接调用系统协议处理器打开浏览器，避免 OAuth 查询串中的 `&` / `%` 被 `cmd start` 截断。`index.mjs` 启动时拉起同步调度器并在 `dispose()` 中停止，卡片新增「账号与自动同步」状态窗口。
+- **其它（此前未发布补充）**：移除旧版无登录态的 Cloudflare for SaaS 与 ClouDNS 编排卡片 / 接口，按新设计由账号与同步引擎替代；首页 Hero 新增 5 项核心业务指标条（24h 调用量、成功率、平均延迟、Token 消耗、活跃客户端）；`requests.mjs` 新增成功请求延迟字段；Hero 主调用地址优先展示优选入口域名。
+- **测试与文档**：新增 `test/sync-autofill.test.mjs`（凭据存储脱敏、OAuth PKCE、服务商适配器、只读发现与自动填充、首次冲突确认 / 先加后删 / 漂移修复 / 两阶段 SaaS / CNAME 冲突 / 阻塞项 / 登录失效 / 仅提示模式 / 调度器、页面快照与请求校验）；设计稿与交互稿位于 `docs/design/account-sync.md`、`docs/design/account-sync-mockup.html`；版本升至 `3.2.0`。
 
 ## 3.1.0 — 2026-12-27
 
