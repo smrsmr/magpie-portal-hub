@@ -346,10 +346,29 @@
     $("ph-secret-modal").hidden = false;
   }
 
+  // 优先展示客户端优选入口（ClouDNS 优选域名）；未配置时回退到主隧道域名
+  function preferredEntryHost(s) {
+    const pref = (s && s.preferredIps) || {};
+    const host = String(pref.host || "").trim().replace(/^https?:\/\//i, "").replace(/\/.*$/, "").toLowerCase();
+    return host;
+  }
+
+  function primaryCallBase(s) {
+    const host = preferredEntryHost(s);
+    if (host) return "https://" + host;
+    const url = s && s.tunnel && s.tunnel.url;
+    return url ? String(url).replace(/\/+$/, "") : "";
+  }
+
+  function primaryCallUrl(s) {
+    const base = primaryCallBase(s);
+    return base ? base + "/v1" : "";
+  }
+
   // 接入配置片段：使用当前调用地址、密钥明文与首个白名单模型生成
   function buildAccessSnippets(secret) {
     const s = state.snapshot || {};
-    const root = s.tunnel && s.tunnel.url ? String(s.tunnel.url).replace(/\/+$/, "") : "https://<你的域名>";
+    const root = primaryCallBase(s) || "https://<你的域名>";
     const base = root + "/v1";
     const allowed = (s.config && Array.isArray(s.config.allowedModels)) ? s.config.allowedModels : [];
     const model = allowed[0] || "<provider/model>";
@@ -723,6 +742,8 @@
       stateText.textContent = "读取中…";
       $("ph-hero-title").textContent = "正在读取网关状态…";
       $("ph-hero-url").textContent = "—";
+      const loadTag = $("ph-hero-url-tag");
+      if (loadTag) loadTag.hidden = true;
       renderHeroMetrics(null);
       $("ph-ring-value").textContent = "—";
       $("ph-ring-bar").style.strokeDashoffset = "264";
@@ -762,7 +783,18 @@
     else if (perms && stopped) title.innerHTML = "隧道服务已停止，<span>等待启动</span>";
     else if (tunnel.url) title.innerHTML = "隧道未在线，<span>正在检查</span>";
     else title.textContent = "等待隧道地址…";
-    $("ph-hero-url").textContent = tunnel.url ? tunnel.url.replace(/\/+$/, "") + "/v1" : "—";
+    const callBase = primaryCallBase(s);
+    const prefHost = preferredEntryHost(s);
+    const heroUrlEl = $("ph-hero-url");
+    heroUrlEl.textContent = callBase ? callBase + "/v1" : "—";
+    heroUrlEl.title = prefHost
+      ? "优选入口 " + prefHost + (tunnel.url ? "（主隧道 " + tunnel.url + " 同样可用）" : "")
+      : (tunnel.url || "");
+    const heroUrlTag = $("ph-hero-url-tag");
+    if (heroUrlTag) {
+      heroUrlTag.hidden = !prefHost;
+      heroUrlTag.textContent = prefHost ? "优选入口" : "";
+    }
     renderHeroMetrics(s);
 
     const ringWrap = $("ph-ring-wrap");
@@ -1184,112 +1216,6 @@
     svg.addEventListener("mouseleave", resetDot);
   }
 
-  function buildUsageCard(s) {
-    const agg = (s.stats && s.stats.aggregate) || {};
-    const total = Math.max(0, Number(agg.total) || 0);
-    const errors = Math.max(0, Number(agg.errors) || 0);
-    const canceled = Math.max(0, Number(agg.canceled) || 0);
-    const success = Math.max(0, total - errors - canceled);
-    const windowHours = Number(agg.windowHours) || 24;
-    const inTokens = Math.max(0, Number(agg.inTokens) || 0);
-    const outTokens = Math.max(0, Number(agg.outTokens) || 0);
-    const totalTokens = inTokens + outTokens;
-    const avgMs = Number(agg.successAvgMs != null ? agg.successAvgMs : agg.avgMs) || 0;
-    const p50 = Number(agg.successP50 != null ? agg.successP50 : agg.p50) || 0;
-    const p95 = Number(agg.successP95 != null ? agg.successP95 : agg.p95) || 0;
-    const p99 = Number(agg.successP99 != null ? agg.successP99 : agg.p99) || 0;
-    const errorRate = Number(agg.errorRate) || 0;
-    const canceledRate = Number(agg.canceledRate) || 0;
-    const pctOf = (v) => total > 0 ? Math.round((v / total) * 1000) / 10 : 0;
-
-    const card = el("section", "card usage-card");
-    const head = el("div", "card-head");
-    const headLeft = el("div");
-    const title = el("h2", "card-title");
-    append(title, icon("activity"), " 用量统计");
-    append(headLeft, title, el("p", "card-sub", "最近 " + windowHours + " 小时"));
-    head.append(headLeft);
-    card.append(head);
-
-    if (!total) {
-      card.append(el("div", "empty", "最近 " + windowHours + " 小时暂无请求记录"));
-      return card;
-    }
-
-    // ---- 概览磁贴：每项指标只展示一次 ----
-    const kpis = el("div", "usage-kpis");
-    const addKpi = (label, value, sub, tone, tip) => {
-      const t = el("div", "usage-kpi" + (tone ? " " + tone : ""));
-      append(t, el("span", "usage-kpi-label", label), el("b", "usage-kpi-value", value), el("span", "usage-kpi-sub", sub || ""));
-      if (tip) t.title = tip;
-      kpis.append(t);
-    };
-    addKpi(
-      "请求数",
-      fmtCompact(total),
-      "成功 " + fmtCompact(success) + " · 错误 " + fmtCompact(errors) + " (" + errorRate + "%) · 取消 " + fmtCompact(canceled) + " (" + canceledRate + "%)",
-      errors ? "tone-red" : "tone-blue",
-      "共 " + fmtInt(total) + " 次 · 成功 " + fmtInt(success) + " (" + pctOf(success) + "%) · 错误 " + fmtInt(errors) +
-        " (" + pctOf(errors) + "%) · 取消 " + fmtInt(canceled) + " (" + pctOf(canceled) + "%)"
-    );
-    addKpi(
-      "成功 P50 延迟",
-      fmtMs(p50),
-      "平均 " + fmtMs(avgMs) + " · P95 " + fmtMs(p95) + " · P99 " + fmtMs(p99),
-      p95 >= 10000 ? "tone-orange" : "tone-green",
-      "仅统计 24h 成功请求（2xx/3xx，排除错误、499 取消与噪声）· P50 " + fmtMs(p50) + " · 平均 " + fmtMs(avgMs) +
-        " · P95 " + fmtMs(p95) + " · P99 " + fmtMs(p99)
-    );
-    addKpi(
-      "Token 总量",
-      fmtCompact(totalTokens),
-      "入 " + fmtCompact(inTokens) + " · 出 " + fmtCompact(outTokens),
-      "tone-purple",
-      "输入 " + fmtInt(inTokens) + " · 输出 " + fmtInt(outTokens)
-    );
-    card.append(kpis);
-
-    // ---- 按密钥 / 按模型 Top 条形图 ----
-    const mkBreakdown = (titleText, items, nameKey, color) => {
-      const panel = el("div", "usage-panel");
-      panel.append(el("h3", "usage-panel-title", titleText));
-      const list = el("div", "usage-bars");
-      const maxCount = Math.max(1, ...items.map((x) => Number(x.count) || 0));
-      items.slice(0, 6).forEach((x) => {
-        const name = x[nameKey] || "—";
-        const count = Number(x.count) || 0;
-        const errs = Number(x.errors) || 0;
-        const cans = Number(x.canceled) || 0;
-        const row = el("div", "usage-bar-row usage-bar-row-wide");
-        const label = el("span", "usage-bar-label usage-bar-name", name);
-        label.title = name;
-        const track = el("div", "usage-bar-track");
-        const fill = el("div", "usage-bar-fill");
-        fill.style.width = (count > 0 ? Math.max(2, (count / maxCount) * 100) : 0) + "%";
-        fill.style.background = color;
-        track.append(fill);
-        const val = el("b", "usage-bar-val");
-        append(val, fmtInt(count), el("small", null, " " + pctOf(count) + "%"));
-        const tips = [name + "：" + fmtInt(count) + " 次"];
-        if (errs) tips.push("错误 " + errs);
-        if (cans) tips.push("取消 " + cans);
-        if (x.avgMs != null) tips.push("平均 " + fmtMs(x.avgMs));
-        row.title = tips.join(" · ");
-        row.append(label, track, val);
-        list.append(row);
-      });
-      if (items.length > 6) list.append(el("p", "hint", "仅显示前 6 项，共 " + items.length + " 项"));
-      panel.append(list);
-      return panel;
-    };
-    const row2 = el("div", "usage-grid");
-    if (Array.isArray(agg.byKey) && agg.byKey.length) row2.append(mkBreakdown("按密钥 Top", agg.byKey, "name", "var(--orange)"));
-    if (Array.isArray(agg.byModel) && agg.byModel.length) row2.append(mkBreakdown("按模型 Top", agg.byModel, "model", "var(--blue)"));
-    if (row2.childNodes.length) card.append(row2);
-
-    return card;
-  }
-
   function reqKey(r) {
     if (!r) return "";
     return globalThis.PHSignalRiver && typeof globalThis.PHSignalRiver.reqKey === "function"
@@ -1666,7 +1592,7 @@
     const quickGrid = el("div", "quick-grid");
     quickGrid.append(
       quickTile("probe", "tone-orange", "立即探测", "检查隧道连通性", () => { if (!requests.status().locked) confirmAndSubmit("probe", {}); }),
-      quickTile("copy", "tone-blue", "复制调用地址", "OpenAI 兼容 /v1", () => copyText(tunnel.url ? tunnel.url.replace(/\/+$/, "") + "/v1" : "", "已复制调用地址")),
+      quickTile("copy", "tone-blue", "复制调用地址", preferredEntryHost(s) ? "优选入口 /v1" : "OpenAI 兼容 /v1", () => copyText(primaryCallUrl(state.snapshot), "已复制调用地址")),
       quickTile("chip", "tone-purple", "刷新模型", "重新扫描可用模型", () => { if (!requests.status().locked) confirmAndSubmit("models-refresh", {}); }),
       quickTile("external", "tone-green", "打开独立面板", "图标上传 / 高级设置", () => { if (!requests.status().locked) confirmAndSubmit("open-panel", {}); }),
       quickTile("shield", "tone-green", "端到端自检", "本地 / 隧道 / 公网鉴权", () => { if (!requests.status().locked) confirmAndSubmit("self-check", {}); })
@@ -1754,9 +1680,6 @@
       const boardModel = buildRiverModel(s, "board");
       if (boardModel) boardRiver.update(boardModel);
     }
-
-    // 最近 24 小时聚合统计（图表化）
-    panel.append(buildUsageCard(s));
 
     // 图表需在挂载 DOM 后测量宽度
     drawNetChart(netCard);
@@ -2630,9 +2553,8 @@
       await confirmAndSubmit("open-panel", {});
     });
     $("ph-hero-copy").addEventListener("click", () => {
-      const s = state.snapshot;
-      const url = s && s.tunnel && s.tunnel.url;
-      copyText(url ? url.replace(/\/+$/, "") + "/v1" : "", "已复制调用地址");
+      const url = primaryCallUrl(state.snapshot);
+      copyText(url, "已复制调用地址");
     });
     $("ph-hero-probe").addEventListener("click", async () => {
       await confirmAndSubmit("probe", {});

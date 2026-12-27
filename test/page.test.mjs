@@ -728,6 +728,7 @@ test("page/index.html and app.js integrate signal-river on board and logs", () =
   assert.match(appSrc, /查看全部/);
   assert.match(appSrc, /renderHeroMetrics/);
   assert.match(appSrc, /successAvgMs/);
+  assert.match(appSrc, /primaryCallUrl/);
   assert.match(html, /id="ph-hero-metrics"/);
   const css = readFileSync(new URL("../page/style.css", import.meta.url), "utf8");
   assert.match(css, /\.river-plate\b/);

@@ -265,6 +265,13 @@
     border: 1px solid var(--line); color: var(--fg);
     font-family: var(--mono); font-size: 13px; word-break: break-all;
   }
+  .url-box.hero-url-box { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .hero-url-text { min-width: 0; word-break: break-all; }
+  .url-tag {
+    flex: none; font-family: var(--font); font-size: 10.5px; font-weight: 650;
+    padding: 2px 8px; border-radius: 999px; background: var(--green-soft); color: var(--green);
+    white-space: nowrap; letter-spacing: 0;
+  }
 
   /* ---------- Hero 核心业务指标条 ---------- */
   .hero-metrics {
@@ -617,46 +624,6 @@
   .row-name-link:hover { color: var(--orange); }
   .net-fail-dot { fill: var(--red); stroke: var(--card-solid); stroke-width: 2; }
   .model { position: relative; }
-
-  /* ---------- 用量统计（图表） ---------- */
-  .usage-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-bottom: 12px; }
-  .usage-kpi {
-    --tone: var(--muted);
-    position: relative; overflow: hidden; min-width: 0;
-    padding: 11px 12px 10px 14px; border-radius: 16px;
-    background: var(--bg-soft); border: 1px solid var(--line);
-    display: flex; flex-direction: column; gap: 3px;
-  }
-  .usage-kpi::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--tone); opacity: .85; }
-  .usage-kpi.tone-blue { --tone: var(--blue); }
-  .usage-kpi.tone-green { --tone: var(--green); }
-  .usage-kpi.tone-orange { --tone: var(--orange); }
-  .usage-kpi.tone-red { --tone: var(--red); }
-  .usage-kpi.tone-purple { --tone: var(--purple); }
-  .usage-kpi-label { font-size: 11px; color: var(--muted); white-space: nowrap; }
-  .usage-kpi-value { font-size: 19px; line-height: 1.15; font-weight: 720; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .usage-kpi-sub { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-  .usage-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
-  .usage-panel { padding: 13px 14px; border-radius: 18px; background: var(--bg-soft); border: 1px solid var(--line); min-width: 0; }
-  .usage-panel-title { margin: 0 0 10px; font-size: 12px; font-weight: 660; color: var(--fg-2); }
-
-  .usage-bars { display: flex; flex-direction: column; gap: 8px; }
-  .usage-bar-row { display: flex; align-items: center; gap: 9px; min-width: 0; }
-  .usage-bar-label { flex: 0 0 38px; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
-  .usage-bar-name { flex: 0 0 170px; color: var(--fg-2); font-weight: 560; overflow: hidden; text-overflow: ellipsis; }
-  .usage-bar-track { flex: 1; height: 9px; border-radius: 999px; background: color-mix(in srgb, var(--fg) 8%, transparent); overflow: hidden; min-width: 40px; }
-  .usage-bar-fill { height: 100%; border-radius: 999px; transition: width 300ms var(--ease); }
-  .usage-bar-val { flex: none; min-width: 74px; text-align: right; font-size: 11.5px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .usage-bar-val small { font-size: 10.5px; font-weight: 500; color: var(--muted); }
-
-  @media (max-width: 960px) {
-    .usage-grid { grid-template-columns: 1fr; }
-  }
-  @media (max-width: 640px) {
-    .usage-kpis { grid-template-columns: 1fr; }
-    .usage-bar-name { flex-basis: 96px; }
-  }
 
   /* ---------- 最近请求信号河流（SignalRiver） ---------- */
   .river-card { padding-bottom: 16px; }

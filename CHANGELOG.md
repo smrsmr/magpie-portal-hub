@@ -5,6 +5,7 @@
 - 移除 Cloudflare for SaaS 与 ClouDNS 编排功能：删除 `saas.mjs`、相关面板/页面卡片、`/api/saas/*` 与 `/api/doc/topology` 接口、页面动作与测试，并清理首页关键信息中的 SaaS 展示。
 - 首页 Hero 新增 5 项核心业务指标条：24h 调用量、成功率、成功请求平均延迟（含 P50/P95）、Token 消耗（输入/输出）、活跃客户端（含 Top 模型），支持悬停查看完整口径与响应式布局。
 - `requests.mjs` 的 24h 聚合新增成功请求延迟字段（`successCount` / `successAvgMs` / `successP50` / `successP95` / `successP99`），仅统计 2xx/3xx 成功请求并排除 499 取消与噪声；旧 `avgMs` 等字段保留兼容。
+- 首页 Hero 主调用地址优先展示客户端优选入口域名（带「优选入口」标签），未配置时回退主隧道域名；复制地址与接入片段同步优先使用优选入口。
 
 ## 3.1.0 — 2026-12-27
 

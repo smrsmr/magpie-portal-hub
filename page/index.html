@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>鹊枢</title>
   <script src="_magpie/bridge.js"></script>
-  <link rel="stylesheet" href="style.css?v=3.1.4">
-  <script src="requests.js?v=3.1.4" defer></script>
-  <script src="signal-river.js?v=3.1.4" defer></script>
-  <script src="app.js?v=3.1.4" defer></script>
+  <link rel="stylesheet" href="style.css?v=3.1.6">
+  <script src="requests.js?v=3.1.6" defer></script>
+  <script src="signal-river.js?v=3.1.6" defer></script>
+  <script src="app.js?v=3.1.6" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -64,7 +64,10 @@
       <h2 id="ph-hero-title">正在读取网关状态…</h2>
       <p class="hero-sub">本地 Magpie 网关经 Cloudflare 命名隧道安全对外中转，密钥、模型白名单与请求日志由 Portal Hub 统一管理。</p>
       <div class="url-row">
-        <span class="url-box" id="ph-hero-url">—</span>
+        <span class="url-box hero-url-box">
+          <span class="url-tag" id="ph-hero-url-tag" hidden>优选入口</span>
+          <span class="hero-url-text" id="ph-hero-url">—</span>
+        </span>
         <button class="btn tonal" type="button" id="ph-hero-copy">
           <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg> 复制
         </button>
