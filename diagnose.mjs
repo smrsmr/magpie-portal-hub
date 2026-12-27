@@ -210,7 +210,7 @@ export function classifyError(input = {}) {
       layer: "origin",
       code: "cf_origin_timeout",
       summary: "Cloudflare 522：回源超时",
-      advice: "Cloudflare for SaaS Fallback Origin 不能指向 Worker 占位 AAAA（100::）；请改为指向隧道入口域名（如 gw.example.com）。",
+      advice: "确认源站与隧道入口可达，检查 cloudflared 服务与本地反代是否正常运行。",
     };
   }
   if (status === 1000 || status === 1014 || hay.includes("error 1000") || hay.includes("error 1014")) {
@@ -219,7 +219,7 @@ export function classifyError(input = {}) {
       layer: "dns",
       code: "cf_dns_or_cname_error",
       summary: `Cloudflare DNS 配置错误（${status || "1000/1014"}）`,
-      advice: "域名未托管在 Cloudflare 或 CNAME 目标非法；国内优选场景请使用 Cloudflare for SaaS 自定义主机名。",
+      advice: "域名未托管在 Cloudflare 或 CNAME 目标非法；请检查 DNS 解析与 CNAME 指向。",
     };
   }
   if (status === 502 || parsedType === "bad_gateway") {

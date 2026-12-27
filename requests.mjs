@@ -156,6 +156,7 @@ export function summarizeCalls(rows, opts = {}) {
     return Number.isFinite(t) && now - t <= windowMs;
   });
   const lat = [];
+  const successLat = [];
   let errors = 0;
   let canceled = 0;
   let inTokens = 0;
@@ -170,6 +171,7 @@ export function summarizeCalls(rows, opts = {}) {
     if (isErr) errors += 1;
     const ms = Number(r.ms) || 0;
     if (!isCanceled) lat.push(ms);
+    if (!isCanceled && !isErr && !isNoiseCall(r)) successLat.push(ms);
     const i = Number(r.in) || 0;
     const o = Number(r.out) || 0;
     inTokens += i;
@@ -193,6 +195,8 @@ export function summarizeCalls(rows, opts = {}) {
   }
   const sorted = lat.slice().sort((a, b) => a - b);
   const pct = (p) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))] : 0;
+  const sortedOk = successLat.slice().sort((a, b) => a - b);
+  const pctOk = (p) => sortedOk.length ? sortedOk[Math.min(sortedOk.length - 1, Math.max(0, Math.ceil(p * sortedOk.length) - 1))] : 0;
   const finalize = (x, nameKey) => {
     const { totalMs, latCount, ...rest } = x;
     return { ...rest, avgMs: latCount ? Math.round(totalMs / latCount) : 0 };
@@ -209,6 +213,11 @@ export function summarizeCalls(rows, opts = {}) {
     p50: pct(0.5),
     p95: pct(0.95),
     p99: pct(0.99),
+    successCount: successLat.length,
+    successAvgMs: successLat.length ? Math.round(successLat.reduce((a, b) => a + b, 0) / successLat.length) : 0,
+    successP50: pctOk(0.5),
+    successP95: pctOk(0.95),
+    successP99: pctOk(0.99),
     inTokens,
     outTokens,
     byKey: Array.from(byKey.values()).map((x) => finalize(x)).sort((a, b) => b.count - a.count).slice(0, 10),

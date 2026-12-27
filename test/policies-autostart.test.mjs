@@ -220,7 +220,7 @@ test("page snapshot exposes v3.0.0 fields and accepts extended key-policy action
   assert.ok(snap.tunnelCli && Array.isArray(snap.tunnelCli.steps));
   assert.ok(snap.pinggy && typeof snap.pinggy === "object");
   assert.ok(snap.ingress && typeof snap.ingress === "object");
-  assert.ok(snap.saas && typeof snap.saas === "object");
+
 
   const check = page.validatePageRequest({
     id: "req_v3_policy_test_001",

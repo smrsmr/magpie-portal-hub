@@ -110,34 +110,6 @@ export function normalizePreferredIps(raw) {
   };
 }
 
-export function normalizeSaasConfig(raw) {
-  const r = raw && typeof raw === "object" ? raw : {};
-  const cleanHost = (v) => String(v || "").trim().toLowerCase().replace(/^https?:\/\//, "").split("/")[0];
-  const ips = (Array.isArray(r.preferredIps) ? r.preferredIps : [])
-    .map((x) => String(x || "").trim())
-    .filter((x) => isIP(x) === 4)
-    .filter((x, i, arr) => arr.indexOf(x) === i)
-    .slice(0, 5);
-  const lo = r.lastOrchestration && typeof r.lastOrchestration === "object"
-    ? {
-      status: String(r.lastOrchestration.status || ""),
-      ok: !!r.lastOrchestration.ok,
-      at: typeof r.lastOrchestration.at === "string" ? r.lastOrchestration.at : null,
-      customHostname: cleanHost(r.lastOrchestration.customHostname),
-      fallbackOrigin: cleanHost(r.lastOrchestration.fallbackOrigin),
-      clouddnsZone: cleanHost(r.lastOrchestration.clouddnsZone),
-    }
-    : null;
-  return {
-    cfZone: cleanHost(r.cfZone),
-    fallbackOrigin: cleanHost(r.fallbackOrigin),
-    customHostname: cleanHost(r.customHostname),
-    clouddnsZone: cleanHost(r.clouddnsZone),
-    preferredIps: ips,
-    lastOrchestration: lo,
-  };
-}
-
 export function loadConfig() {
   const c = readJson(CONFIG_FILE) || {};
   const aliases = {};
@@ -172,12 +144,10 @@ export function loadConfig() {
     keepAwake: c.keepAwake === true,
     // 边缘 IP 优选（hosts 固定 region1/region2 + cloudflared 协议/IP 版本）
     edgeConfig: normalizeEdgeConfig(c.edgeConfig),
-    // 多入口 ingress 额外规则（主域名之外的 SaaS 自定义主机名 / 备用域名 / 本地端口分流）
+    // 多入口 ingress 额外规则（主域名之外的备用域名 / 本地端口分流）
     ingressRules: normalizeIngressRulesConfig(c.ingressRules),
     // 客户端入口侧优选 IP 与漂移巡检状态
     preferredIps: normalizePreferredIps(c.preferredIps),
-    // Cloudflare for SaaS + ClouDNS 编排配置（不含密钥）
-    saasConfig: normalizeSaasConfig(c.saasConfig),
   };
 }
 

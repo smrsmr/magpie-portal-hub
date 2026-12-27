@@ -3,9 +3,9 @@
 // 与 edge.mjs（cloudflared 出站 7844 边缘优选）互补：
 //   本模块负责「调用端入口侧」的 443 端口测速：
 //   · 对 Cloudflare 公开 IPv4 网段抽样，用目标域名做 SNI/Host 探测 TLS + TTFB
-//   · 选出延迟最低的 N 个 IP，导出 /etc/hosts 片段与 DNS A 记录清单（用于 ClouDNS 等）
+//   · 选出延迟最低的 N 个 IP，导出 /etc/hosts 片段与 DNS A 记录清单
 //   · 保存优选 IP 配置并做漂移巡检（不可达或延迟明显劣化时产出告警）
-//   · 多入口横向对比测速（主域名 / SaaS 优选域名 / LAN / 本地反代），计算提速幅度
+//   · 多入口横向对比测速（主域名 / 自定义域名 / LAN / 本地反代），计算提速幅度
 
 import { request as httpsRequest } from "node:https";
 import { request as httpRequest } from "node:http";

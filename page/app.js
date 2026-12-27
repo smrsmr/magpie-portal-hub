@@ -51,9 +51,6 @@
     "client-edge-preferred": "保存优选 IP",
     "client-edge-check": "巡检优选 IP",
     benchmark: "多入口对比测速",
-    "saas-config": "保存 SaaS 配置",
-    "saas-orchestrate": "执行 SaaS 编排",
-    "saas-sync-ips": "同步优选 A 记录",
     "pinggy-start": "启动 Pinggy 临时隧道",
     "pinggy-stop": "停止 Pinggy 临时隧道",
     "autostart-check": "开机自启体检",
@@ -210,6 +207,21 @@
     if (abs >= 1e8) return (v / 1e8).toFixed(2) + " 亿";
     if (abs >= 1e4) return (v / 1e4).toFixed(abs >= 1e6 ? 0 : 1) + " 万";
     return fmtInt(v);
+  }
+
+  function fmtCompactParts(n) {
+    const v = Number(n) || 0;
+    const abs = Math.abs(v);
+    if (abs >= 1e8) return { value: (v / 1e8).toFixed(2), unit: "亿" };
+    if (abs >= 1e4) return { value: (v / 1e4).toFixed(abs >= 1e6 ? 0 : 1), unit: "万" };
+    return { value: fmtInt(v), unit: "" };
+  }
+
+  function fmtMsParts(ms) {
+    const n = Number(ms);
+    if (!Number.isFinite(n) || n < 0) return { value: "—", unit: "" };
+    if (n >= 1000) return { value: (n / 1000).toFixed(n >= 10000 ? 0 : 2), unit: "s" };
+    return { value: String(Math.round(n)), unit: "ms" };
   }
 
   function svgNode(tag, attrs) {
@@ -589,6 +601,117 @@
     renderActiveTab();
   }
 
+  function renderHeroMetrics(s) {
+    const box = $("ph-hero-metrics");
+    if (!box) return;
+    clearNode(box);
+    const agg = (s && s.stats && s.stats.aggregate) || {};
+    const total = Math.max(0, Number(agg.total) || 0);
+    const errors = Math.max(0, Number(agg.errors) || 0);
+    const canceled = Math.max(0, Number(agg.canceled) || 0);
+    const success = Math.max(0, total - errors - canceled);
+    const completed = Math.max(0, total - canceled);
+    const errorRate = agg.errorRate != null
+      ? Number(agg.errorRate) || 0
+      : (completed > 0 ? Math.round((errors / completed) * 1000) / 10 : 0);
+    const successRate = completed > 0 ? Math.max(0, Math.round((100 - errorRate) * 10) / 10) : 0;
+    const successAvgMs = Number(agg.successAvgMs != null ? agg.successAvgMs : agg.avgMs) || 0;
+    const successP50 = Number(agg.successP50 != null ? agg.successP50 : agg.p50) || 0;
+    const successP95 = Number(agg.successP95 != null ? agg.successP95 : agg.p95) || 0;
+    const successP99 = Number(agg.successP99 != null ? agg.successP99 : agg.p99) || 0;
+    const inTokens = Math.max(0, Number(agg.inTokens) || 0);
+    const outTokens = Math.max(0, Number(agg.outTokens) || 0);
+    const totalTokens = inTokens + outTokens;
+    const keys = Array.isArray(s && s.keys) ? s.keys : [];
+    const nowMs = Date.now();
+    const activeKeys = keys.filter((k) => {
+      if (!k || k.enabled === false) return false;
+      const t = k.lastUsed ? Date.parse(k.lastUsed) : NaN;
+      return Number.isFinite(t) && nowMs - t <= 24 * 60 * 60 * 1000;
+    }).length;
+    const topModel = Array.isArray(agg.byModel) && agg.byModel.length ? agg.byModel[0] : null;
+    const topModelPct = topModel && total > 0 ? Math.round(((Number(topModel.count) || 0) / total) * 1000) / 10 : 0;
+
+    const add = (label, dotVar, valueText, unit, sub, tip) => {
+      const tile = el("div", "hero-metric");
+      tile.tabIndex = 0;
+      const lab = el("div", "hero-metric-label");
+      const dot = el("i", "hero-metric-dot");
+      dot.style.background = dotVar;
+      lab.append(dot, document.createTextNode(label));
+      const val = el("div", "hero-metric-value");
+      val.append(document.createTextNode(valueText));
+      if (unit) val.append(el("small", null, unit));
+      const subEl = el("div", "hero-metric-sub", sub || "—");
+      if (sub) subEl.title = sub;
+      tile.append(lab, val, subEl);
+      if (tip) tile.append(el("div", "hero-metric-tip", tip));
+      box.append(tile);
+    };
+
+    if (!s || !total) {
+      add("24h 调用量", "var(--blue)", "—", "", "暂无调用");
+      add("成功率", "var(--green)", "—", "", "暂无数据");
+      add("平均延迟", "var(--orange)", "—", "", "暂无数据");
+      add("Token 消耗", "var(--purple)", "—", "", "暂无数据");
+      add("活跃客户端", "var(--red)", "—", "", "暂无数据");
+      return;
+    }
+
+    const totalParts = fmtCompactParts(total);
+    const successPct = completed > 0 ? Math.round((success / completed) * 1000) / 10 : 0;
+    const canceledPct = total > 0 ? Math.round((canceled / total) * 1000) / 10 : 0;
+    add(
+      "24h 调用量",
+      "var(--blue)",
+      totalParts.value,
+      totalParts.unit ? totalParts.unit + "次" : "次",
+      "成功 " + fmtCompact(success) + " · 失败 " + fmtCompact(errors),
+      "共 " + fmtInt(total) + " 次 · 成功 " + fmtInt(success) + " (" + successPct + "%) · 错误 " + fmtInt(errors) +
+        " (" + errorRate + "%) · 取消 " + fmtInt(canceled) + " (" + canceledPct + "%)"
+    );
+
+    add(
+      "成功率",
+      "var(--green)",
+      String(successRate),
+      "%",
+      "取消 " + fmtCompact(canceled) + " · 错误率 " + errorRate + "%",
+      "成功率 = 1 − 错误率；错误率按已完成请求（" + fmtInt(completed) + " 条）计算，499 客户端取消单独统计"
+    );
+
+    const avgParts = fmtMsParts(successAvgMs);
+    add(
+      "平均延迟",
+      "var(--orange)",
+      avgParts.value,
+      avgParts.unit,
+      "P50 " + fmtMs(successP50) + " · P95 " + fmtMs(successP95),
+      "仅统计 24h 成功请求（2xx/3xx，排除错误、499 取消与噪声）· 平均 " + fmtMs(successAvgMs) +
+        " · P50 " + fmtMs(successP50) + " · P95 " + fmtMs(successP95) + " · P99 " + fmtMs(successP99)
+    );
+
+    const tokParts = fmtCompactParts(totalTokens);
+    add(
+      "Token 消耗",
+      "var(--purple)",
+      tokParts.value,
+      tokParts.unit,
+      "入 " + fmtCompact(inTokens) + " · 出 " + fmtCompact(outTokens),
+      "24h 合计 " + fmtInt(totalTokens) + " Token · 输入 " + fmtInt(inTokens) + " · 输出 " + fmtInt(outTokens)
+    );
+
+    add(
+      "活跃客户端",
+      "var(--red)",
+      String(activeKeys),
+      "/ " + keys.length,
+      topModel ? "Top: " + (topModel.model || "—") : "暂无模型调用",
+      "24h 内有调用的启用密钥 " + activeKeys + " / " + keys.length +
+        (topModel ? " · Top 模型 " + topModel.model + " " + fmtInt(topModel.count) + " 次 (" + topModelPct + "%)" : "")
+    );
+  }
+
   function renderChrome() {
     const s = state.snapshot;
     const statePill = $("ph-state-pill");
@@ -600,6 +723,7 @@
       stateText.textContent = "读取中…";
       $("ph-hero-title").textContent = "正在读取网关状态…";
       $("ph-hero-url").textContent = "—";
+      renderHeroMetrics(null);
       $("ph-ring-value").textContent = "—";
       $("ph-ring-bar").style.strokeDashoffset = "264";
       $("ph-ring-pill").className = "pill";
@@ -639,6 +763,7 @@
     else if (tunnel.url) title.innerHTML = "隧道未在线，<span>正在检查</span>";
     else title.textContent = "等待隧道地址…";
     $("ph-hero-url").textContent = tunnel.url ? tunnel.url.replace(/\/+$/, "") + "/v1" : "—";
+    renderHeroMetrics(s);
 
     const ringWrap = $("ph-ring-wrap");
     const ringValue = $("ph-ring-value");
@@ -1069,10 +1194,10 @@
     const inTokens = Math.max(0, Number(agg.inTokens) || 0);
     const outTokens = Math.max(0, Number(agg.outTokens) || 0);
     const totalTokens = inTokens + outTokens;
-    const avgMs = Number(agg.avgMs) || 0;
-    const p50 = Number(agg.p50) || 0;
-    const p95 = Number(agg.p95) || 0;
-    const p99 = Number(agg.p99) || 0;
+    const avgMs = Number(agg.successAvgMs != null ? agg.successAvgMs : agg.avgMs) || 0;
+    const p50 = Number(agg.successP50 != null ? agg.successP50 : agg.p50) || 0;
+    const p95 = Number(agg.successP95 != null ? agg.successP95 : agg.p95) || 0;
+    const p99 = Number(agg.successP99 != null ? agg.successP99 : agg.p99) || 0;
     const errorRate = Number(agg.errorRate) || 0;
     const canceledRate = Number(agg.canceledRate) || 0;
     const pctOf = (v) => total > 0 ? Math.round((v / total) * 1000) / 10 : 0;
@@ -1108,11 +1233,12 @@
         " (" + pctOf(errors) + "%) · 取消 " + fmtInt(canceled) + " (" + pctOf(canceled) + "%)"
     );
     addKpi(
-      "P50 延迟",
+      "成功 P50 延迟",
       fmtMs(p50),
       "平均 " + fmtMs(avgMs) + " · P95 " + fmtMs(p95) + " · P99 " + fmtMs(p99),
       p95 >= 10000 ? "tone-orange" : "tone-green",
-      "P50 " + fmtMs(p50) + " · 平均 " + fmtMs(avgMs) + " · P95 " + fmtMs(p95) + " · P99 " + fmtMs(p99)
+      "仅统计 24h 成功请求（2xx/3xx，排除错误、499 取消与噪声）· P50 " + fmtMs(p50) + " · 平均 " + fmtMs(avgMs) +
+        " · P95 " + fmtMs(p95) + " · P99 " + fmtMs(p99)
     );
     addKpi(
       "Token 总量",
@@ -1333,8 +1459,6 @@
     const edgeCfg = edge.config || {};
     const pref = s.preferredIps || {};
     const scan = s.clientEdge || {};
-    const saas = s.saas || {};
-    const saasCfg = saas.config || {};
     const lan = s.lan || {};
     const auto = s.autostart || {};
     const awake = s.awake || {};
@@ -1405,8 +1529,8 @@
       { text: "反代 " + (proxy.port || 3486) + " " + (proxy.running ? "运行中" : "已停止") + " · 并发 " + activeConc + "（峰值 " + peakConc + "）", cls: proxy.running ? "" : "warn" },
     ], { pill: { text: serviceStateLabel(svc), cls: serviceStatePillClass(svc), dot: running } });
 
-    // 3. 客户端优选与 SaaS
-    const prefHost = pref.host || scan.host || saasCfg.customHostname || "";
+    // 3. 客户端优选
+    const prefHost = pref.host || scan.host || "";
     const prefIps = Array.isArray(pref.ips) ? pref.ips : [];
     const prefAlerts = Array.isArray(pref.alerts) ? pref.alerts : [];
     const prefLines = [];
@@ -1419,7 +1543,6 @@
       prefLines.push("尚未配置客户端优选 IP");
     }
     if (prefAlerts.length) prefLines.push({ text: "告警：" + prefAlerts[0].message + (prefAlerts.length > 1 ? "（+" + (prefAlerts.length - 1) + "）" : ""), cls: "warn", title: prefAlerts.map((a) => a.message).join("\n") });
-    if (saasCfg.customHostname) prefLines.push("SaaS：" + saasCfg.customHostname + (saas.lastOrchestration ? " · " + (saas.lastOrchestration.ok ? "已就绪" : "待处理") : " · 未编排"));
     addTile("probe", "客户端优选", prefHost || "未配置", prefLines, {
       pill: prefAlerts.length ? { text: "告警", cls: "warn" } : (prefIps.length ? { text: "已配置", cls: "ok" } : { text: "未配置", cls: "" }),
     });
@@ -1780,7 +1903,7 @@
     const secOk = ing.security && ing.security.ok !== false && (!ing.security.warnings || !ing.security.warnings.length);
     head.append(title, pill(secOk ? "安全" : "注意", secOk ? "ok" : "warn"));
     card.append(head);
-    card.append(el("p", "card-sub", "管理主域名之外的 SaaS 自定义主机名、备用域名或本地端口分流规则；保存时自动写入 config.yml 的 ingress 段并同步/重启 cloudflared 服务。"));
+    card.append(el("p", "card-sub", "管理主域名之外的备用域名、自定义主机名或本地端口分流规则；保存时自动写入 config.yml 的 ingress 段并同步/重启 cloudflared 服务。"));
 
     const ta = el("textarea", "input");
     ta.rows = 3;
@@ -1911,77 +2034,6 @@
     }
     if (bench && Array.isArray(bench.entries) && bench.entries.length) {
       card.append(el("p", "hint", "入口对比：" + bench.entries.map((e) => e.label + "=" + (e.ok ? e.avgMs + "ms" : "失败") + (e.vsBaselinePct != null && e.vsBaselinePct !== 0 ? "（" + (e.vsBaselinePct > 0 ? "快" : "慢") + Math.abs(e.vsBaselinePct) + "%）" : "")).join("；")));
-    }
-    return card;
-  }
-
-  function buildSaasCard(s) {
-    const saas = s.saas || {};
-    const cfg = saas.config || {};
-    const sec = saas.secretsConfigured || {};
-    const lo = saas.lastOrchestration;
-    const locked = requests.status().locked;
-    const card = el("section", "card");
-    const head = el("div", "card-head");
-    const title = el("h2", "card-title");
-    append(title, icon("cloud"), " Cloudflare for SaaS 与 ClouDNS 编排");
-    head.append(title, pill(lo ? (lo.ok ? "上次成功" : "待处理") : "未编排", lo ? (lo.ok ? "ok" : "warn") : ""));
-    card.append(head);
-    card.append(el("p", "card-sub", "自动编排国内优选全链路：设置 Fallback Origin → 创建 SaaS 自定义主机名 → 写入 ClouDNS 验证 TXT 与临时 CNAME → 等 SSL 证书 active → 自动切换为优选 IP A 记录。凭据独立存储，不会写入快照。"));
-
-    const grid = el("div", "detail-grid");
-    const mkInput = (label, placeholder, value, onInput) => {
-      const item = el("div", "detail-item");
-      const inp = el("input", "input");
-      inp.type = "text";
-      inp.placeholder = placeholder;
-      inp.value = value || "";
-      inp.addEventListener("input", () => onInput(inp.value.trim()));
-      item.append(el("span", null, label), inp);
-      return item;
-    };
-    const draft = { cfZone: cfg.cfZone || "", fallbackOrigin: cfg.fallbackOrigin || "", customHostname: cfg.customHostname || "", clouddnsZone: cfg.clouddnsZone || "" };
-    grid.append(
-      mkInput("CF 托管域名", "example.com", draft.cfZone, (v) => { draft.cfZone = v; }),
-      mkInput("Fallback Origin", "gw.example.com", draft.fallbackOrigin, (v) => { draft.fallbackOrigin = v; }),
-      mkInput("自定义主机名", "api.cf.example.com", draft.customHostname, (v) => { draft.customHostname = v; }),
-      mkInput("ClouDNS 子域 zone", "cf.example.com", draft.clouddnsZone, (v) => { draft.clouddnsZone = v; })
-    );
-    card.append(grid);
-
-    const btnRow = el("div", "row");
-    btnRow.style.marginTop = "10px";
-    const saveBtn = btn("保存配置", "sm", async () => {
-      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
-      await submitAction("saas-config", draft);
-    }, "check");
-    saveBtn.disabled = locked;
-    const runBtn = btn("执行两阶段编排", "primary sm", async () => {
-      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
-      await confirmAndSubmit("saas-orchestrate", draft, {
-        title: "执行 Cloudflare for SaaS 编排？",
-        body: "将设置 Fallback Origin、创建自定义主机名，并在已配置 ClouDNS 凭据时写入临时 CNAME/TXT，等证书激活后切回优选 A 记录。",
-        okLabel: "继续",
-      });
-    }, "cloud");
-    runBtn.disabled = locked;
-    const syncBtn = btn("同步优选 A 记录", "sm", async () => {
-      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
-      await confirmAndSubmit("saas-sync-ips", {}, {
-        title: "同步优选 IP 到 ClouDNS？",
-        body: "将把当前保存的优选 IP 写入 ClouDNS 的 A 记录，替换旧记录。",
-        okLabel: "同步",
-      });
-    }, "restart");
-    syncBtn.disabled = locked || !sec.clouddns;
-    btnRow.append(saveBtn, runBtn, syncBtn);
-    card.append(btnRow);
-
-    const statusLine = "凭据：CF Token " + (sec.cfToken ? "已配置" : "未配置") + " · ClouDNS " + (sec.clouddns ? "已配置" : "未配置") +
-      (lo ? " · 上次编排：" + (lo.ok ? "成功" : "待处理") + "（" + lo.status + "）" : "");
-    card.append(el("p", "hint", statusLine));
-    if (cfg.customHostname || cfg.fallbackOrigin) {
-      card.append(el("p", "hint", "当前配置：" + [cfg.customHostname, cfg.fallbackOrigin, cfg.clouddnsZone].filter(Boolean).join(" → ")));
     }
     return card;
   }
@@ -2163,7 +2215,6 @@
     panel.append(buildEdgeCard(s));
     panel.append(buildIngressCard(s));
     panel.append(buildClientEdgeCard(s));
-    panel.append(buildSaasCard(s));
     panel.append(buildRobustnessCard(s));
   }
 

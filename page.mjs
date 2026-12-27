@@ -30,7 +30,6 @@ import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode,
 import { runEdgeSpeedTest, getEdgeOverview } from "./edge.mjs";
 import { getIngressOverview } from "./ingress.mjs";
 import { getClientEdgeState, getPreferredIpsConfig, getLastBenchmark } from "./client-edge.mjs";
-import { getSaasConfigOverview, saveSaasConfigPatch, orchestrateSaasSetup, syncPreferredIpsToCloudDns, createCloudDnsApi, loadSaasSecrets } from "./saas.mjs";
 import { getPinggyStatus, startPinggyTunnel, stopPinggyTunnel } from "./pinggy.mjs";
 import { getAwakeStatus, setKeepAwake } from "./awake.mjs";
 import { openPanelNow, getCfUpdateState, checkCfUpdate } from "./panel.mjs";
@@ -85,9 +84,6 @@ const ACTION_LIST = [
   "client-edge-preferred",
   "client-edge-check",
   "benchmark",
-  "saas-config",
-  "saas-orchestrate",
-  "saas-sync-ips",
   "pinggy-start",
   "pinggy-stop",
   "autostart-check",
@@ -544,25 +540,6 @@ function cleanPayload(action, request) {
       }
       return { payload };
     }
-    case "saas-config": {
-      const payload = {};
-      for (const f of ["cfZone", "fallbackOrigin", "customHostname", "clouddnsZone"]) {
-        if (request[f] !== undefined) payload[f] = str(request[f], 253) || "";
-      }
-      return { payload };
-    }
-    case "saas-orchestrate": {
-      const payload = {};
-      for (const f of ["cfZone", "fallbackOrigin", "customHostname", "clouddnsZone"]) {
-        if (request[f] !== undefined) payload[f] = str(request[f], 253) || "";
-      }
-      if (request.cfToken !== undefined) payload.cfToken = str(request.cfToken, 512) || "";
-      if (request.clouddnsAuthId !== undefined) payload.clouddnsAuthId = str(request.clouddnsAuthId, 128) || "";
-      if (request.clouddnsAuthPassword !== undefined) payload.clouddnsAuthPassword = str(request.clouddnsAuthPassword, 256) || "";
-      if (request.clouddnsSubAuthId !== undefined) payload.clouddnsSubAuthId = str(request.clouddnsSubAuthId, 128) || "";
-      if (request.clouddnsSubAuthPassword !== undefined) payload.clouddnsSubAuthPassword = str(request.clouddnsSubAuthPassword, 256) || "";
-      return { payload };
-    }
     default:
       return { payload: {} };
   }
@@ -770,32 +747,6 @@ async function dispatchPageAction({ action, payload }) {
         const fastest = (r.entries || []).find((e) => e.id === r.fastestId);
         return { ok: true, message: fastest ? `对比完成：最快 ${fastest.label}（${fastest.avgMs}ms）` : "对比测速完成" };
       }
-      case "saas-config": {
-        const r = saveSaasConfigPatch(payload);
-        return { ok: true, message: `SaaS 配置已保存（${r.config?.customHostname || r.config?.cfZone || "已更新"}）` };
-      }
-      case "saas-orchestrate": {
-        const r = await orchestrateSaasSetup(payload);
-        if (!r.ok) return { ok: false, message: r.error || r.advice || `编排未完成（${r.status || "failed"}）` };
-        return { ok: true, message: `SaaS 编排完成：${r.customHostname}（${r.status}）` };
-      }
-      case "saas-sync-ips": {
-        const cfg = loadConfig();
-        const sec = loadSaasSecrets();
-        const api = createCloudDnsApi({
-          authId: sec.clouddnsAuthId || "",
-          authPassword: sec.clouddnsAuthPassword || "",
-          subAuthId: sec.clouddnsSubAuthId || "",
-          subAuthPassword: sec.clouddnsSubAuthPassword || "",
-        });
-        const r = await syncPreferredIpsToCloudDns({
-          clouddnsApi: api,
-          zone: cfg.saasConfig?.clouddnsZone || "",
-          host: cfg.saasConfig?.customHostname || cfg.preferredIps?.host || "",
-          ips: cfg.preferredIps?.ips || [],
-        });
-        return { ok: !!r.ok, message: r.note || r.error || "同步完成" };
-      }
       case "pinggy-start": {
         const r = await startPinggyTunnel({ targetHost: payload.targetHost, targetPort: payload.targetPort });
         return r.ok ? { ok: true, message: `Pinggy 临时隧道已启动：${r.url || "等待分配"}` } : { ok: false, message: r.error || "启动失败" };
@@ -988,7 +939,6 @@ export function buildPageSnapshot() {
     clientEdge: getClientEdgeState(),
     preferredIps: getPreferredIpsConfig(),
     benchmark: getLastBenchmark(),
-    saas: getSaasConfigOverview(),
     autostart: getAutostartStatus(),
     tunnelCli: getNamedTunnelGuide(),
     pinggy: getPinggyStatus(),

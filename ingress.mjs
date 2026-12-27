@@ -198,7 +198,7 @@ export function normalizeIngressRules(rawList, defaultProxyPort = 3486) {
 
 // 构建标准 ingress 规则列表：
 //   · 主域名（若提供）始终映射到 Portal Hub 反代端口 http://127.0.0.1:<proxyPort>
-//   · 合并额外规则（多域名 / SaaS 自定义主机名 / 本地 Web 分流 / 通配符）
+//   · 合并额外规则（多域名 / 自定义主机名 / 本地 Web 分流 / 通配符）
 //   · 末尾始终包含 - service: http_status:404 兜底
 export function buildEffectiveIngressRules({ permanentDomain = "", extraRules = [], proxyPort = 3486 } = {}) {
   const rules = [];

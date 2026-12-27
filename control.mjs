@@ -436,7 +436,7 @@ export async function checkDomainConfig(opts = {}) {
         issues.push(`ingress service ${tc.service} 未指向反代端口 ${PROXY_PORT}`);
       }
     }
-    // 校验其余多入口 ingress 规则（SaaS 自定义主机名 / 额外域名 / 本地端口分流）
+    // 校验其余多入口 ingress 规则（自定义主机名 / 额外域名 / 本地端口分流）
     if (ingress.length > 1) {
       for (const r of ingress.slice(1)) {
         if (!r.hostname) continue;

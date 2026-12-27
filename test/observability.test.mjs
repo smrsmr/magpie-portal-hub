@@ -87,6 +87,26 @@ test("summarizeCalls separates 499 client cancels from errors and latency", () =
   assert.equal(s.byKey[0].errors, 1);
 });
 
+test("summarizeCalls exposes success-only latency excluding errors, 499 and noise", () => {
+  const now = Date.parse("2026-12-22T12:00:00Z");
+  const rows = [
+    { t: "2026-12-22T11:59:00Z", keyName: "手机", model: "p/a", status: 200, ms: 100, path: "/v1/chat/completions" },
+    { t: "2026-12-22T11:58:00Z", keyName: "手机", model: "p/a", status: 200, ms: 300, path: "/v1/chat/completions" },
+    { t: "2026-12-22T11:57:00Z", keyName: "手机", model: "p/a", status: 500, ms: 5000, path: "/v1/chat/completions" },
+    { t: "2026-12-22T11:56:00Z", keyName: "手机", model: "p/a", status: 499, ms: 9000, path: "/v1/chat/completions" },
+    { t: "2026-12-22T11:55:00Z", keyName: "(无效key)", model: "", status: 401, ms: 2, path: "/api/hello" },
+    { t: "2026-12-22T11:54:00Z", keyName: "手机", model: "", status: 200, ms: 1, path: "/api/hello" },
+  ];
+  const s = requests.summarizeCalls(rows, { now, windowMs: 24 * 3600 * 1000 });
+  assert.equal(s.successCount, 2);
+  assert.equal(s.successAvgMs, 200);
+  assert.equal(s.successP50, 100);
+  assert.equal(s.successP95, 300);
+  assert.equal(s.successP99, 300);
+  // 兼容旧字段：非 499 全部计入（包含错误与噪声）
+  assert.equal(s.avgMs, Math.round((100 + 300 + 5000 + 2 + 1) / 5));
+});
+
 test("filterCalls supports key/model/status/path and noise folding; toCsv escapes fields", () => {
   const rows = [
     { t: "2026-12-22T11:00:00Z", keyName: "手机", model: "p/a", status: 200, ms: 10, path: "/v1/chat/completions" },

@@ -19,7 +19,7 @@
 
 > 徽章说明：本项目尚无 CI workflow，因此**不提供构建状态徽章**；npm 徽章取自 registry，License 徽章指向仓库根目录的 `LICENSE`（MIT）。
 
-> **当前版本 3.0.0**：在 v2.0.x 与 v2.1.0 边缘 IP 优选基础上，依次完成 **v2.2.0** 多入口 Ingress 管理 / 多域名体检 / 代理与 Clash 诊断 / 分层错误归因与安全防呆，**v2.3.0** 客户端 443 优选 IP 扫描 / 漂移巡检 / 多入口对比测速，**v2.4.0** Cloudflare for SaaS + ClouDNS 两阶段自动编排 / 接入拓扑 HTML 文档生成，以及 **v3.0.0** 单密钥路径/Host/IP 精细化策略 / 开机自启体检 / Named Tunnel CLI 引导 / Pinggy 免安装临时验证隧道。详见 [CHANGELOG.md](CHANGELOG.md)。
+> **当前版本 3.0.0**：在 v2.0.x 与 v2.1.0 边缘 IP 优选基础上，依次完成 **v2.2.0** 多入口 Ingress 管理 / 多域名体检 / 代理与 Clash 诊断 / 分层错误归因与安全防呆，**v2.3.0** 客户端 443 优选 IP 扫描 / 漂移巡检 / 多入口对比测速，以及 **v3.0.0** 单密钥路径/Host/IP 精细化策略 / 开机自启体检 / Named Tunnel CLI 引导 / Pinggy 免安装临时验证隧道。详见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 插件页面截图
 
@@ -69,9 +69,8 @@
 - **局域网共享** — 面板内嵌 LAN 控件：总开关、网关密钥、LAN 地址、加入链接；可选「经反代共享」（`0.0.0.0:3487`，复用 `ph-` 密钥 / 白名单 / 日志）。
 - **访问控制** — 可选来源 IP / CIDR 白名单（IPv4 / IPv6）与 CORS 开关（默认关闭）；真实客户端 IP 优先取 `cf-connecting-ip` / `x-forwarded-for`。
 - **域名体检与告警** — 检查 `~/.cloudflared/config.yml` 的 tunnel / credentials / hostname / ingress 端口并给出修复指引；低频检测 cloudflared 新版本，看板横幅汇总探测失败、高频 429/502、失效模型、过期密钥与新版本提醒。
-- **多入口 Ingress 与网络诊断（v2.2.0）** — 支持在主域名之外管理多条 ingress 规则（SaaS 自定义主机名、备用域名、本地端口分流、通配符与 404 兜底），保存时自动 patch `config.yml` 并同步/重启服务；体检全部入口 DNS 与端口，安全拦截直指网关 3425 的规则；诊断 `HTTP_PROXY`/`NO_PROXY` 覆盖并生成 Clash TUN 直连规则；分层归因 Portal Hub / Magpie 网关 401、CF 530/1033/522/1000 与代理超时。
+- **多入口 Ingress 与网络诊断（v2.2.0）** — 支持在主域名之外管理多条 ingress 规则（备用域名、本地端口分流、通配符与 404 兜底），保存时自动 patch `config.yml` 并同步/重启服务；体检全部入口 DNS 与端口，安全拦截直指网关 3425 的规则；诊断 `HTTP_PROXY`/`NO_PROXY` 覆盖并生成 Clash TUN 直连规则；分层归因 Portal Hub / Magpie 网关 401、CF 530/1033/522/1000 与代理超时。
 - **客户端入口优选与多入口测速（v2.3.0）** — 扫描 Cloudflare 公开网段 443 端口 TLS+TTFB，输出 Top IP、P50/P95、hosts 片段与 DNS A 记录；保存优选 IP 基线并后台巡检漂移告警；横向对比主域名 / 优选入口 / LAN / 本地反代的平均延迟与提速百分比。
-- **CF for SaaS + ClouDNS 编排与拓扑文档（v2.4.0）** — 两阶段自动编排（根域自动转 `api.<zone>` → 临时 CNAME + TXT 验证 → 轮询证书 active → 切回优选 IP A 记录），拦截 `100::` 无效回源；生成外部 DNS NS 委派清单；一键生成 HTML/Markdown 接入拓扑与故障排查文档（`GET /api/doc/topology`）；凭据独立保存不入快照与导出。
 - **精细化密钥策略与自启健壮性（v3.0.0）** — 单密钥新增 `allowedPaths` / `allowedHosts` / `allowedIps` 策略；新增开机自启体检（cloudflared 自动启动 + Magpie 登录自启提示）；提供绕开 Zero Trust 绑卡的 Named Tunnel CLI 引导；支持一键启停 Pinggy 免安装 60 分钟临时验证隧道。
 - **配置迁移** — 面板支持脱敏配置导出（不含明文密钥 / hash）与导入，并可管理 Agent 分类 / 图标（写入前备份 `agents-state.json`）。
 - **二维码** — 面板为隧道调用地址生成二维码，手机扫码即填。

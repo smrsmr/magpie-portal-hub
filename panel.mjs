@@ -31,7 +31,6 @@ import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode,
 import { runEdgeSpeedTest, getEdgeOverview } from "./edge.mjs";
 import { getIngressOverview } from "./ingress.mjs";
 import { getClientEdgeState, getPreferredIpsConfig, getLastBenchmark } from "./client-edge.mjs";
-import { getSaasConfigOverview, saveSaasConfigPatch, orchestrateSaasSetup, syncPreferredIpsToCloudDns, createCloudDnsApi, generateTopologyDoc, loadSaasSecrets } from "./saas.mjs";
 import { getPinggyStatus, startPinggyTunnel, stopPinggyTunnel } from "./pinggy.mjs";
 import { getAwakeStatus, setKeepAwake, ensureKeepAwake } from "./awake.mjs";
 
@@ -374,7 +373,6 @@ async function handleApi(req, res, url) {
       ingress: getIngressOverview({ permanentDomain: cfg.permanentDomain || tunnelState.permanent || "", proxyPort: PROXY_PORT, keys: listKeys() }),
       diagnose: runNetworkDiagnoseNow(),
       clientEdge: { scan: getClientEdgeState(), preferred: getPreferredIpsConfig(), benchmark: getLastBenchmark() },
-      saas: getSaasConfigOverview(),
       autostart: getAutostartStatus(),
       tunnelCli: getNamedTunnelGuide(),
       pinggy: getPinggyStatus(),
@@ -598,7 +596,6 @@ async function handleApi(req, res, url) {
         corsEnabled: cfg.corsEnabled === true,
         ingressRules: cfg.ingressRules || [],
         preferredIps: cfg.preferredIps || {},
-        saasConfig: cfg.saasConfig || {},
       },
       keys: listKeys().map((k) => ({
         name: k.name, enabled: k.enabled, expiresAt: k.expiresAt,
@@ -631,7 +628,6 @@ async function handleApi(req, res, url) {
     if (typeof src.corsEnabled === "boolean") cfg.corsEnabled = src.corsEnabled;
     if (Array.isArray(src.ingressRules)) cfg.ingressRules = src.ingressRules;
     if (src.preferredIps && typeof src.preferredIps === "object") cfg.preferredIps = { ...cfg.preferredIps, ...src.preferredIps };
-    if (src.saasConfig && typeof src.saasConfig === "object") cfg.saasConfig = { ...cfg.saasConfig, ...src.saasConfig };
     saveConfig(cfg);
     try { ensureKeepAwake(); } catch {}
     return json(res, { ok: true, config: cfg });
@@ -783,46 +779,6 @@ async function handleApi(req, res, url) {
       timeoutMs: Number(body && body.timeoutMs) || 6000,
     });
     return json(res, r);
-  }
-
-  // Cloudflare for SaaS + ClouDNS 编排与拓扑文档（v2.4.0）
-  if (method === "GET" && p === "/api/saas/config") {
-    return json(res, { ok: true, ...getSaasConfigOverview() });
-  }
-  if (method === "POST" && p === "/api/saas/config") {
-    const body = await readJsonBody(req);
-    const cfgPatch = body && body.config && typeof body.config === "object" ? body.config : body;
-    const secPatch = body && body.secrets && typeof body.secrets === "object" ? body.secrets : null;
-    return json(res, { ok: true, ...saveSaasConfigPatch(cfgPatch, secPatch) });
-  }
-  if (method === "POST" && p === "/api/saas/orchestrate") {
-    const body = await readJsonBody(req);
-    const r = await orchestrateSaasSetup(body || {});
-    return json(res, r);
-  }
-  if (method === "POST" && p === "/api/saas/sync-ips") {
-    const body = await readJsonBody(req);
-    const sec = loadSaasSecrets();
-    const creds = {
-      authId: (body && body.clouddnsAuthId) || sec.clouddnsAuthId || "",
-      authPassword: (body && body.clouddnsAuthPassword) || sec.clouddnsAuthPassword || "",
-      subAuthId: (body && body.clouddnsSubAuthId) || sec.clouddnsSubAuthId || "",
-      subAuthPassword: (body && body.clouddnsSubAuthPassword) || sec.clouddnsSubAuthPassword || "",
-    };
-    const api = createCloudDnsApi(creds);
-    const cfg = loadConfig();
-    const zone = (body && (body.clouddnsZone || body.zone)) || cfg.saasConfig?.clouddnsZone || "";
-    const host = (body && (body.customHostname || body.host)) || cfg.saasConfig?.customHostname || cfg.preferredIps?.host || "";
-    const ips = Array.isArray(body && body.ips) && body.ips.length ? body.ips : (cfg.preferredIps?.ips || []);
-    return json(res, await syncPreferredIpsToCloudDns({ clouddnsApi: api, zone, host, ips }));
-  }
-  if (method === "GET" && p === "/api/doc/topology") {
-    const fmt = url.searchParams.get("format") || "html";
-    const doc = generateTopologyDoc({ format: fmt });
-    if (url.searchParams.get("json") === "1") return json(res, { ok: true, ...doc });
-    res.writeHead(200, { "content-type": (doc.format === "md" ? "text/markdown" : "text/html") + "; charset=utf-8" });
-    res.end(doc.content);
-    return;
   }
 
   // 开机自启体检、Named Tunnel CLI 引导与 Pinggy 临时隧道（v3.0.0）
@@ -1916,7 +1872,7 @@ input[type="checkbox"] {
           </div>
 
           <div class="field-block" id="ingress-block">
-            <span class="label">多入口 Ingress 管理（主域名之外的 SaaS 自定义主机名 / 备用域名 / 本地端口分流）</span>
+            <span class="label">多入口 Ingress 管理（主域名之外的备用域名 / 自定义主机名 / 本地端口分流）</span>
             <div class="line">
               <span class="hint" id="ingress-status">读取中…</span>
               <div class="acts">
@@ -1956,37 +1912,6 @@ input[type="checkbox"] {
             </div>
             <div class="hint" id="ce-status" style="margin-top:4px">尚未扫描客户端入口优选 IP</div>
             <div class="hint" id="ce-result" style="margin-top:4px"></div>
-          </div>
-
-          <div class="field-block" id="saas-block">
-            <span class="label">Cloudflare for SaaS + ClouDNS 两阶段编排（国内优选全链路）</span>
-            <div class="line" style="margin-top:6px">
-              <input type="text" id="saas-cfzone" placeholder="CF 托管域名（如 example.com）" aria-label="CF zone">
-              <input type="text" id="saas-fallback" placeholder="Fallback Origin（如 gw.example.com）" aria-label="Fallback Origin">
-            </div>
-            <div class="line" style="margin-top:6px">
-              <input type="text" id="saas-host" placeholder="自定义主机名（如 api.cf.example.com）" aria-label="自定义主机名">
-              <input type="text" id="saas-cdz" placeholder="ClouDNS 子域 zone（如 cf.example.com）" aria-label="ClouDNS zone">
-            </div>
-            <div class="line" style="margin-top:6px">
-              <input type="password" id="saas-cftoken" placeholder="Cloudflare API Token（留空则用已保存凭据）" aria-label="CF Token">
-              <select class="input" id="saas-cdtype" aria-label="ClouDNS 凭据类型">
-                <option value="main">ClouDNS 主账号 (auth-id)</option>
-                <option value="sub">ClouDNS 子用户 (sub-auth-id)</option>
-              </select>
-              <input type="password" id="saas-cdauth" placeholder="ClouDNS auth-id / sub-auth-id" aria-label="ClouDNS Auth ID">
-              <input type="password" id="saas-cdpass" placeholder="ClouDNS API 密码" aria-label="ClouDNS 密码">
-            </div>
-            <div class="line" style="margin-top:6px">
-              <span class="hint" id="saas-status">读取中…</span>
-              <div class="acts">
-                <button class="btn act" type="button" id="saas-save">保存配置</button>
-                <button class="btn act" type="button" id="saas-run">执行两阶段编排</button>
-                <button class="btn act" type="button" id="saas-sync">同步优选 A 记录</button>
-                <button class="btn act" type="button" id="saas-doc">拓扑文档</button>
-              </div>
-            </div>
-            <div class="hint" id="saas-result" style="margin-top:4px"></div>
           </div>
 
           <div class="field-block" id="autostart-block">
@@ -2754,31 +2679,6 @@ input[type="checkbox"] {
     }
   }
 
-  function renderSaas(saas) {
-    saas = saas || {};
-    const cfg = saas.config || {};
-    const sec = saas.secretsConfigured || {};
-    const lo = saas.lastOrchestration;
-    const setVal = function (id, v) { const e = $(id); if (e && document.activeElement !== e) e.value = v || ""; };
-    setVal("saas-cfzone", cfg.cfZone);
-    setVal("saas-fallback", cfg.fallbackOrigin);
-    setVal("saas-host", cfg.customHostname);
-    setVal("saas-cdz", cfg.clouddnsZone);
-    const st = $("saas-status");
-    const res = $("saas-result");
-    if (st) {
-      st.textContent = "凭据：CF Token " + (sec.cfToken ? "已配置" : "未配置") + " · ClouDNS " + (sec.clouddns ? "已配置" : "未配置") +
-        (lo ? " · 上次编排：" + (lo.ok ? "成功" : "待处理") + "（" + lo.status + "）" : "");
-    }
-    if (res) {
-      const parts = [];
-      if (cfg.customHostname) parts.push("自定义主机名：" + cfg.customHostname);
-      if (cfg.fallbackOrigin) parts.push("Fallback Origin：" + cfg.fallbackOrigin);
-      if (cfg.clouddnsZone) parts.push("ClouDNS zone：" + cfg.clouddnsZone);
-      res.textContent = parts.length ? parts.join(" · ") : "未配置 SaaS 编排（填写上方字段后保存并执行）";
-    }
-  }
-
   function renderRobustness(autostart, cli, pinggy) {
     autostart = autostart || {};
     cli = cli || {};
@@ -2932,7 +2832,6 @@ input[type="checkbox"] {
     renderIngress(s.ingress, s.config && s.config.ingressRules);
     renderDiagnose(s.diagnose);
     renderClientEdge(s.clientEdge);
-    renderSaas(s.saas);
     renderRobustness(s.autostart, s.tunnelCli, s.pinggy);
     renderConcurrency(s.concurrency);
     if (activeUrl) qr($("t-qr"), activeUrl + "/v1");
@@ -3425,85 +3324,6 @@ input[type="checkbox"] {
         await refresh();
       } catch (e) { toast("对比失败：" + String((e && e.message) || e)); }
       finally { ceBenchBtn.disabled = false; }
-    };
-  }
-
-  function collectSaasPayload() {
-    const p = {
-      cfZone: (($("saas-cfzone") && $("saas-cfzone").value) || "").trim(),
-      fallbackOrigin: (($("saas-fallback") && $("saas-fallback").value) || "").trim(),
-      customHostname: (($("saas-host") && $("saas-host").value) || "").trim(),
-      clouddnsZone: (($("saas-cdz") && $("saas-cdz").value) || "").trim(),
-    };
-    const cfToken = (($("saas-cftoken") && $("saas-cftoken").value) || "").trim();
-    const cdType = (($("saas-cdtype") && $("saas-cdtype").value) || "main").trim();
-    const cdAuth = (($("saas-cdauth") && $("saas-cdauth").value) || "").trim();
-    const cdPass = (($("saas-cdpass") && $("saas-cdpass").value) || "").trim();
-    if (cfToken) p.cfToken = cfToken;
-    if (cdAuth) {
-      if (cdType === "sub") { p.clouddnsSubAuthId = cdAuth; p.clouddnsSubAuthPassword = cdPass; }
-      else { p.clouddnsAuthId = cdAuth; p.clouddnsAuthPassword = cdPass; }
-    }
-    return p;
-  }
-  const saasSaveBtn = $("saas-save");
-  if (saasSaveBtn) {
-    saasSaveBtn.onclick = async function () {
-      const p = collectSaasPayload();
-      const secrets = {};
-      if (p.cfToken) secrets.cfToken = p.cfToken;
-      if (p.clouddnsAuthId) { secrets.clouddnsAuthId = p.clouddnsAuthId; secrets.clouddnsAuthPassword = p.clouddnsAuthPassword; }
-      if (p.clouddnsSubAuthId) { secrets.clouddnsSubAuthId = p.clouddnsSubAuthId; secrets.clouddnsSubAuthPassword = p.clouddnsSubAuthPassword; }
-      try {
-        const r = await post("/api/saas/config", { config: { cfZone: p.cfZone, fallbackOrigin: p.fallbackOrigin, customHostname: p.customHostname, clouddnsZone: p.clouddnsZone }, secrets: Object.keys(secrets).length ? secrets : null });
-        toast(r.ok ? "SaaS 配置已保存" : (r.error || "保存失败"));
-        if ($("saas-cftoken")) $("saas-cftoken").value = "";
-        if ($("saas-cdpass")) $("saas-cdpass").value = "";
-        await refresh();
-      } catch (e) { toast("保存失败：" + String((e && e.message) || e)); }
-    };
-  }
-  const saasRunBtn = $("saas-run");
-  if (saasRunBtn) {
-    saasRunBtn.onclick = async function () {
-      const p = collectSaasPayload();
-      if (!p.cfZone || !p.fallbackOrigin) { toast("请填写 CF zone 与 Fallback Origin"); return; }
-      saasRunBtn.disabled = true;
-      toast("正在执行两阶段 SaaS 编排…");
-      try {
-        const r = await post("/api/saas/orchestrate", p);
-        if (r && r.ok) toast("SaaS 编排完成：" + (r.status || "ok"));
-        else toast((r && (r.error || r.status)) || "编排失败");
-        await refresh();
-      } catch (e) { toast("编排失败：" + String((e && e.message) || e)); }
-      finally { saasRunBtn.disabled = false; }
-    };
-  }
-  const saasSyncBtn = $("saas-sync");
-  if (saasSyncBtn) {
-    saasSyncBtn.onclick = async function () {
-      const p = collectSaasPayload();
-      if (!p.clouddnsZone || !p.customHostname) { toast("请先填写 ClouDNS 子域 zone 与自定义主机名"); return; }
-      if (!confirm("将删除 ClouDNS 中 " + p.customHostname + " 的旧 A/CNAME 记录，并写入当前保存的优选 IP A 记录，继续？")) return;
-      toast("正在同步优选 IP 到 ClouDNS…");
-      try {
-        const r = await post("/api/saas/sync-ips", {
-          zone: p.clouddnsZone,
-          host: p.customHostname,
-          clouddnsAuthId: p.clouddnsAuthId,
-          clouddnsAuthPassword: p.clouddnsAuthPassword,
-          clouddnsSubAuthId: p.clouddnsSubAuthId,
-          clouddnsSubAuthPassword: p.clouddnsSubAuthPassword,
-        });
-        toast(r.note || (r.ok ? "已同步" : (r.error || "同步失败")));
-        await refresh();
-      } catch (e) { toast("同步失败：" + String((e && e.message) || e)); }
-    };
-  }
-  const saasDocBtn = $("saas-doc");
-  if (saasDocBtn) {
-    saasDocBtn.onclick = function () {
-      window.open("/api/doc/topology?format=html", "_blank");
     };
   }
 

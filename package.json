@@ -5,9 +5,9 @@
   "type": "module",
   "main": "./index.mjs",
   "scripts": {
-    "test": "node --test test/page.test.mjs test/proxy-retry.test.mjs test/storage.test.mjs test/proxy-forward.test.mjs test/models.test.mjs test/selfcheck.test.mjs test/observability.test.mjs test/advanced.test.mjs test/edge.test.mjs test/ingress-diagnose.test.mjs test/client-edge.test.mjs test/saas-orchestrate.test.mjs test/policies-autostart.test.mjs test/awake.test.mjs"
+    "test": "node --test test/page.test.mjs test/proxy-retry.test.mjs test/storage.test.mjs test/proxy-forward.test.mjs test/models.test.mjs test/selfcheck.test.mjs test/observability.test.mjs test/advanced.test.mjs test/edge.test.mjs test/ingress-diagnose.test.mjs test/client-edge.test.mjs test/policies-autostart.test.mjs test/awake.test.mjs"
   },
-  "files": ["index.mjs", "tunnel.mjs", "pinggy.mjs", "cfservice.mjs", "edge.mjs", "client-edge.mjs", "saas.mjs", "awake.mjs", "ingress.mjs", "diagnose.mjs", "models.mjs", "keys.mjs", "proxy.mjs", "requests.mjs", "lan.mjs", "panel.mjs", "gradio.mjs", "control.mjs", "page.mjs", "page", "!page/data.js", "README.md", "assets/portal-hub.png", "assets/qrcode.js", "assets/architecture.svg", "assets/usage-card.png", "assets/page-dashboard.png", "assets/page-service.png", "assets/page-keys.png"],
+  "files": ["index.mjs", "tunnel.mjs", "pinggy.mjs", "cfservice.mjs", "edge.mjs", "client-edge.mjs", "awake.mjs", "ingress.mjs", "diagnose.mjs", "models.mjs", "keys.mjs", "proxy.mjs", "requests.mjs", "lan.mjs", "panel.mjs", "gradio.mjs", "control.mjs", "page.mjs", "page", "!page/data.js", "README.md", "assets/portal-hub.png", "assets/qrcode.js", "assets/architecture.svg", "assets/usage-card.png", "assets/page-dashboard.png", "assets/page-service.png", "assets/page-keys.png"],
   "keywords": ["magpie", "opencode", "plugin", "provider", "cloudflare-tunnel", "lan", "gateway", "portal", "hub"],
   "license": "MIT",
   "author": "likou123",
