@@ -249,4 +249,13 @@ test("panel inline scripts compile without syntax errors", async () => {
   assert.match(html, /client-edge-block/);
   assert.match(html, /id="ce-scan"/);
   assert.match(html, /id="ce-bench"/);
+  // 小米 HyperOS 本地面板重设计：胶囊页签分区与设计令牌
+  assert.match(html, /id="panel-tabs"/);
+  for (const panel of ["overview", "sync", "keys", "models", "lan", "monitor", "advanced"]) {
+    assert.match(html, new RegExp('data-panel="' + panel + '"'));
+  }
+  assert.match(html, /data-provider-target="cloudflare"/);
+  assert.match(html, /--orange: #ff6900/);
+  assert.match(html, /--r-xl: 28px/);
+  assert.doesNotMatch(html, /id="edge-block"/);
 });

@@ -1009,95 +1009,96 @@ function pageHtml() {
 </script>
 <style>
 
-/* ---------- 设计令牌：参考 Magpie 的语义命名与派生规则 ---------- */
+/* ==========================================================================
+   鹊枢 · Portal Hub 本地控制面板 — 小米 HyperOS 设计语言
+   Xiaomi Orange / MiSans / 连续圆角 / 4px 栅格 / 浅色与深色双主题
+   ========================================================================== */
+[hidden] { display: none !important; }
+*, *::before, *::after { box-sizing: border-box; }
+
 :root {
-  --accent: #4f46e5;
-  --accent-ink: #ffffff;
+  --font: "MiSans", "MiSans VF", "Xiaomi Sans", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", "SFMono-Regular", "Cascadia Mono", Consolas, ui-monospace, monospace;
 
-  --bg-raw: #f4f4f6;
-  --card-raw: #ffffff;
-  --pill-raw: #ededf2;
+  --orange: #ff6900;
+  --orange-text: #bf4400;
+  --orange-hi: #ff8a2a;
+  --orange-deep: #f05c00;
+  --orange-soft: rgba(255, 105, 0, 0.10);
+  --orange-soft-2: rgba(255, 105, 0, 0.17);
+  --orange-glow: rgba(255, 105, 0, 0.24);
 
-  --bg: var(--bg-raw);
-  --card: var(--card-raw);
-  --pill: var(--pill-raw);
-  --pill-hover: #e5e5ec;
+  --bg: #f4f4f6;
+  --card: #ffffff;
+  --fill: rgba(24, 24, 28, 0.045);
+  --fill-2: rgba(24, 24, 28, 0.075);
+  --fill-3: rgba(24, 24, 28, 0.11);
+  --fg: #17171a;
+  --fg-2: #53535d;
+  --muted: #6f6f7a;
+  --line: rgba(24, 24, 28, 0.07);
+  --line-2: rgba(24, 24, 28, 0.13);
 
-  --fg: #1b1b21;
-  --fg-2: #3c3c46;
-  --muted: #6c6c78;
-
-  --line: #e4e4ea;
-  --line-2: #d2d2db;
-
-  --pop-bg: #ffffff;
-  --shadow: 0 16px 48px rgba(20, 20, 32, 0.18);
-
-  --ok: #15803d;
-  --ok-soft: #e8f6ed;
+  --green: #0d7d3c;
+  --green-soft: rgba(18, 161, 80, 0.10);
+  --blue: #0868d6;
+  --blue-soft: rgba(11, 125, 255, 0.10);
   --warn: #b45309;
-  --warn-soft: #fbf0e1;
-  --danger: #b91c1c;
-  --danger-soft: #fdecec;
+  --warn-soft: rgba(217, 119, 6, 0.11);
+  --red: #cf3036;
+  --red-soft: rgba(229, 72, 77, 0.10);
+  --purple: #5c46e0;
+  --purple-soft: rgba(111, 87, 255, 0.10);
 
-  --code-font: ui-monospace, "Cascadia Mono", Consolas, "Courier New", monospace;
-  --ui-font: -apple-system, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
-  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --r-xl: 28px;
+  --r-lg: 20px;
+  --r-md: 16px;
+  --r-sm: 12px;
+  --r-pill: 999px;
+
+  --shadow-card: 0 12px 32px rgba(27, 22, 16, 0.055), 0 1px 2px rgba(27, 22, 16, 0.04);
+  --shadow-soft: 0 6px 18px rgba(27, 22, 16, 0.055);
+  --shadow-float: 0 22px 60px rgba(24, 20, 16, 0.16);
+  --ease: cubic-bezier(0.22, 0.8, 0.28, 1);
+  color-scheme: light;
 }
 
-@supports (color: color-mix(in srgb, red 50%, transparent)) {
-  :root {
-    --bg: color-mix(in srgb, var(--accent) 5%, var(--bg-raw));
-    --card: color-mix(in srgb, var(--accent) 5%, var(--card-raw));
-    --pill: color-mix(in srgb, var(--accent) 5%, var(--pill-raw));
-    --sel: color-mix(in srgb, var(--accent) 11%, transparent);
-    --mark: color-mix(in srgb, var(--accent) 12%, transparent);
-  }
+html[data-theme="dark"] {
+  --orange: #ff7a1a;
+  --orange-text: #ff7a1a;
+  --orange-hi: #ff9340;
+  --orange-deep: #ff6900;
+  --orange-soft: rgba(255, 122, 26, 0.14);
+  --orange-soft-2: rgba(255, 122, 26, 0.22);
+  --orange-glow: rgba(255, 105, 0, 0.26);
+
+  --bg: #0f0f11;
+  --card: #1b1b1f;
+  --fill: rgba(255, 255, 255, 0.055);
+  --fill-2: rgba(255, 255, 255, 0.085);
+  --fill-3: rgba(255, 255, 255, 0.13);
+  --fg: #f5f5f7;
+  --fg-2: #c4c4cc;
+  --muted: #8f8f99;
+  --line: rgba(255, 255, 255, 0.075);
+  --line-2: rgba(255, 255, 255, 0.14);
+
+  --green: #3ddc84;
+  --green-soft: rgba(61, 220, 132, 0.13);
+  --blue: #4da3ff;
+  --blue-soft: rgba(77, 163, 255, 0.14);
+  --warn: #ffb020;
+  --warn-soft: rgba(255, 176, 32, 0.14);
+  --red: #ff6b6b;
+  --red-soft: rgba(255, 107, 107, 0.14);
+  --purple: #a391ff;
+  --purple-soft: rgba(163, 145, 255, 0.14);
+
+  --shadow-card: 0 16px 40px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-soft: 0 8px 22px rgba(0, 0, 0, 0.28);
+  --shadow-float: 0 26px 70px rgba(0, 0, 0, 0.55);
+  color-scheme: dark;
 }
-
-:root[data-theme="dark"] {
-  --accent: #8b84ff;
-  --accent-ink: #14141a;
-
-  --bg-raw: #1a1a1e;
-  --card-raw: #232327;
-  --pill-raw: #2e2e34;
-
-  --bg: var(--bg-raw);
-  --card: var(--card-raw);
-  --pill: var(--pill-raw);
-  --pill-hover: #383840;
-
-  --fg: #f2f2f5;
-  --fg-2: #c7c7d0;
-  --muted: #9a9aa6;
-
-  --line: #34343c;
-  --line-2: #42424c;
-
-  --pop-bg: #2a2a31;
-  --shadow: 0 20px 56px rgba(0, 0, 0, 0.55);
-
-  --ok: #4ade80;
-  --ok-soft: rgba(74, 222, 128, 0.12);
-  --warn: #fbbf24;
-  --warn-soft: rgba(251, 191, 36, 0.12);
-  --danger: #f87171;
-  --danger-soft: rgba(248, 113, 113, 0.12);
-}
-
-@supports (color: color-mix(in srgb, red 50%, transparent)) {
-  :root[data-theme="dark"] {
-    --bg: color-mix(in srgb, var(--accent) 8%, var(--bg-raw));
-    --card: color-mix(in srgb, var(--accent) 8%, var(--card-raw));
-    --pill: color-mix(in srgb, var(--accent) 8%, var(--pill-raw));
-    --sel: color-mix(in srgb, var(--accent) 20%, transparent);
-    --mark: color-mix(in srgb, var(--accent) 26%, transparent);
-  }
-}
-
-/* ---------- 基础 ---------- */
-* { box-sizing: border-box; }
 
 html, body { min-height: 100%; }
 
@@ -1105,1401 +1106,1487 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--fg);
-  font: 13px/1.55 var(--ui-font);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  overflow-x: hidden;
+  transition: background 260ms var(--ease), color 260ms var(--ease);
 }
 
-h1, h2, h3, p { margin: 0; }
-
-a { color: var(--accent); text-decoration: none; }
-
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 6px;
+body::before, body::after {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  border-radius: 50%;
+  filter: blur(110px);
+  pointer-events: none;
+  opacity: 0.85;
 }
+body::before {
+  width: 560px; height: 560px; top: -240px; left: -160px;
+  background: radial-gradient(circle, rgba(255, 138, 42, 0.20), transparent 68%);
+}
+body::after {
+  width: 600px; height: 600px; top: 40px; right: -220px;
+  background: radial-gradient(circle, rgba(11, 125, 255, 0.10), transparent 68%);
+}
+html[data-theme="dark"] body::before { background: radial-gradient(circle, rgba(255, 122, 26, 0.17), transparent 68%); }
+html[data-theme="dark"] body::after { background: radial-gradient(circle, rgba(77, 163, 255, 0.10), transparent 68%); }
 
-::selection { background: var(--mark); }
+h1, h2, h3, h4, p { margin: 0; }
+a { color: var(--orange-text); text-decoration: none; }
+button { font-family: inherit; }
+::selection { background: var(--orange-soft-2); }
+:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; border-radius: 10px; }
+
+.icon { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.icon.sm { width: 14px; height: 14px; }
+.icon.lg { width: 19px; height: 19px; }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.hint { font-size: 12px; line-height: 1.6; color: var(--muted); }
+.grow { flex: 1; min-width: 0; }
+.spacer { flex: 1; }
+.theme-icon-sun { display: none; }
+html[data-theme="dark"] .theme-icon-sun { display: block; }
+html[data-theme="dark"] .theme-icon-moon { display: none; }
 
 /* ---------- 布局 ---------- */
-.wrap {
-  max-width: 960px;
-  margin: 0 auto;
-  padding: 20px 16px 36px;
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px 36px; }
+.brand-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 22px 0 18px; }
+.brand { display: flex; align-items: center; gap: 13px; min-width: 0; }
+.logo { width: 48px; height: 48px; border-radius: 16px; flex: none; object-fit: contain; background: var(--card); border: 1px solid var(--line); padding: 5px; box-shadow: var(--shadow-soft); }
+.brand h1 { margin: 0; font-size: 24px; line-height: 1.15; font-weight: 760; letter-spacing: -0.025em; }
+.brand .sub { margin-top: 3px; font-size: 12.5px; color: var(--muted); }
+.top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* ---------- 按钮 ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid transparent;
+  background: var(--fill); color: var(--fg);
+  font: inherit; font-size: 13px; font-weight: 600; line-height: 1.2; white-space: nowrap; text-decoration: none;
+  cursor: pointer;
+  transition: transform 160ms var(--ease), background 160ms ease, box-shadow 160ms ease, border-color 160ms ease, color 160ms ease, opacity 160ms ease;
+}
+.btn:hover:not(:disabled) { background: var(--fill-2); }
+.btn:active:not(:disabled) { transform: scale(0.97); }
+.btn.primary {
+  background: linear-gradient(180deg, var(--orange-hi), var(--orange));
+  color: #fff;
+  box-shadow: 0 8px 20px var(--orange-glow), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+}
+.btn.primary:hover:not(:disabled) { background: linear-gradient(180deg, #ff963d, #ff720e); }
+.btn.tonal { background: var(--orange-soft); color: var(--orange-text); }
+.btn.tonal:hover:not(:disabled) { background: var(--orange-soft-2); }
+.btn.outline { background: var(--card); border-color: var(--line-2); color: var(--fg); }
+.btn.outline:hover:not(:disabled) { background: var(--fill); }
+.btn.ghost { background: transparent; color: var(--fg-2); }
+.btn.ghost:hover:not(:disabled) { background: var(--fill); color: var(--fg); }
+.btn.danger { background: var(--red-soft); color: var(--red); }
+.btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 18%, transparent); }
+.btn.sm { height: 34px; padding: 0 13px; font-size: 12.5px; gap: 6px; }
+.btn.xs { height: 30px; padding: 0 10px; font-size: 12px; gap: 5px; }
+.btn.act { height: 32px; padding: 0 11px; font-size: 12.5px; gap: 5px; }
+.btn.icon { width: 40px; padding: 0; border-radius: 50%; }
+.btn.icon.sm { width: 34px; height: 34px; }
+.btn.icon.xs { width: 30px; height: 30px; }
+.btn:disabled { opacity: 0.42; cursor: not-allowed; box-shadow: none; }
+.btn.copied { color: var(--green); }
+
+/* ---------- 状态胶囊 / 标签 ---------- */
+.pill, .badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 26px; padding: 0 10px; border-radius: 999px;
+  background: var(--fill); color: var(--fg-2);
+  font-size: 12px; font-weight: 600; white-space: nowrap;
+}
+.pill.sm, .badge.sm { height: 22px; padding: 0 8px; font-size: 12px; gap: 5px; }
+.pill.ok, .badge.ok { background: var(--green-soft); color: var(--green); }
+.pill.warn, .badge.warn { background: var(--orange-soft); color: var(--orange-text); }
+.pill.danger, .badge.danger { background: var(--red-soft); color: var(--red); }
+.pill.blue, .badge.blue { background: var(--blue-soft); color: var(--blue); }
+.pill.purple, .badge.purple { background: var(--purple-soft); color: var(--purple); }
+.pill.accent, .badge.accent { background: var(--orange-soft); color: var(--orange-text); }
+
+.tag { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 8px; background: var(--fill); color: var(--fg-2); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.tag.accent { background: var(--orange-soft); color: var(--orange-text); }
+.tag.ok { background: var(--green-soft); color: var(--green); }
+.tag.warn { background: var(--orange-soft); color: var(--orange-text); }
+.tag.danger { background: var(--red-soft); color: var(--red); }
+.card-title .tag { border-radius: 999px; height: 24px; padding: 0 10px; }
+
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex: none; display: inline-block; }
+.dot.ok { background: var(--green); }
+.dot.warn { background: var(--orange); }
+.dot.bad { background: var(--red); }
+.pill .dot, .badge .dot, .tag .dot { background: currentColor; }
+.dot.pulse { box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 16%, transparent); animation: pulse 2s infinite; }
+@keyframes pulse {
+  0%, 100% { box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 18%, transparent); }
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, currentColor 5%, transparent); }
 }
 
-.top {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 16px;
+/* ---------- 开关（原生 checkbox · 小米胶囊开关） ---------- */
+.switch { position: relative; display: inline-flex; align-items: center; width: 48px; height: 28px; flex: none; cursor: pointer; }
+.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.switch .track { position: relative; display: block; width: 48px; height: 28px; border-radius: 999px; background: var(--fill-3); transition: background 200ms var(--ease); }
+.switch .thumb { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #ffffff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24); transition: transform 200ms var(--ease); }
+.switch input:checked + .track { background: var(--orange); }
+.switch input:checked + .track .thumb { transform: translateX(20px); }
+.switch input:focus-visible + .track { outline: 2px solid var(--orange); outline-offset: 2px; }
+.switch input:disabled + .track { opacity: 0.45; cursor: not-allowed; }
+.switch-inline { position: relative; display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--fg-2); cursor: pointer; }
+.switch-inline input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.switch-inline .track { position: relative; display: block; width: 48px; height: 28px; border-radius: 999px; background: var(--fill-3); transition: background 200ms var(--ease); flex: none; }
+.switch-inline .thumb { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #ffffff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24); transition: transform 200ms var(--ease); }
+.switch-inline input:checked + .track { background: var(--orange); }
+.switch-inline input:checked + .track .thumb { transform: translateX(20px); }
+.switch-inline input:focus-visible + .track { outline: 2px solid var(--orange); outline-offset: 2px; }
+
+/* ---------- 输入框 ---------- */
+.input {
+  width: 100%; min-width: 0; height: 44px; padding: 0 14px;
+  border-radius: 14px; border: 1.5px solid transparent;
+  background: var(--fill); color: var(--fg);
+  font: inherit; font-size: 13.5px;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
 }
-
-.logo {
-  width: 44px;
-  height: 44px;
-  border-radius: 11px;
-  object-fit: contain;
-  background: var(--card);
-  border: 1px solid var(--line);
-  padding: 4px;
-  flex: none;
+.input::placeholder { color: var(--muted); }
+.input:hover { background: var(--fill-2); }
+.input:focus { outline: none; border-color: var(--orange); box-shadow: 0 0 0 4px var(--orange-soft); background: var(--card); }
+textarea.input { height: auto; padding: 12px 14px; line-height: 1.6; resize: vertical; }
+textarea.input.mono { font-family: var(--mono); font-size: 12.5px; }
+select.input {
+  appearance: none; cursor: pointer; padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236f6f7a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 13px center;
 }
+.input[readonly] { background: var(--fill); border-color: transparent; color: var(--fg-2); cursor: default; }
+.input.sm { height: 36px; border-radius: 12px; font-size: 12.5px; padding: 0 12px; }
+select.input.sm { padding-right: 32px; background-position: right 11px center; }
+.input-affix { position: relative; display: flex; align-items: center; min-width: 0; }
+.input-affix > .icon { position: absolute; left: 14px; color: var(--muted); pointer-events: none; }
+.input-affix > .input { padding-left: 40px; }
+input[type="file"].input { padding: 7px 10px; height: auto; font-size: 12.5px; }
+input[type="checkbox"] { accent-color: var(--orange); }
+input[type="time"].input { padding-right: 10px; }
 
-.titles { min-width: 0; }
+.field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.field-label { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--fg-2); }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.row.tight { gap: 6px; }
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 
-.titles h1 {
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  line-height: 1.25;
-}
-
-.titles .sub {
-  font-size: 11.5px;
-  color: var(--muted);
-  margin-top: 2px;
-}
-
-.top-actions {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-/* cloudflared 缺失提示 */
+/* ---------- 提示横幅 ---------- */
 .notice {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 14px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--line));
-  border-radius: 14px;
-  background: var(--card);
-  background: color-mix(in srgb, var(--accent) 7%, var(--card));
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  padding: 14px 16px 14px 18px; margin-bottom: 16px; border-radius: 22px;
+  background: linear-gradient(120deg, rgba(255, 154, 48, 0.17), rgba(255, 105, 0, 0.06) 52%, var(--card) 100%);
+  border: 1px solid color-mix(in srgb, var(--orange) 28%, var(--line));
+  box-shadow: var(--shadow-soft);
 }
+.notice-main { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
+.notice-icon { width: 40px; height: 40px; border-radius: 14px; display: grid; place-items: center; flex: none; background: var(--orange-soft-2); color: var(--orange-text); }
+.notice-text { min-width: 0; }
+.notice-text strong { display: block; font-size: 14px; font-weight: 700; letter-spacing: -0.01em; }
+.notice-text p { margin-top: 2px; font-size: 12.5px; line-height: 1.5; color: var(--fg-2); }
+.notice-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-.notice[hidden] { display: none; }
-
-.notice-main { min-width: 0; }
-.notice-main strong { display: block; font-size: 13px; font-weight: 600; margin-bottom: 3px; }
-.notice-main p { color: var(--fg-2); font-size: 11.5px; line-height: 1.6; }
-
-.notice-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-
-/* 安装进度 */
-.cf-progress {
-  height: 6px;
-  margin: 14px 0 8px;
-  border-radius: 3px;
-  background: var(--pill);
-  overflow: hidden;
+/* ---------- Hero 总览卡 ---------- */
+.hero {
+  position: relative; overflow: hidden; margin-bottom: 16px;
+  padding: 26px 28px; border-radius: 30px; border: 1px solid var(--line);
+  background:
+    radial-gradient(620px 300px at -6% -20%, var(--orange-soft), transparent 68%),
+    radial-gradient(420px 240px at 106% 116%, var(--blue-soft), transparent 70%),
+    var(--card);
+  box-shadow: var(--shadow-card);
+  display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 24px; align-items: center;
 }
-
-.cf-progress span {
-  display: block;
-  width: 0;
-  height: 100%;
-  border-radius: 3px;
-  background: var(--accent);
-  transition: width 200ms var(--ease);
+.hero::after {
+  content: ""; position: absolute; right: -92px; top: -124px; width: 290px; height: 290px;
+  border-radius: 50%; border: 42px solid rgba(255, 105, 0, 0.07); pointer-events: none;
 }
-
-.cf-meta {
-  color: var(--muted);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  word-break: break-all;
+.hero-left { position: relative; z-index: 1; min-width: 0; }
+.hero-badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.hero h2 { margin: 0 0 8px; font-size: 28px; line-height: 1.22; font-weight: 780; letter-spacing: -0.03em; }
+.hero h2 .accent-text { color: var(--orange-text); }
+.hero-meta { display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap; color: var(--fg-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.hero-urls { margin-top: 16px; display: flex; flex-direction: column; gap: 10px; }
+.endpoint-block { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.endpoint-label { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.endpoint-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.endpoint {
+  flex: 1 1 220px; min-width: 0; min-height: 44px; padding: 0 13px;
+  display: flex; align-items: center; gap: 8px;
+  border-radius: 14px; background: var(--fill); border: 1px solid var(--line);
 }
+.endpoint > .icon { color: var(--muted); flex: none; }
+.endpoint-url { flex: 1; min-width: 0; font-family: var(--mono); font-size: 13px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.endpoint-tag { flex: none; display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 7px; background: var(--green-soft); color: var(--green); font-family: var(--font); font-size: 12px; font-weight: 650; white-space: nowrap; }
+
+.qr-card {
+  position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 14px; border-radius: 24px; border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--card) 72%, transparent);
+  box-shadow: var(--shadow-soft);
+}
+.qr-box { width: 148px; height: 148px; padding: 10px; border-radius: 18px; background: #ffffff; border: 1px solid rgba(0, 0, 0, 0.05); display: grid; place-items: center; overflow: hidden; }
+.qr-box svg { width: 100% !important; height: 100% !important; display: block; }
+.qr-caption { font-size: 12px; color: var(--fg-2); font-weight: 600; text-align: center; line-height: 1.4; }
+.qr-caption small { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
+
+/* ---------- 悬浮胶囊页签 ---------- */
+.tabs-wrap { position: sticky; top: 10px; z-index: 30; margin-bottom: 16px; display: flex; align-items: center; gap: 10px; }
+.tabs {
+  display: flex; align-items: center; gap: 3px; padding: 5px; max-width: 100%;
+  border-radius: 999px; background: color-mix(in srgb, var(--card) 84%, transparent); border: 1px solid var(--line);
+  box-shadow: var(--shadow-soft); backdrop-filter: blur(18px);
+  overflow-x: auto; scrollbar-width: none;
+}
+.tabs::-webkit-scrollbar { display: none; }
+.tab {
+  flex: none; display: inline-flex; align-items: center; gap: 6px;
+  height: 38px; padding: 0 14px; border: 0; border-radius: 999px;
+  background: transparent; color: var(--muted);
+  font: inherit; font-size: 13px; font-weight: 620; white-space: nowrap; cursor: pointer;
+  transition: background 180ms ease, color 180ms ease, box-shadow 180ms ease;
+}
+.tab:hover { color: var(--fg); }
+.tab.on { background: var(--card); color: var(--orange-text); box-shadow: 0 3px 10px rgba(20, 20, 24, 0.10), inset 0 0 0 1px var(--line); }
+html[data-theme="dark"] .tab.on { background: #2b2b31; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.32), inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
+.tab .icon { width: 15px; height: 15px; }
+.tab .count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--fill); color: var(--fg-2); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.tab.on .count { background: var(--orange-soft); color: var(--orange-text); }
 
 /* ---------- 卡片 ---------- */
 .card {
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 14px 16px 12px;
-  margin-bottom: 14px;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--r-xl);
+  padding: 24px; box-shadow: var(--shadow-card); margin-bottom: 16px; min-width: 0;
 }
+.panel > .card { margin-bottom: 16px; }
+.panel { animation: rise 260ms var(--ease); }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.card-head.compact { margin-bottom: 12px; }
+.card-title-wrap { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.card-icon { width: 38px; height: 38px; border-radius: 13px; display: grid; place-items: center; flex: none; background: var(--orange-soft); color: var(--orange-text); }
+.card-icon.green { background: var(--green-soft); color: var(--green); }
+.card-icon.blue { background: var(--blue-soft); color: var(--blue); }
+.card-icon.purple { background: var(--purple-soft); color: var(--purple); }
+.card-icon.red { background: var(--red-soft); color: var(--red); }
+.card-title { margin: 0; font-size: 17px; line-height: 1.3; font-weight: 720; letter-spacing: -0.015em; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.card-sub { margin-top: 2px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+.card-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.subpanel { background: var(--fill); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px; min-width: 0; }
+.subpanel-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; font-size: 13px; font-weight: 680; color: var(--fg); }
+.subpanel-title .muted { font-weight: 500; font-size: 12px; }
+.bento-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+.bento-2 > .card, .bento-2 > section { margin-bottom: 0; }
+.bento-2.wide-left { grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr); }
 
-/* 卡片头：指示灯 / 标题 / 铭牌共用同一条中线 */
-.card-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 20px;
-  margin-bottom: 10px;
-  flex-wrap: wrap;
+/* ---------- 快捷状态磁贴 ---------- */
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile {
+  display: flex; flex-direction: column; gap: 12px; padding: 16px; min-width: 0;
+  border-radius: 22px; border: 1px solid var(--line); background: var(--card);
+  box-shadow: var(--shadow-soft); color: var(--fg); text-align: left; cursor: pointer; font: inherit;
+  transition: transform 160ms var(--ease), box-shadow 160ms ease, border-color 160ms ease;
 }
+.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-card); border-color: color-mix(in srgb, var(--orange) 25%, var(--line)); }
+.tile:active { transform: scale(0.985); }
+.tile-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.orb { width: 40px; height: 40px; border-radius: 14px; display: grid; place-items: center; flex: none; }
+.orb.sm { width: 34px; height: 34px; border-radius: 12px; }
+.orb.orange { background: var(--orange-soft); color: var(--orange-text); }
+.orb.green { background: var(--green-soft); color: var(--green); }
+.orb.blue { background: var(--blue-soft); color: var(--blue); }
+.orb.purple { background: var(--purple-soft); color: var(--purple); }
+.orb.red { background: var(--red-soft); color: var(--red); }
+.tile-title { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; }
+.tile-sub { margin-top: 3px; font-size: 12px; color: var(--muted); line-height: 1.5; word-break: break-word; }
 
-.card-head h2 {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 20px;
-  line-height: 20px;
-  font-size: 13px;
-  font-weight: 600;
-  margin: 0;
+/* ---------- 开关行 / 设置项 ---------- */
+.sw-list { display: flex; flex-direction: column; }
+.sw-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 14px 0; border-top: 1px solid var(--line); }
+.sw-row:first-child { border-top: 0; padding-top: 0; }
+.sw-row:last-child { padding-bottom: 0; }
+.sw-row-info { min-width: 0; flex: 1; }
+.sw-row-info b { display: block; font-size: 13.5px; font-weight: 650; color: var(--fg); line-height: 1.4; }
+.sw-row-info .desc { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); line-height: 1.55; }
+.sw-row-info .inline-status { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; font-size: 12px; color: var(--muted); }
+
+/* ---------- 服务操作磁贴 ---------- */
+.action-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.action-tile {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  padding: 12px 8px; border-radius: 16px; border: 1px solid transparent; background: var(--fill);
+  color: var(--fg); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  transition: background 160ms ease, transform 160ms var(--ease), border-color 160ms ease;
 }
+.action-tile:hover:not(:disabled) { background: var(--fill-2); transform: translateY(-1px); }
+.action-tile:active:not(:disabled) { transform: scale(0.97); }
+.action-tile .icon { width: 19px; height: 19px; color: var(--orange-text); }
+.action-tile.danger .icon { color: var(--red); }
+.action-tile.primary { background: var(--orange-soft); color: var(--orange-text); }
+.action-tile.primary .icon { color: var(--orange-text); }
+.action-tile:disabled { opacity: 0.4; cursor: not-allowed; }
 
-.card-head .spacer { margin-left: auto; }
+/* ---------- 信息行 / 键值 ---------- */
+.kv-list { display: flex; flex-direction: column; }
+.kv-row { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 12.5px; }
+.kv-row:first-child { border-top: 0; padding-top: 0; }
+.kv-row:last-child { padding-bottom: 0; }
+.kv-row span { color: var(--muted); flex: none; }
+.kv-row b { font-weight: 620; color: var(--fg); text-align: right; word-break: break-all; }
 
-/* ---------- 基础组件 ---------- */
-.dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 2.5px;
-  background: var(--muted);
-  flex: none;
+/* ---------- 快捷入口 ---------- */
+.shortcut-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.shortcut {
+  display: flex; align-items: center; gap: 11px; padding: 13px 14px; min-width: 0;
+  border-radius: 18px; border: 1px solid var(--line); background: var(--fill);
+  color: var(--fg); text-align: left; cursor: pointer; font: inherit;
+  transition: background 160ms ease, border-color 160ms ease, transform 160ms var(--ease);
 }
-
-.dot.ok { background: var(--ok); }
-.dot.warn { background: var(--warn); }
-.dot.bad { background: var(--danger); }
-
-.badge .dot { background: currentColor; }
-
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 20px;
-  padding: 0 8px;
-  border-radius: 10px;
-  background: var(--pill);
-  color: var(--fg-2);
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.badge.ok { color: var(--ok); background: var(--ok-soft); }
-.badge.warn { color: var(--warn); background: var(--warn-soft); }
-.badge.bad { color: var(--danger); background: var(--danger-soft); }
-
-.tag {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 20px;
-  line-height: 1;
-  padding: 0 7px;
-  border-radius: 4px;
-  background: var(--pill);
-  color: var(--muted);
-  font-family: var(--code-font);
-  font-size: 10px;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-}
-
-.tag.accent { background: var(--mark); color: var(--accent); }
-
-/* v2：铭牌文字在数学居中基础上再下移 1px（padding 2px + 内容区半高，净位移 1px） */
-#tunnelModeTag { padding-top: 2px; padding-bottom: 0; }
-
-.mono {
-  font-family: var(--code-font);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.muted { color: var(--muted); }
-
-.hint {
-  color: var(--muted);
-  font-size: 11.5px;
-  line-height: 1.6;
-}
-
-.label {
-  display: block;
-  color: var(--muted);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  margin-bottom: 5px;
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.stack { display: flex; flex-direction: column; gap: 12px; }
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--line-2);
-  border-radius: 8px;
-  background: var(--card);
-  color: var(--fg);
-  font: inherit;
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 140ms var(--ease), border-color 140ms var(--ease), opacity 140ms var(--ease);
-}
-
-.btn:hover { background: var(--pill-hover); }
-.btn:active { transform: translateY(0.5px); }
-.btn:disabled { opacity: 0.55; cursor: default; }
-
-.btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
-}
-
-.btn.primary:hover { filter: brightness(1.06); }
-
-.btn.ghost {
-  background: transparent;
-  border-color: transparent;
-  color: var(--fg-2);
-}
-
-.btn.ghost:hover { background: var(--pill); }
-
-.btn.icon {
-  width: 28px;
-  padding: 0;
-  color: var(--muted);
-}
-
-.btn.icon:hover { color: var(--fg); }
-
-/* 隧道区六个操作按钮：统一 90×28，与「立即探测」同规格 */
-.btn.act {
-  width: 90px;
-  padding: 0 6px;
-}
-
-.i {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-input[type="text"] {
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--line-2);
-  border-radius: 8px;
-  background: var(--card);
-  color: var(--fg);
-  font: inherit;
-  font-size: 12.5px;
-  min-width: 0;
-  flex: 1 1 180px;
-  transition: border-color 140ms var(--ease);
-}
-
-input[type="text"]::placeholder { color: var(--muted); }
-input[type="text"]:hover { border-color: var(--fg-2); }
-
-input[type="checkbox"] {
-  width: 14px;
-  height: 14px;
-  accent-color: var(--accent);
-  flex: none;
-  margin: 0;
-}
-
-.url-box {
-  display: flex;
-  align-items: center;
-  min-height: 28px;
-  max-width: 100%;
-  padding: 0 8px;
-  border-radius: 6px;
-  background: var(--pill);
-  font-family: var(--code-font);
-  font-size: 12px;
-  line-height: 28px;
-  word-break: break-all;
-}
-
-/* 开关：28×16 轨道、12×12 拇指、内缩 2px */
-.switch {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  cursor: pointer;
-}
-
-.switch input {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
-}
-
-.switch .track {
-  position: relative;
-  width: 28px;
-  height: 16px;
-  border-radius: 8px;
-  background: var(--line-2);
-  transition: background 160ms var(--ease);
-}
-
-.switch .thumb {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-  transition: transform 160ms var(--ease);
-}
-
-.switch input:checked + .track { background: var(--accent); }
-.switch input:checked + .track .thumb { transform: translateX(12px); }
-.switch input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-/* 分段控件 */
-.seg {
-  display: inline-flex;
-  border: 1px solid var(--line-2);
-  border-radius: 8px;
-  overflow: hidden;
-}
-
-.seg button {
-  height: 28px;
-  padding: 0 12px;
-  border: 0;
-  background: transparent;
-  color: var(--fg-2);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-  transition: background 140ms var(--ease), color 140ms var(--ease);
-}
-
-.seg button + button { border-left: 1px solid var(--line-2); }
-.seg button.on { background: var(--mark); color: var(--accent); font-weight: 600; }
-
-/* 快捷筛选 pill */
-.chip {
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--line-2);
-  border-radius: 13px;
-  background: transparent;
-  color: var(--fg-2);
-  font: inherit;
-  font-size: 11.5px;
-  cursor: pointer;
-  transition: background 140ms var(--ease);
-}
-
-.chip:hover { background: var(--pill); }
-
-.chip.on {
-  background: var(--mark);
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-/* ---------- 隧道 ---------- */
-.tunnel-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 14px;
-  align-items: stretch;
-}
-
-.tunnel-main {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-
-.meta {
-  color: var(--muted);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.field-block { display: flex; flex-direction: column; gap: 6px; }
-
-/* 值 + 操作：两列栅格，值列统一拉伸、操作列固定宽度右对齐 */
-.line {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 212px;
-  gap: 8px;
-  align-items: center;
-}
-
-.line > .url-box {
-  display: block;
-  width: 100%;
-  min-width: 0;
-}
-
-.line input[type="text"] {
-  width: 100%;
-  flex: none;
-}
-
-.line input[readonly] {
-  background: var(--pill);
-  border-color: transparent;
-  color: var(--fg-2);
-  cursor: default;
-}
-
-.line input[readonly]:hover { border-color: transparent; }
-
-.line .acts {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-  flex-wrap: nowrap;
-}
-
-.line .acts.svc-acts {
-  flex-wrap: wrap;
-  row-gap: 6px;
-}
-
-/* QR 落在右侧中段：与操作列留出间距，不压按钮 */
-.qr-wrap {
-  align-self: center;
-  position: relative;
-  z-index: 2;
-}
-
-.qr {
-  padding: 6px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: #ffffff;
-  display: inline-block;
-}
-
-.qr svg { width: 116px; height: 116px; display: block; }
-
-/* ---------- 表格 ---------- */
-.tbl {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12.5px;
-}
-
-#keys-table { table-layout: fixed; }
-
-.tbl th {
-  text-align: left;
-  padding: 5px 8px;
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.tbl td {
-  padding: 9px 8px;
-  border-bottom: 1px solid var(--line);
-  vertical-align: middle;
-}
-
-.tbl tr:last-child td { border-bottom: 0; }
-.tbl td.num, .tbl th.num { text-align: right; font-variant-numeric: tabular-nums; }
-.tbl td.actions { text-align: right; white-space: nowrap; }
-.tbl td.actions .btn { height: 26px; padding: 0 8px; font-size: 11.5px; }
-
-.table-wrap { overflow-x: auto; }
-
-.kname {
-  font-weight: 500;
-  cursor: pointer;
-  border-bottom: 1px dotted var(--line-2);
-}
-
-.kname:hover { color: var(--accent); }
-
-.kicon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  background: var(--pill);
-  color: var(--fg-2);
-  font-size: 12px;
-  font-weight: 600;
-  flex: none;
-}
-
-.kicon.a { background: var(--mark); color: var(--accent); }
-
-/* ---------- 供应商列表 ---------- */
-.filters { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
-
-.mgrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 8px;
-}
-
-.mitem {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--card);
-  cursor: pointer;
-  transition: background 140ms var(--ease), border-color 140ms var(--ease);
-}
-
-.mitem:hover { background: var(--pill); }
-.mitem.sel { border-color: var(--accent); background: var(--sel); }
-
-.mname {
-  flex: 1;
-  min-width: 0;
-  font-size: 12px;
-  line-height: 1.35;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.mname .prov { color: var(--muted); }
-
-.badges { display: inline-flex; gap: 4px; flex: none; }
-
-.btag {
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--pill);
-  color: var(--fg-2);
-  font-family: var(--code-font);
-  font-size: 10px;
-  white-space: nowrap;
-}
-
-.btag.free { background: var(--ok-soft); color: var(--ok); }
-.btag.ctx { background: var(--pill); }
-
-/* ---------- 日志 ---------- */
-.log-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.log-toolbar .spacer { margin-left: auto; }
-
-.stats { display: flex; gap: 22px; margin: 2px 0 12px; flex-wrap: wrap; }
-
-.conc-chart-wrap { margin: 4px 0 10px; }
-.conc-chart { display: block; width: 100%; height: 120px; }
-.conc-chart .conc-area { fill: var(--accent); opacity: .14; pointer-events: none; }
-.conc-chart .conc-line { fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linejoin: round; pointer-events: none; }
-.conc-chart .conc-empty { fill: var(--muted); font-size: 12px; }
-.conc-list { display: flex; flex-direction: column; gap: 6px; }
-.conc-item {
-  display: grid; grid-template-columns: minmax(80px, 1fr) minmax(100px, 1.4fr) minmax(100px, 1.4fr) minmax(80px, 1fr) 56px;
-  gap: 8px; align-items: center; padding: 7px 10px; border: 1px solid var(--line);
-  border-radius: 9px; background: var(--card); font-size: 12px;
-}
-.conc-item .conc-key { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.conc-item .conc-model, .conc-item .conc-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.conc-item .conc-ip { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.conc-item .conc-elapsed { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
-@media (max-width: 640px) {
-  .conc-item { grid-template-columns: 1fr 1fr 48px; }
-  .conc-item .conc-path, .conc-item .conc-ip { display: none; }
-}
-
-.stat b {
-  display: block;
-  font-size: 28px;
-  line-height: 1.1;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-}
-
-.stat span { font-size: 11px; color: var(--muted); }
-
-.log {
-  max-height: 420px;
-  overflow-y: auto;
-  padding-right: 6px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-2) transparent;
-}
-
-.log::-webkit-scrollbar { width: 8px; }
-.log::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 4px; }
-.log::-webkit-scrollbar-track { background: transparent; }
-
-.logrow { padding: 8px 0; border-bottom: 1px solid var(--line); }
-.logrow:last-child { border-bottom: 0; }
-
-.logline {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  flex-wrap: wrap;
-  font-size: 12.5px;
-}
-
-.lt { color: var(--muted); font-variant-numeric: tabular-nums; }
-.lk { font-weight: 600; }
-.lm { font-family: var(--code-font); font-size: 11.5px; }
-.ld { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 11.5px; }
-
-.st { font-weight: 600; font-variant-numeric: tabular-nums; }
-.st.s2 { color: var(--ok); }
-.st.s3 { color: var(--fg-2); }
-.st.s4 { color: var(--warn); }
-.st.s5 { color: var(--danger); }
-
-.logmeta {
-  color: var(--muted);
-  font-size: 11px;
-  margin-top: 3px;
-  word-break: break-all;
-}
+.shortcut:hover { background: var(--card); border-color: color-mix(in srgb, var(--orange) 28%, var(--line)); transform: translateY(-1px); }
+.shortcut:active { transform: scale(0.985); }
+.shortcut-main { flex: 1; min-width: 0; }
+.shortcut-main b { display: block; font-size: 13px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shortcut-main span { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shortcut > .icon { color: var(--muted); }
+
+/* ---------- 账号与自动同步 ---------- */
+.account-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.account-grid > .hint { grid-column: 1 / -1; }
+.account-card { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 20px; background: var(--fill); border: 1px solid var(--line); min-width: 0; }
+.account-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.account-id { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.account-id > div { min-width: 0; }
+.account-id b { display: block; font-size: 14px; font-weight: 690; line-height: 1.35; word-break: break-word; }
+.account-id span { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+.account-line { font-size: 12.5px; color: var(--fg-2); line-height: 1.55; word-break: break-all; }
+.account-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: auto; padding-top: 2px; }
+
+.provider-seg { display: flex; flex-wrap: wrap; gap: 4px; padding: 5px; border-radius: 18px; background: var(--fill); border: 1px solid var(--line); margin-bottom: 14px; }
+.provider-seg button { height: 34px; padding: 0 13px; border: 0; border-radius: 12px; background: transparent; color: var(--fg-2); font: inherit; font-size: 12.5px; font-weight: 620; cursor: pointer; transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease; }
+.provider-seg button:hover { color: var(--fg); }
+.provider-seg button.on { background: var(--card); color: var(--orange-text); box-shadow: 0 2px 8px rgba(20, 20, 24, 0.08), inset 0 0 0 1px var(--line); }
+html[data-theme="dark"] .provider-seg button.on { background: #2d2d33; }
+.prov-form { display: flex; flex-direction: column; gap: 10px; }
+.cap-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.note-strip { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 16px; background: var(--fill); border: 1px solid var(--line); font-size: 12.5px; color: var(--fg-2); line-height: 1.6; }
+.note-strip .icon { color: var(--orange-text); margin-top: 2px; }
+
+/* 动态同步盒（自动填充 / 托管资源 / 通知 / 同步历史） */
+.as-box > h4 { margin: 0 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 16px; font-weight: 720; letter-spacing: -0.01em; }
+.as-box .as-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border-radius: 16px; background: var(--fill); border: 1px solid var(--line); font-size: 12.5px; }
+.as-box .as-row + .as-row { margin-top: 8px; }
+.as-box .as-row > div:first-child { flex: 1; min-width: 220px; }
+.as-box .as-row > span { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.as-box .as-row b { font-size: 13px; font-weight: 650; }
+.as-box .as-row .mono { display: block; margin-top: 3px; font-family: var(--mono); font-size: 12px; color: var(--muted); line-height: 1.55; word-break: break-all; }
+.as-box .as-row > span.mono { display: inline-flex; margin-top: 0; }
+.as-box .as-row .acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.as-box .as-row .btn.act { height: 30px; padding: 0 10px; font-size: 12px; background: var(--card); border-color: var(--line-2); color: var(--fg); }
+.as-box .as-row .btn.act.primary { background: linear-gradient(180deg, var(--orange-hi), var(--orange)); border-color: transparent; color: #fff; }
+.as-box .as-row .btn.act.ghost { background: transparent; border-color: transparent; color: var(--fg-2); }
+.as-pill { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: var(--fill); color: var(--fg-2); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.as-pill.ok { background: var(--green-soft); color: var(--green); }
+.as-pill.warn { background: var(--orange-soft); color: var(--orange-text); }
+.as-pill.danger { background: var(--red-soft); color: var(--red); }
+
+/* 同步规则 */
+.rule-group { padding: 14px 0; border-top: 1px solid var(--line); }
+.rule-group:first-child { border-top: 0; padding-top: 0; }
+.rule-group:last-child { padding-bottom: 0; }
+.rule-title { margin-bottom: 10px; font-size: 13px; font-weight: 680; color: var(--fg); }
+.check-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.check-tile { display: flex; align-items: flex-start; gap: 9px; padding: 11px 12px; border-radius: 14px; background: var(--fill); border: 1px solid var(--line); cursor: pointer; transition: border-color 150ms ease, background 150ms ease; }
+.check-tile:hover { border-color: var(--line-2); }
+.check-tile input { width: 16px; height: 16px; margin: 2px 0 0; flex: none; accent-color: var(--orange); }
+.check-tile b { display: block; font-size: 12.5px; font-weight: 650; }
+.check-tile span { display: block; margin-top: 1px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+.check-line { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--fg-2); cursor: pointer; }
+.check-line > input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--orange); flex: none; }
+
+/* ---------- 折叠详情 ---------- */
+.fold { margin-top: 14px; padding: 13px 15px; border-radius: 16px; background: var(--fill); border: 1px solid var(--line); }
+.fold > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; font-size: 13px; font-weight: 650; color: var(--fg); }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary .icon { color: var(--muted); transition: transform 180ms var(--ease); }
+.fold[open] > summary .icon { transform: rotate(90deg); }
+.fold-body { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+
+/* ---------- 固定密钥 ---------- */
+.key-list { display: flex; flex-direction: column; gap: 10px; }
+.key-card { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; border-radius: 22px; background: var(--fill); border: 1px solid var(--line); min-width: 0; }
+.key-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.key-avatar { width: 44px; height: 44px; border-radius: 15px; flex: none; display: grid; place-items: center; color: #ffffff; font-size: 16px; font-weight: 760; background: linear-gradient(150deg, #ff9540, #ff6100); box-shadow: 0 6px 14px var(--orange-glow); object-fit: cover; overflow: hidden; }
+.key-avatar.blue { background: linear-gradient(150deg, #5aa9ff, #0b7dff); box-shadow: 0 6px 14px rgba(11, 125, 255, 0.22); }
+.key-avatar.kicon { padding: 0; border: 1px solid var(--line); background: var(--card); }
+.key-main { flex: 1; min-width: 170px; }
+.key-name { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 14.5px; font-weight: 700; }
+.kname { cursor: pointer; border-bottom: 1px dotted var(--line-2); }
+.kname:hover { color: var(--orange-text); border-color: var(--orange); }
+.key-sub { margin-top: 3px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+.key-count { text-align: right; flex: none; }
+.key-count b { display: block; font-size: 20px; line-height: 1.2; font-weight: 760; font-variant-numeric: tabular-nums; }
+.key-count span { font-size: 12px; color: var(--muted); }
+.key-bottom { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.key-mask { display: inline-flex; align-items: center; gap: 8px; padding: 7px 11px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); font-family: var(--mono); font-size: 12.5px; color: var(--fg-2); word-break: break-all; }
+.key-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+/* ---------- 供应商列表（模型白名单） ---------- */
+.filter-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+.chip-btn { height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--card); color: var(--fg-2); font: inherit; font-size: 12.5px; font-weight: 620; cursor: pointer; transition: border-color 150ms ease, color 150ms ease, background 150ms ease; }
+.chip-btn:hover { border-color: var(--orange); color: var(--orange-text); }
+.chip-btn.on { background: var(--orange); border-color: transparent; color: #ffffff; }
+.mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(248px, 1fr)); gap: 10px; }
+.model { position: relative; display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 14px; border-radius: 18px; background: var(--fill); border: 1.5px solid transparent; color: var(--fg); text-align: left; font: inherit; cursor: pointer; transition: border-color 160ms ease, background 160ms ease, transform 160ms var(--ease); }
+.model:hover { background: var(--fill-2); transform: translateY(-1px); }
+.model.selected { border-color: var(--orange); background: color-mix(in srgb, var(--orange-soft) 58%, var(--card)); }
+.check-circle { width: 22px; height: 22px; border-radius: 50%; flex: none; margin-top: 1px; display: grid; place-items: center; border: 2px solid var(--line-2); background: var(--card); color: transparent; transition: all 160ms ease; }
+.check-circle .icon { width: 12px; height: 12px; stroke-width: 2.6; }
+.model.selected .check-circle { background: var(--orange); border-color: var(--orange); color: #ffffff; }
+.model-body { flex: 1; min-width: 0; display: block; }
+.model-id { display: block; font-family: var(--mono); font-size: 12.5px; font-weight: 620; line-height: 1.4; word-break: break-all; }
+.model-name { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+.badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.badge { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 7px; background: var(--fill); color: var(--fg-2); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.badge.free { background: var(--green-soft); color: var(--green); }
+.badge.accent { background: var(--orange-soft); color: var(--orange-text); }
+.badge.blue { background: var(--blue-soft); color: var(--blue); }
+
+/* ---------- 局域网共享 ---------- */
+.segmented { display: inline-flex; align-items: center; gap: 2px; padding: 4px; border-radius: 999px; background: var(--fill); border: 1px solid var(--line); }
+.segmented button { height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--fg-2); font: inherit; font-size: 12.5px; font-weight: 620; cursor: pointer; transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease; }
+.segmented button:hover { color: var(--fg); }
+.segmented button.on { background: var(--card); color: var(--orange-text); box-shadow: 0 2px 7px rgba(20, 20, 24, 0.10), inset 0 0 0 1px var(--line); }
+html[data-theme="dark"] .segmented button.on { background: #2d2d33; }
+.lan-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.lan-field-card { padding: 15px 16px; border-radius: 20px; background: var(--fill); border: 1px solid var(--line); min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.lan-field-card .endpoint { flex: none; width: 100%; }
+.lan-field-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12.5px; font-weight: 650; color: var(--fg-2); }
+
+/* ---------- 并发 / 运行与日志 ---------- */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.stats-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.stats-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.stat { padding: 12px 14px; border-radius: 16px; background: var(--fill); border: 1px solid var(--line); min-width: 0; }
+.stat b { display: block; font-size: 23px; line-height: 1.15; font-weight: 760; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stat span { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); }
+
+.chart-wrap { padding: 12px 12px 6px; border-radius: 18px; background: var(--fill); border: 1px solid var(--line); margin-bottom: 12px; }
+.chart, .conc-chart { display: block; width: 100%; height: 132px; }
+.conc-area { fill: var(--orange); opacity: 0.16; pointer-events: none; }
+.conc-line { fill: none; stroke: var(--orange); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 4px 8px var(--orange-glow)); pointer-events: none; }
+.conc-empty { fill: var(--muted); font-size: 12px; font-family: var(--font); }
+
+.conc-list { display: flex; flex-direction: column; gap: 8px; }
+.conc-item { display: grid; grid-template-columns: minmax(96px, 1fr) minmax(140px, 1.4fr) minmax(120px, 1.1fr) minmax(100px, 1fr) 56px; gap: 10px; align-items: center; padding: 11px 13px; border-radius: 14px; background: var(--fill); border: 1px solid var(--line); font-size: 12.5px; }
+.conc-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conc-key, .conc-item .conc-key { font-weight: 650; }
+.conc-model { font-family: var(--mono); font-size: 12px; color: var(--fg-2); }
+.conc-path { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.conc-ip { color: var(--muted); }
+.conc-elapsed { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+
+.log-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.log-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.filter-input { flex: 0 1 126px; min-width: 104px; }
+.filter-input.wide { flex: 1 1 150px; }
+.log-scroll { display: flex; flex-direction: column; gap: 8px; max-height: 420px; overflow-y: auto; padding-right: 4px; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.log-scroll::-webkit-scrollbar { width: 8px; }
+.log-scroll::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 4px; }
+.logrow { padding: 12px 14px; border-radius: 16px; background: var(--fill); border: 1px solid transparent; transition: border-color 150ms ease, background 150ms ease; }
+.logrow:hover { border-color: var(--line-2); background: var(--fill-2); }
+.logline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.lt { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.lk { font-weight: 650; }
+.lm { font-family: var(--mono); font-size: 12px; color: var(--fg-2); word-break: break-all; }
+.ld { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.st { display: inline-flex; align-items: center; justify-content: center; height: 22px; padding: 0 8px; border-radius: 7px; background: var(--fill-2); color: var(--fg-2); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.st.s2 { background: var(--green-soft); color: var(--green); }
+.st.s3 { background: var(--fill-2); color: var(--fg-2); }
+.st.s4 { background: var(--orange-soft); color: var(--orange-text); }
+.st.s5 { background: var(--red-soft); color: var(--red); }
+.logmeta { margin-top: 4px; font-size: 12px; color: var(--muted); line-height: 1.5; word-break: break-all; }
+
+/* ---------- 高级工具 ---------- */
+.adv-intro { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 2px 2px 14px; }
+.adv-intro p { font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+.adv-stack { display: flex; flex-direction: column; gap: 16px; }
+.adv-stack .card { margin-bottom: 0; }
+.pre-box { margin: 12px 0 0; padding: 12px 14px; border-radius: 14px; background: var(--fill); border: 1px solid var(--line); font-family: var(--mono); font-size: 12px; line-height: 1.65; color: var(--fg-2); white-space: pre-wrap; word-break: break-word; overflow-x: auto; }
 
 /* ---------- 弹窗 / Toast ---------- */
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  background: rgba(0, 0, 0, 0.38);
-}
+.modal-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 20px; background: rgba(12, 12, 16, 0.42); backdrop-filter: blur(14px); animation: fadeIn 180ms ease; }
+.modal { width: min(520px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; padding: 26px; border-radius: 28px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow-float); animation: pop 220ms var(--ease); }
+.modal.wide { width: min(660px, 100%); }
+.modal-icon { width: 44px; height: 44px; border-radius: 15px; display: grid; place-items: center; background: var(--orange-soft); color: var(--orange-text); margin-bottom: 13px; }
+.modal-icon.danger { background: var(--red-soft); color: var(--red); }
+.modal h3 { margin: 0 0 8px; font-size: 19px; font-weight: 740; letter-spacing: -0.015em; line-height: 1.35; }
+.modal p { margin: 0; font-size: 13px; line-height: 1.65; color: var(--fg-2); }
+.secret-box { margin: 16px 0 12px; padding: 14px 16px; border-radius: 16px; background: var(--orange-soft); border: 1px dashed color-mix(in srgb, var(--orange) 42%, transparent); font-family: var(--mono); font-size: 13px; line-height: 1.6; color: var(--orange-text); word-break: break-all; user-select: all; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 20px; }
+.limit-list { margin: 12px 0 0; padding-left: 20px; color: var(--fg-2); font-size: 12.5px; line-height: 1.8; }
+.cf-progress { height: 8px; margin: 14px 0 10px; border-radius: 999px; background: var(--fill); overflow: hidden; }
+.cf-progress span { display: block; width: 0; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--orange-hi), var(--orange)); transition: width 200ms var(--ease); }
+.cf-meta { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; word-break: break-all; }
+.field-block { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; min-width: 0; }
 
-.modal-backdrop[hidden] { display: none; }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pop { from { opacity: 0; transform: translateY(10px) scale(0.97); } to { opacity: 1; transform: none; } }
 
-.modal {
-  width: min(560px, 100%);
-  padding: 18px 20px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--pop-bg);
-  box-shadow: var(--shadow);
-}
-
-.modal h3 { font-size: 15px; font-weight: 600; margin-bottom: 6px; }
-
-.secret-box {
-  margin: 12px 0;
-  padding: 10px 12px;
-  border: 1px dashed var(--line-2);
-  border-radius: 8px;
-  background: var(--pill);
-  font-family: var(--code-font);
-  font-size: 12.5px;
-  line-height: 1.7;
-  word-break: break-all;
-}
-
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-/* hidden 属性是 UA 样式，会被上面的 display:flex / .btn 的 display 覆盖 */
-.modal-actions[hidden], .btn[hidden] { display: none; }
-
-.limit-list {
-  margin: 10px 0 0;
-  padding-left: 20px;
-  color: var(--fg-2);
-  font-size: 12px;
-  line-height: 1.8;
-}
-
-.toast {
-  position: fixed;
-  left: 50%;
-  bottom: 24px;
-  z-index: 50;
-  max-width: 80%;
-  padding: 8px 14px;
-  border-radius: 10px;
-  background: rgba(24, 24, 32, 0.92);
-  color: #ffffff;
-  font-size: 12.5px;
-  word-break: break-all;
-  opacity: 0;
-  pointer-events: none;
-  transform: translate(-50%, 8px);
-  transition: opacity 160ms var(--ease), transform 160ms var(--ease);
-}
-
+.toast { position: fixed; left: 50%; bottom: 26px; z-index: 120; transform: translate(-50%, 12px); max-width: calc(100vw - 32px); padding: 11px 18px; border-radius: 999px; background: rgba(24, 24, 28, 0.88); color: #ffffff; border: 1px solid rgba(255, 255, 255, 0.10); backdrop-filter: blur(16px); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.24); font-size: 13px; font-weight: 600; text-align: center; word-break: break-word; opacity: 0; pointer-events: none; transition: opacity 180ms ease, transform 180ms var(--ease); }
+html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-color: rgba(255, 255, 255, 0.12); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
-.foot {
-  margin-top: 18px;
-  text-align: center;
-  color: var(--muted);
-  font-size: 11px;
-}
-
 /* ---------- 响应式 ---------- */
+@media (max-width: 980px) {
+  .hero { grid-template-columns: 1fr; gap: 18px; }
+  .qr-card { flex-direction: row; justify-content: flex-start; gap: 14px; padding: 12px 16px; }
+  .qr-box { width: 106px; height: 106px; flex: none; padding: 8px; border-radius: 14px; }
+  .qr-caption { text-align: left; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bento-2, .bento-2.wide-left { grid-template-columns: 1fr; }
+  .shortcut-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .account-grid, .lan-grid { grid-template-columns: 1fr; }
+  .stats-5, .stats-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .conc-item { grid-template-columns: minmax(90px, 1fr) minmax(120px, 1.2fr) minmax(80px, 1fr) 48px; }
+  .conc-item .conc-path { display: none; }
+}
 @media (max-width: 720px) {
-  .tunnel-grid { grid-template-columns: 1fr; }
-  .tunnel-main { padding-right: 0; }
-  .qr-wrap { position: static; justify-self: center; }
-  .line { grid-template-columns: 1fr; }
-  .line .acts { justify-content: flex-end; }
-  .card > .row { justify-content: flex-end; }
-  .top-actions { margin-left: 0; width: 100%; }
-  .stats { gap: 16px; }
-  .stat b { font-size: 24px; }
+  .wrap { padding: 0 14px 24px; }
+  .brand-row { padding: 16px 0 14px; }
+  .brand h1 { font-size: 21px; }
+  .hero { padding: 20px 18px; border-radius: 26px; }
+  .hero h2 { font-size: 23px; }
+  .card { padding: 19px 16px; border-radius: 24px; }
+  .subpanel { padding: 14px; border-radius: 18px; }
+  .card-head { margin-bottom: 14px; }
+  .tabs-wrap { top: 8px; }
+  .tabs { width: 100%; }
+  .tab { height: 36px; padding: 0 12px; font-size: 12.5px; }
+  .endpoint-line { align-items: stretch; }
+  .action-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .check-grid { grid-template-columns: 1fr; }
+  .stats-5, .stats-6, .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stat b { font-size: 20px; }
+  .filter-input, .filter-input.wide { flex: 1 1 140px; }
+  .modal { padding: 22px 20px; border-radius: 24px; }
+  .conc-item { grid-template-columns: 1fr auto; }
+  .conc-item .conc-model, .conc-item .conc-ip, .conc-item .conc-path { display: none; }
+  .grid-2, .grid-3 { grid-template-columns: 1fr; }
 }
-
 @media (max-width: 480px) {
-  .wrap { padding: 14px 10px 28px; }
-  .card { padding: 12px 12px 10px; }
-  .tbl th:nth-child(1), .tbl td:nth-child(1) { display: none; }
-  .tbl td.actions .btn { padding: 0 6px; }
-  .logline { gap: 6px; }
+  .tiles { gap: 10px; }
+  .tile { padding: 14px; border-radius: 20px; }
+  .tile-title { font-size: 14px; }
+  .shortcut-grid { grid-template-columns: 1fr; }
+  .key-top { align-items: flex-start; }
+  .key-count { text-align: left; display: flex; align-items: baseline; gap: 5px; }
+  .key-count b { font-size: 18px; }
+  .mgrid { grid-template-columns: 1fr; }
+  .top-actions { width: 100%; }
+  .top-actions .btn:not(.icon) { flex: 1; }
 }
-
-.as-accounts { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
-.as-account { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
-.as-account-main { min-width: 0; }
-.as-account-main b { display: block; font-size: 13px; }
-.as-account-main span { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; word-break: break-all; }
-.as-connect-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
-.as-box { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); font-size: 12px; line-height: 1.65; }
-.as-box h4 { margin: 0 0 6px; font-size: 12.5px; }
-.as-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px dashed var(--line); flex-wrap: wrap; }
-.as-row:last-child { border-bottom: 0; }
-.as-row .mono { font-family: var(--code-font); font-size: 11.5px; word-break: break-all; }
-.as-pill { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 10.5px; font-weight: 650; background: var(--pill); }
-.as-pill.ok { background: var(--ok-soft); color: var(--ok); }
-.as-pill.warn { background: var(--warn-soft); color: var(--warn); }
-.as-pill.danger { background: var(--danger-soft); color: var(--danger); }
-.tag.ok { background: var(--ok-soft); color: var(--ok); }
-.tag.warn { background: var(--warn-soft); color: var(--warn); }
-.tag.danger { background: var(--danger-soft); color: var(--danger); }
-.as-rules { margin-top: 8px; }
-
 @media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; animation: none !important; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="wrap" id="panel-shell">
 
-  <header class="top">
-    <img class="logo" src="/icon.png" alt="Portal Hub 图标">
-    <div class="titles">
-      <h1>鹊枢</h1>
-      <div class="sub">magpie-portal-hub · 本地服务隧道枢纽</div>
+  <!-- 顶栏 -->
+  <header class="brand-row">
+    <div class="brand">
+      <img class="logo" src="/icon.png" alt="Portal Hub 图标">
+      <div>
+        <h1>鹊枢</h1>
+        <div class="sub">magpie-portal-hub · 本地服务隧道枢纽</div>
+      </div>
     </div>
     <div class="top-actions">
-      <span class="badge" id="runBadge"><i class="dot" id="runDot"></i><span id="runText">运行中</span></span>
-      <button class="btn ghost" id="cfgExport" type="button" title="导出脱敏配置">导出配置</button>
-      <button class="btn ghost" id="cfgImport" type="button" title="导入配置">导入配置</button>
+      <span class="badge ok" id="runBadge"><i class="dot" id="runDot"></i><span id="runText">读取中…</span></span>
+      <button class="btn ghost sm" id="cfgExport" type="button" title="导出脱敏配置"><svg class="icon sm"><use href="#i-download"/></svg>导出配置</button>
+      <button class="btn ghost sm" id="cfgImport" type="button" title="导入配置"><svg class="icon sm"><use href="#i-upload"/></svg>导入配置</button>
       <input type="file" id="cfgFile" accept=".json,application/json" hidden>
-      <button class="btn ghost icon" id="themeBtn" type="button" aria-label="切换主题" title="切换主题">
-        <svg class="i" aria-hidden="true"><use href="#i-theme"></use></svg>
+      <button class="btn icon ghost" id="themeBtn" type="button" aria-label="切换主题" title="切换主题">
+        <svg class="icon theme-icon-moon"><use href="#i-moon"/></svg>
+        <svg class="icon theme-icon-sun"><use href="#i-sun"/></svg>
       </button>
     </div>
   </header>
 
+  <!-- cloudflared 缺失提示 -->
   <div class="notice" id="cfNotice" hidden>
     <div class="notice-main">
-      <strong>未检测到 cloudflared</strong>
-      <p>临时隧道需要 cloudflared。可以改用永久域名，或在这里一键安装（自动下载并部署，约 56 MB）。</p>
+      <span class="notice-icon"><svg class="icon lg"><use href="#i-cloud"/></svg></span>
+      <div class="notice-text">
+        <strong>未检测到 cloudflared</strong>
+        <p>临时隧道需要 cloudflared。可以改用永久域名，或在这里一键安装（自动下载并部署，约 56 MB）。</p>
+      </div>
     </div>
     <div class="notice-actions">
-      <button class="btn" type="button" id="cfUseDomain">使用永久域名</button>
-      <button class="btn primary" type="button" id="cfInstall">一键安装 cloudflared</button>
+      <button class="btn outline sm" id="cfUseDomain" type="button">使用永久域名</button>
+      <button class="btn primary sm" id="cfInstall" type="button"><svg class="icon sm"><use href="#i-download"/></svg>一键安装 cloudflared</button>
     </div>
   </div>
 
+  <!-- cloudflared 更新提示 -->
   <div class="notice" id="cfUpdateNotice" hidden>
     <div class="notice-main">
-      <strong id="cfUpdateTitle">cloudflared 有新版本</strong>
-      <p id="cfUpdateBody"></p>
+      <span class="notice-icon"><svg class="icon lg"><use href="#i-cloud"/></svg></span>
+      <div class="notice-text">
+        <strong id="cfUpdateTitle">cloudflared 有新版本</strong>
+        <p id="cfUpdateBody"></p>
+      </div>
     </div>
     <div class="notice-actions">
-      <button class="btn primary" type="button" id="cfUpdateBtn">更新 cloudflared</button>
+      <button class="btn primary sm" id="cfUpdateBtn" type="button">更新 cloudflared</button>
+      <button class="btn icon ghost sm" type="button" data-dismiss="cfUpdateNotice" aria-label="忽略本次提示" title="忽略"><svg class="icon"><use href="#i-x"/></svg></button>
     </div>
+  </div>
+
+  <!-- Hero 总览 -->
+  <section class="hero" aria-labelledby="h-tunnel">
+    <div class="hero-left">
+      <div class="hero-badges">
+        <span class="pill ok" id="hero-state-pill"><i class="dot pulse" id="t-dot"></i><span id="hero-state-text">读取中…</span></span>
+        <span class="pill" id="tunnelModeTag">临时隧道</span>
+        <span class="pill" id="hero-proxy-pill">反代 —</span>
+      </div>
+      <h2 id="h-tunnel"><span id="hero-title-a">正在读取</span><span class="accent-text" id="hero-title-b">网关状态…</span></h2>
+      <div class="hero-meta" id="t-meta">…</div>
+      <div class="hero-urls">
+        <div class="endpoint-block">
+          <div class="endpoint-label">隧道地址</div>
+          <div class="endpoint-line line">
+            <div class="endpoint">
+              <svg class="icon"><use href="#i-link"/></svg>
+              <span class="endpoint-url" id="t-url">…</span>
+            </div>
+            <button class="btn tonal sm" type="button" data-copy data-copy-target="t-url"><svg class="icon sm"><use href="#i-copy"/></svg>复制地址</button>
+            <button class="btn primary" type="button" id="t-probe"><svg class="icon"><use href="#i-probe"/></svg>立即探测</button>
+          </div>
+        </div>
+        <div class="endpoint-block">
+          <div class="endpoint-label">调用地址（OpenAI 兼容）</div>
+          <div class="endpoint-line line">
+            <div class="endpoint">
+              <svg class="icon"><use href="#i-zap"/></svg>
+              <span class="endpoint-url" id="t-base">…</span>
+            </div>
+            <button class="btn outline sm" type="button" data-copy data-copy-target="t-base"><svg class="icon sm"><use href="#i-copy"/></svg>复制地址</button>
+            <button class="btn ghost sm" type="button" data-refresh="probe"><svg class="icon sm"><use href="#i-reload"/></svg>刷新地址</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="qr-card" id="t-qr-wrap">
+      <div class="qr-box" id="t-qr" aria-label="隧道地址二维码"></div>
+      <div class="qr-caption">扫码填入调用地址<small>/v1 · 本机生成</small></div>
+    </div>
+  </section>
+
+  <!-- 悬浮胶囊页签 -->
+  <div class="tabs-wrap">
+    <nav class="tabs" id="panel-tabs" role="tablist" aria-label="本地面板分区">
+      <button class="tab on" type="button" role="tab" aria-selected="true" data-tab="overview"><svg class="icon"><use href="#i-grid"/></svg>概览</button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="sync"><svg class="icon"><use href="#i-sync"/></svg>账号与同步<span class="count" id="tab-sync-count" hidden></span></button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="keys"><svg class="icon"><use href="#i-key"/></svg>密钥<span class="count" id="tab-keys-count" hidden></span></button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="models"><svg class="icon"><use href="#i-chip"/></svg>模型<span class="count" id="tab-models-count" hidden></span></button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="lan"><svg class="icon"><use href="#i-wifi"/></svg>局域网</button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="monitor"><svg class="icon"><use href="#i-activity"/></svg>运行与日志</button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="advanced"><svg class="icon"><use href="#i-sliders"/></svg>高级工具</button>
+    </nav>
   </div>
 
   <main>
-
-    <!-- ① 隧道 -->
-    <section class="card" aria-labelledby="h-tunnel">
-      <div class="card-head">
-        <h2 id="h-tunnel"><i class="dot" id="t-dot"></i>隧道</h2>
-        <span class="tag" id="tunnelModeTag">临时隧道</span>
-      </div>
-
-      <div class="tunnel-grid">
-        <div class="tunnel-main">
-          <div class="meta" id="t-meta">…</div>
-
-          <div class="line">
-            <span class="url-box" id="t-url">…</span>
-            <div class="acts">
-              <button class="btn act" type="button" data-copy>
-                <svg class="i" aria-hidden="true"><use href="#i-copy"></use></svg>复制地址
-              </button>
-              <button class="btn act" type="button" id="t-probe">
-                <svg class="i" aria-hidden="true"><use href="#i-probe"></use></svg>立即探测
-              </button>
-            </div>
-          </div>
-
-          <div class="field-block">
-            <span class="label">调用地址（OpenAI 兼容）</span>
-            <div class="line">
-              <span class="url-box" id="t-base">…</span>
-              <div class="acts">
-                <button class="btn act" type="button" data-copy>
-                  <svg class="i" aria-hidden="true"><use href="#i-copy"></use></svg>复制地址
-                </button>
-                <button class="btn act" type="button" data-refresh="probe">
-                  <svg class="i" aria-hidden="true"><use href="#i-reload"></use></svg>刷新地址
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div class="field-block">
-            <span class="label">永久域名（留空则用临时隧道）</span>
-            <div class="line">
-              <input type="text" id="pd-input" placeholder="https://your-domain.com" aria-label="永久域名">
-              <div class="acts">
-                <button class="btn act" type="button" id="pd-save">启用永久隧道</button>
-                <button class="btn act" type="button" id="pd-clear">改用临时隧道</button>
-                <button class="btn act" type="button" id="pd-check">检查配置</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="field-block" id="svc-block">
-            <span class="label">本地 cloudflared 服务</span>
-            <div class="line">
-              <span class="url-box" id="svc-status">检测中…</span>
-              <div class="acts svc-acts">
-                <button class="btn act" type="button" id="svc-start">启动</button>
-                <button class="btn act" type="button" id="svc-stop">停止</button>
-                <button class="btn act" type="button" id="svc-restart">重启</button>
-                <button class="btn act" type="button" id="svc-repair">修复服务</button>
-              </div>
-            </div>
-            <label class="hint" style="display:flex;align-items:center;gap:6px">
-              <input type="checkbox" id="svc-auto"> 自动维护（异常时尝试拉起/重启服务，不自动弹 UAC）
-            </label>
-            <span class="hint" id="svc-hint">…</span>
-            <label class="hint" style="display:flex;align-items:center;gap:6px">
-              <input type="checkbox" id="awake-on"> 防休眠（阻止熄屏 / Modern Standby；锁屏时也保持亮屏不熄屏，避免隧道断开 530）
-            </label>
-            <span class="hint" id="awake-hint">…</span>
-          </div>
-
-          <div class="field-block" id="ingress-block">
-            <span class="label">多入口 Ingress 管理（主域名之外的备用域名 / 自定义主机名 / 本地端口分流）</span>
-            <div class="line">
-              <span class="hint" id="ingress-status">读取中…</span>
-              <div class="acts">
-                <button class="btn act" type="button" id="ing-apply">保存并同步</button>
-              </div>
-            </div>
-            <textarea class="input" id="ing-rules" rows="3" style="width:100%;margin-top:6px;font-family:var(--code-font);font-size:12px" placeholder="每行一条：hostname=service 或 hostname|service（例如 api.cf.example.com=http://127.0.0.1:3486）"></textarea>
-            <div class="hint" id="ing-security" style="margin-top:4px"></div>
-          </div>
-
-          <div class="field-block" id="diagnose-block">
-            <span class="label">网络与安全诊断（代理环境 / Clash 规则 / 多入口体检 / 错误归因）</span>
-            <div class="line">
-              <span class="hint" id="diag-summary">点击运行诊断</span>
-              <div class="acts">
-                <button class="btn act" type="button" id="diag-run">运行诊断</button>
-              </div>
-            </div>
-            <div class="hint" id="diag-detail" style="margin-top:4px"></div>
-          </div>
-
-          <div class="field-block" id="client-edge-block">
-            <span class="label">客户端入口优选与多入口测速（443 端口 TLS/TTFB 扫描 + 多入口对比）</span>
-            <div class="line">
-              <input type="text" id="ce-host" placeholder="目标域名（如 api.cf.example.com）" aria-label="客户端优选域名">
-              <div class="acts">
-                <button class="btn act" type="button" id="ce-scan">扫描优选 IP</button>
-                <button class="btn act" type="button" id="ce-save">保存优选 IP</button>
-                <button class="btn act" type="button" id="ce-check">巡检优选</button>
-              </div>
-            </div>
-            <div class="line" style="margin-top:6px">
-              <input type="text" id="ce-ips" placeholder="优选 IP（逗号分隔，留空使用扫描前3名）" aria-label="优选 IP 列表">
-              <div class="acts">
-                <button class="btn act" type="button" id="ce-bench">多入口对比测速</button>
-              </div>
-            </div>
-            <div class="hint" id="ce-status" style="margin-top:4px">尚未扫描客户端入口优选 IP</div>
-            <div class="hint" id="ce-result" style="margin-top:4px"></div>
-          </div>
-
-          <div class="field-block" id="autostart-block">
-            <span class="label">开机自启体检与 Named Tunnel CLI 引导</span>
-            <div class="line">
-              <span class="hint" id="autostart-status">尚未体检</span>
-              <div class="acts">
-                <button class="btn act" type="button" id="autostart-run">自启体检</button>
-                <button class="btn act" type="button" id="cli-guide-btn">查看 CLI 步骤</button>
-              </div>
-            </div>
-            <pre id="cli-guide-box" style="display:none;white-space:pre-wrap;font-size:11px;background:var(--pill);padding:8px;border-radius:8px;margin-top:6px"></pre>
-          </div>
-
-          <div class="field-block" id="pinggy-block">
-            <span class="label">Pinggy 免安装临时验证隧道（SSH 60 分钟临时地址，指向反代 3486）</span>
-            <div class="line">
-              <span class="hint" id="pinggy-status">未启动</span>
-              <div class="acts">
-                <button class="btn act" type="button" id="pinggy-start">启动临时隧道</button>
-                <button class="btn act" type="button" id="pinggy-stop">停止</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="field-block">
-            <span class="label">实验隧道</span>
-            <div class="line">
-              <span class="hint">经 Gradio 公共中继（gradio.live），地址随机、约1周失效、可能被限流，仅作临时备用。</span>
-              <div class="acts">
-                <button class="btn" type="button" id="gradioToggle">启用 Gradio 隧道</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="qr-wrap" id="t-qr-wrap">
-          <div class="qr" id="t-qr" aria-label="隧道地址二维码"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ①.5 账号与自动同步（v3.2.0） -->
-    <section class="card" aria-labelledby="h-accounts-sync" id="accounts-sync-card">
-      <div class="card-head">
-        <h2 id="h-accounts-sync">账号与自动同步</h2>
-        <span class="tag" id="as-status-tag">未连接</span>
-      </div>
-      <p class="hint" style="margin:0 0 10px">登录 Cloudflare 与 ClouDNS 后自动填充域名、隧道与优选 IP，并持续同步 DNS 解析；<b>登录凭据只保存在本机 ~/.config/magpie/portal-hub-accounts.json（0600），不上传云端、不保存云端配置备份。</b></p>
-      <label class="hint" style="display:inline-flex;align-items:center;gap:6px;margin:0 0 8px"><input type="checkbox" id="as-add-new"> 连接时追加为新账号（不覆盖同服务商已有账号，支持多账号 / 多 zone 绑定）</label>
-      <div id="as-accounts" class="as-accounts"></div>
-      <div class="as-connect-grid">
-        <div class="field-block">
-          <span class="label">登录 Cloudflare（最小权限 API Token）</span>
-          <div class="line" style="flex-wrap:wrap;gap:6px">
-            <input class="input mono" id="as-cf-token" type="password" placeholder="粘贴最小权限 API Token" aria-label="Cloudflare API Token" style="flex:1;min-width:220px">
-            <button class="btn act primary" type="button" id="as-cf-save">连接 Cloudflare</button>
-          </div>
-          <span class="hint">权限：Zone:Read、DNS:Edit、Cloudflare Tunnel:Edit、SSL and Certificates:Edit（启用优选时）</span>
-        </div>
-        <div class="field-block">
-          <span class="label">登录 ClouDNS（主账号 / 子账号 API 凭据）</span>
-          <div class="line" style="flex-wrap:wrap;gap:6px">
-            <select class="input" id="as-cd-type" style="width:120px" aria-label="ClouDNS 凭据类型"><option value="main">主账号</option><option value="sub">子账号</option></select>
-            <input class="input mono" id="as-cd-id" type="password" placeholder="auth-id / sub-auth-id" aria-label="ClouDNS auth-id" style="flex:1;min-width:150px">
-            <input class="input" id="as-cd-pass" type="password" placeholder="API 密码" aria-label="ClouDNS API 密码" style="flex:1;min-width:140px">
-            <button class="btn act" type="button" id="as-cd-save">连接 ClouDNS</button>
-          </div>
-          <span class="hint">凭据仅提交到本机 127.0.0.1 面板，不会经过 Magpie 页面或上传云端。</span>
-        </div>
-        <div class="field-block">
-          <span class="label">登录 DNSPod（API Token，格式 ID,Token；P1 可选 DNS 服务商）</span>
-          <div class="line" style="flex-wrap:wrap;gap:6px">
-            <input class="input mono" id="as-dp-token" type="password" placeholder="API Token（ID,Token）" aria-label="DNSPod API Token" style="flex:1;min-width:220px">
-            <button class="btn act" type="button" id="as-dp-save">连接 DNSPod</button>
-          </div>
-          <span class="hint">DNSPod 免费版最低 TTL 600 秒（同步时自动钳制）；凭据仅保存在本机配置文件。</span>
-        </div>
-        <div class="field-block">
-          <span class="label">登录阿里云 DNS（RAM AccessKey；P1 可选 DNS 服务商）</span>
-          <div class="line" style="flex-wrap:wrap;gap:6px">
-            <input class="input mono" id="as-ali-id" type="password" placeholder="AccessKey ID" aria-label="阿里云 AccessKey ID" style="flex:1;min-width:160px">
-            <input class="input" id="as-ali-secret" type="password" placeholder="AccessKey Secret" aria-label="阿里云 AccessKey Secret" style="flex:1;min-width:180px">
-            <button class="btn act" type="button" id="as-ali-save">连接阿里云 DNS</button>
-          </div>
-          <span class="hint">需要云解析 DNS 读写权限（最低 TTL 600 秒）；凭据仅保存在本机配置文件。</span>
-        </div>
-        <div class="field-block">
-          <span class="label">登录 DigitalOcean DNS（Personal Access Token；P2 扩展 DNS 服务商）</span>
-          <div class="line" style="flex-wrap:wrap;gap:6px">
-            <input class="input mono" id="as-do-token" type="password" placeholder="Personal Access Token" aria-label="DigitalOcean Token" style="flex:1;min-width:220px">
-            <button class="btn act" type="button" id="as-do-save">连接 DigitalOcean</button>
-          </div>
-          <span class="hint">需要 read/write 权限；最低 TTL 30 秒；凭据仅保存在本机配置文件。</span>
-        </div>
-      </div>
-      <div class="line" style="flex-wrap:wrap;gap:6px;margin-top:8px">
-        <button class="btn act" type="button" id="as-discover">预览自动填充</button>
-        <button class="btn act primary" type="button" id="as-run">立即同步</button>
-        <button class="btn act" type="button" id="as-save-rules">保存同步设置</button>
-        <button class="btn act" type="button" id="as-topology">导出拓扑 / 排障文档</button>
-        <span class="hint" id="as-sync-meta">尚未同步</span>
-      </div>
-      <div id="as-autofill-box" class="as-box" hidden></div>
-      <div id="as-resources" class="as-box" hidden></div>
-      <div id="as-notifications" class="as-box" hidden></div>
-      <div id="as-history" class="as-box" hidden></div>
-      <div class="as-rules">
-        <div class="line" style="flex-wrap:wrap;gap:12px;margin-top:8px">
-          <label class="hint"><input type="checkbox" id="as-enabled"> 自动同步总开关</label>
-          <label class="hint"><input type="checkbox" id="as-notify-mode"> 仅提示模式（不自动写入）</label>
-          <label class="hint"><input type="checkbox" id="as-auto-refresh"> 巡检发现更优 IP 自动刷新</label>
-          <label class="hint">巡检间隔 <select class="input" id="as-interval" style="height:30px;width:auto;padding:0 8px"><option value="60">1 分钟</option><option value="300">5 分钟</option><option value="900">15 分钟</option><option value="1800">30 分钟</option><option value="3600">60 分钟</option></select></label>
-        </div>
-        <div class="line" style="flex-wrap:wrap;gap:12px;margin-top:6px">
-          <label class="hint"><input type="checkbox" id="as-scope-primary"> 主域名解析</label>
-          <label class="hint"><input type="checkbox" id="as-scope-ingress"> 多入口 ingress</label>
-          <label class="hint"><input type="checkbox" id="as-scope-saas"> Cloudflare for SaaS</label>
-          <label class="hint"><input type="checkbox" id="as-scope-ip"> 优选 IP → DNS</label>
-          <label class="hint"><input type="checkbox" id="as-af-login"> 登录后自动发现并填充</label>
-          <label class="hint"><input type="checkbox" id="as-af-adopt"> 匹配记录自动标记为 Hub 托管</label>
-        </div>
-        <div class="line" style="flex-wrap:wrap;gap:12px;margin-top:6px">
-          <label class="hint"><input type="checkbox" id="as-window-enabled"> 启用同步窗口</label>
-          <label class="hint">开始 <input class="input mono" id="as-window-start" type="time" value="00:00" style="height:30px;width:auto;padding:0 8px"></label>
-          <label class="hint">结束 <input class="input mono" id="as-window-end" type="time" value="23:59" style="height:30px;width:auto;padding:0 8px"></label>
-          <label class="hint">写入限速间隔(ms) <input class="input mono" id="as-write-gap" type="number" min="0" max="5000" step="10" value="60" style="height:30px;width:84px;padding:0 8px"></label>
-        </div>
-      </div>
-    </section>
-
-    <!-- ② 固定密钥 -->
-    <section class="card" aria-labelledby="h-keys">
-      <div class="card-head">
-        <h2 id="h-keys">固定密钥</h2>
-        <span class="muted" style="font-size:11px">每个密钥=一个客户端身份</span>
-      </div>
-
-      <div class="row" style="margin-bottom:10px">
-        <input type="text" id="k-name" placeholder="新客户端名称（如 手机 / DSH）" aria-label="新客户端名称">
-        <button class="btn primary" type="button" id="k-create">
-          <svg class="i" aria-hidden="true"><use href="#i-key"></use></svg>签发新密钥
+    <!-- ============ 概览 ============ -->
+    <div class="panel" data-panel="overview" role="tabpanel">
+      <div class="tiles" aria-label="关键状态速览">
+        <button class="tile" type="button" data-goto="overview" data-scroll="service-card">
+          <div class="tile-top"><span class="orb orange"><svg class="icon lg"><use href="#i-server"/></svg></span><span class="pill sm" id="tile-proxy-pill">读取中…</span></div>
+          <div><div class="tile-title">反代服务</div><div class="tile-sub" id="tile-proxy-sub">读取反代状态…</div></div>
+        </button>
+        <button class="tile" type="button" data-goto="overview" data-scroll="service-card">
+          <div class="tile-top"><span class="orb blue"><svg class="icon lg"><use href="#i-cloud"/></svg></span><span class="pill sm" id="tile-svc-pill">检测中…</span></div>
+          <div><div class="tile-title">cloudflared 服务</div><div class="tile-sub" id="tile-svc-sub">读取服务状态…</div></div>
+        </button>
+        <button class="tile" type="button" data-goto="overview" data-scroll="automation-card">
+          <div class="tile-top"><span class="orb purple"><svg class="icon lg"><use href="#i-moon"/></svg></span><span class="pill sm" id="tile-awake-pill">检测中…</span></div>
+          <div><div class="tile-title">防休眠保活</div><div class="tile-sub" id="tile-awake-sub">读取保活状态…</div></div>
+        </button>
+        <button class="tile" type="button" data-goto="sync">
+          <div class="tile-top"><span class="orb green"><svg class="icon lg"><use href="#i-sync"/></svg></span><span class="pill sm" id="tile-sync-pill">读取中…</span></div>
+          <div><div class="tile-title">账号与自动同步</div><div class="tile-sub" id="tile-sync-sub">读取同步状态…</div></div>
         </button>
       </div>
 
-      <p class="hint" style="margin-bottom:8px">密钥列表默认只显示头尾掩码，可点击「查看」临时显示明文；重新生成会使旧密钥立即失效。</p>
-
-      <div class="table-wrap">
-        <table class="tbl" id="keys-table">
-          <thead>
-            <tr>
-              <th style="width:38px"></th>
-              <th style="width:22%">名称</th>
-              <th style="width:40%">密钥</th>
-              <th class="num" style="width:64px">调用</th>
-              <th class="actions" style="width:280px"></th>
-            </tr>
-          </thead>
-          <tbody id="keys"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- ③ 供应商列表 -->
-    <section class="card" aria-labelledby="h-models">
-      <div class="card-head">
-        <h2 id="h-models">供应商列表</h2>
-        <span class="spacer"></span>
-        <label class="row" style="gap:6px;cursor:pointer">
-          <span class="muted" style="font-size:11px">强制白名单</span>
-          <span class="switch">
-            <input type="checkbox" id="enforce" aria-label="强制白名单">
-            <span class="track"><span class="thumb"></span></span>
-          </span>
-        </label>
-        <button class="btn primary" type="button" id="m-save">保存</button>
-        <span class="muted" id="m-msg" style="font-size:11px"></span>
-      </div>
-
-      <p class="hint" style="margin-bottom:6px">
-        勾选允许外部调用的模型，未勾选的请求会被反代直接拒绝（403）。
-        Magpie 供应商卡片中的「只允许免费模型 / 只允许路由组」会在此基础上进一步收窄。
-        列表显示完整 provider/model ID，客户端配置时直接照抄。
-      </p>
-
-      <div class="filters">
-        <button class="chip" type="button" data-mf="all">全选</button>
-        <button class="chip" type="button" data-mf="none">全不选</button>
-        <button class="chip" type="button" data-mf="free">只选免费</button>
-        <button class="chip" type="button" id="m-only">仅所选</button>
-        <button class="chip" type="button" id="m-prune" style="display:none">清理失效模型</button>
-        <span class="spacer" style="margin-left:auto"></span>
-        <span class="tag" id="m-count">已选 0/0</span>
-      </div>
-
-      <p class="hint" id="m-stale" style="display:none;color:#c2410c;margin-bottom:6px"></p>
-
-      <div class="mgrid" id="models">加载中…</div>
-
-      <details style="margin-top:12px">
-        <summary class="hint" style="cursor:pointer">模型别名映射（可选）</summary>
-        <p class="hint" style="margin:6px 0">JSON 对象：客户端请求的模型名 → 实际网关模型 ID，例如 {"claude-fast":"provider/model"}。</p>
-        <textarea id="m-aliases" rows="4" style="width:100%;font-family:monospace;font-size:12px" placeholder='{"alias":"provider/model"}'></textarea>
-        <div style="margin-top:6px"><button class="btn" type="button" id="m-aliases-save">保存别名</button> <span class="muted" id="m-aliases-msg" style="font-size:11px"></span></div>
-      </details>
-    </section>
-
-    <!-- ④ 局域网共享 -->
-    <section class="card" aria-labelledby="h-lan">
-      <div class="card-head">
-        <h2 id="h-lan">局域网共享</h2>
-        <span class="spacer"></span>
-        <div class="seg" role="group" aria-label="局域网共享开关">
-          <button type="button" id="lan-off">关闭</button>
-          <button type="button" id="lan-on">开启</button>
+      <!-- 永久域名 -->
+      <section class="card" id="domain-card">
+        <div class="card-head">
+          <div class="card-title-wrap">
+            <span class="card-icon"><svg class="icon lg"><use href="#i-globe"/></svg></span>
+            <div>
+              <h2 class="card-title">永久域名与隧道模式 <span class="pill accent sm" id="domain-mode-pill">—</span></h2>
+              <div class="card-sub">填写已在 Cloudflare 配置好的域名即可固定入口；留空则自动使用临时隧道。</div>
+            </div>
+          </div>
+          <div class="card-actions">
+            <button class="btn ghost sm" id="pd-check" type="button"><svg class="icon sm"><use href="#i-shield"/></svg>检查配置</button>
+          </div>
         </div>
-      </div>
-
-      <p class="hint" id="lan-note" style="margin-bottom:10px">开关/密钥写入 Magpie 配置；若局域网仍连不上，请重启 Magpie 使监听地址生效。</p>
-
-      <div class="stack">
-        <div class="field-block">
-          <span class="label">LAN 地址（OpenAI 兼容）</span>
-          <div class="line">
-            <span class="url-box" id="lan-url">…</span>
-            <div class="acts">
-              <button class="btn act" type="button" data-copy>
-                <svg class="i" aria-hidden="true"><use href="#i-copy"></use></svg>复制地址
-              </button>
-              <button class="btn act" type="button" data-refresh="state">
-                <svg class="i" aria-hidden="true"><use href="#i-reload"></use></svg>刷新地址
-              </button>
+        <div class="bento-2 wide-left" style="margin-bottom:0">
+          <div class="field">
+            <label class="field-label" for="pd-input">永久域名（留空则用临时隧道）</label>
+            <div class="input-affix">
+              <svg class="icon"><use href="#i-link"/></svg>
+              <input class="input mono" id="pd-input" type="text" placeholder="https://your-domain.com" aria-label="永久域名">
+            </div>
+            <div class="row">
+              <button class="btn primary" id="pd-save" type="button"><svg class="icon"><use href="#i-check"/></svg>启用永久隧道</button>
+              <button class="btn outline" id="pd-clear" type="button">改用临时隧道</button>
+            </div>
+            <p class="hint">域名需已在 Cloudflare Zero Trust 中指向命名隧道；修改后会自动同步 DNS 解析。</p>
+          </div>
+          <div class="subpanel">
+            <div class="subpanel-title">当前隧道详情</div>
+            <div class="kv-list">
+              <div class="kv-row"><span>隧道模式</span><b id="detail-mode">—</b></div>
+              <div class="kv-row"><span>隧道名称</span><b class="mono" id="detail-tunnel-name">—</b></div>
+              <div class="kv-row"><span>反代地址</span><b class="mono" id="detail-proxy">—</b></div>
+              <div class="kv-row"><span>配置文件</span><b class="mono" id="detail-config-path">—</b></div>
+              <div class="kv-row"><span>域名 / 主机</span><b class="mono" id="detail-hostname">—</b></div>
             </div>
           </div>
         </div>
+      </section>
 
-        <div class="field-block">
-          <span class="label">网关密钥</span>
-          <div class="line">
-            <input type="text" id="lan-key-input" readonly aria-label="当前网关密钥（只读）">
-            <div class="acts">
-              <button class="btn act" type="button" data-copy>
-                <svg class="i" aria-hidden="true"><use href="#i-copy"></use></svg>复制密钥
-              </button>
-              <button class="btn act" type="button" id="lan-key-reset">
-                <svg class="i" aria-hidden="true"><use href="#i-reload"></use></svg>重置密钥
-              </button>
+      <!-- cloudflared 服务 + 自动化与防休眠 -->
+      <div class="bento-2 wide-left" id="svc-block">
+        <section class="card" id="service-card">
+          <div class="card-head compact">
+            <div class="card-title-wrap">
+              <span class="card-icon blue"><svg class="icon lg"><use href="#i-server"/></svg></span>
+              <div>
+                <h3 class="card-title">本地 cloudflared 服务 <span class="pill sm" id="svc-badge">检测中…</span></h3>
+                <div class="card-sub" id="svc-status">检测中…</div>
+              </div>
+            </div>
+          </div>
+          <div class="action-tiles" style="margin-top:0">
+            <button class="action-tile" type="button" id="svc-start"><svg class="icon"><use href="#i-play"/></svg><span>启动</span></button>
+            <button class="action-tile danger" type="button" id="svc-stop"><svg class="icon"><use href="#i-stop"/></svg><span>停止</span></button>
+            <button class="action-tile primary" type="button" id="svc-restart"><svg class="icon"><use href="#i-restart"/></svg><span>重启</span></button>
+            <button class="action-tile" type="button" id="svc-repair"><svg class="icon"><use href="#i-wrench"/></svg><span id="svc-repair-label">修复服务</span></button>
+          </div>
+          <div class="subpanel" style="margin-top:14px;padding:12px 14px"><p class="hint" id="svc-hint">…</p></div>
+          <p class="hint" style="margin-top:10px">启动、停止、修复等需要管理员权限时会弹出 UAC 授权提示；不会自动提权。</p>
+        </section>
+
+        <section class="card" id="automation-card">
+          <div class="card-head compact">
+            <div class="card-title-wrap">
+              <span class="card-icon purple"><svg class="icon lg"><use href="#i-moon"/></svg></span>
+              <div>
+                <h3 class="card-title">自动化与防休眠</h3>
+                <div class="card-sub">异常、锁屏与待机场景下保持隧道持续在线。</div>
+              </div>
+            </div>
+          </div>
+          <div class="sw-list">
+            <div class="sw-row">
+              <div class="sw-row-info">
+                <b>自动维护</b>
+                <span class="desc">异常时尝试拉起 / 重启服务，不自动弹 UAC；手动停止后不再自动拉起。</span>
+              </div>
+              <label class="switch" title="自动维护"><input type="checkbox" id="svc-auto" aria-label="自动维护"><span class="track"><span class="thumb"></span></span></label>
+            </div>
+            <div class="sw-row">
+              <div class="sw-row-info">
+                <b>防休眠保活</b>
+                <span class="desc">阻止熄屏 / Modern Standby；锁屏时也保持亮屏，避免隧道断开返回 530。</span>
+                <div class="inline-status"><span class="pill sm" id="awake-pill">检测中…</span><span id="awake-hint">…</span></div>
+              </div>
+              <label class="switch" title="防休眠保活"><input type="checkbox" id="awake-on" aria-label="防休眠保活"><span class="track"><span class="thumb"></span></span></label>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- 更多隧道工具 -->
+      <section class="card">
+        <div class="card-head">
+          <div class="card-title-wrap">
+            <span class="card-icon"><svg class="icon lg"><use href="#i-sliders"/></svg></span>
+            <div>
+              <h2 class="card-title">更多隧道工具</h2>
+              <div class="card-sub">进阶配置已收纳到「高级工具」，常用功能一屏直达。</div>
+            </div>
+          </div>
+          <button class="btn outline sm" type="button" data-goto="advanced">查看全部<svg class="icon"><use href="#i-chevron"/></svg></button>
+        </div>
+        <div class="shortcut-grid">
+          <button class="shortcut" type="button" data-goto="advanced" data-scroll="ingress-block">
+            <span class="orb sm orange"><svg class="icon"><use href="#i-globe"/></svg></span>
+            <span class="shortcut-main"><b>多入口 Ingress</b><span id="short-ingress-status">读取中…</span></span>
+            <svg class="icon sm"><use href="#i-chevron"/></svg>
+          </button>
+          <button class="shortcut" type="button" data-goto="advanced" data-scroll="diagnose-block">
+            <span class="orb sm blue"><svg class="icon"><use href="#i-shield"/></svg></span>
+            <span class="shortcut-main"><b>网络与安全诊断</b><span id="short-diag-status">点击运行诊断</span></span>
+            <svg class="icon sm"><use href="#i-chevron"/></svg>
+          </button>
+          <button class="shortcut" type="button" data-goto="advanced" data-scroll="client-edge-block">
+            <span class="orb sm green"><svg class="icon"><use href="#i-activity"/></svg></span>
+            <span class="shortcut-main"><b>客户端入口优选</b><span id="short-ce-status">尚未扫描客户端入口优选 IP</span></span>
+            <svg class="icon sm"><use href="#i-chevron"/></svg>
+          </button>
+          <button class="shortcut" type="button" data-goto="advanced" data-scroll="autostart-block">
+            <span class="orb sm purple"><svg class="icon"><use href="#i-clock"/></svg></span>
+            <span class="shortcut-main"><b>开机自启与 CLI</b><span id="short-autostart-status">尚未体检</span></span>
+            <svg class="icon sm"><use href="#i-chevron"/></svg>
+          </button>
+          <button class="shortcut" type="button" data-goto="advanced" data-scroll="pinggy-block">
+            <span class="orb sm orange"><svg class="icon"><use href="#i-external"/></svg></span>
+            <span class="shortcut-main"><b>Pinggy 临时隧道</b><span id="short-pinggy-status">未启动</span></span>
+            <svg class="icon sm"><use href="#i-chevron"/></svg>
+          </button>
+          <button class="shortcut" type="button" data-goto="advanced" data-scroll="gradio-block">
+            <span class="orb sm red"><svg class="icon"><use href="#i-wand"/></svg></span>
+            <span class="shortcut-main"><b>Gradio 实验隧道</b><span id="short-gradio-status">未启用 · 仅临时备用</span></span>
+            <svg class="icon sm"><use href="#i-chevron"/></svg>
+          </button>
+        </div>
+      </section>
+    </div>
+
+    <!-- ============ 账号与同步 ============ -->
+    <div class="panel" data-panel="sync" role="tabpanel" hidden>
+      <div id="accounts-sync-card">
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title-wrap">
+              <span class="card-icon green"><svg class="icon lg"><use href="#i-shield"/></svg></span>
+              <div>
+                <h2 class="card-title" id="h-accounts-sync">账号与自动同步 <span class="tag" id="as-status-tag">未连接</span></h2>
+                <div class="card-sub">登录 Cloudflare 与 ClouDNS 后自动填充域名、隧道与优选 IP，并持续同步 DNS 解析；<b>登录凭据只保存在本机 ~/.config/magpie/portal-hub-accounts.json（0600），不上传云端、不保存云端配置备份。</b></div>
+              </div>
+            </div>
+            <div class="card-actions">
+              <button class="btn outline sm" type="button" id="as-topology"><svg class="icon sm"><use href="#i-file"/></svg>导出拓扑 / 排障文档</button>
+            </div>
+          </div>
+          <div class="row" style="margin-bottom:10px">
+            <button class="btn tonal sm" type="button" id="as-discover"><svg class="icon sm"><use href="#i-wand"/></svg>预览自动填充</button>
+            <button class="btn primary sm" type="button" id="as-run"><svg class="icon sm"><use href="#i-sync"/></svg>立即同步</button>
+          </div>
+          <div class="hint" id="as-sync-meta">尚未同步</div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title-wrap">
+              <span class="card-icon blue"><svg class="icon lg"><use href="#i-link"/></svg></span>
+              <div>
+                <h3 class="card-title">已连接账号与登录</h3>
+                <div class="card-sub">连接后只读发现 zone、隧道与 DNS 记录并自动填充本机配置；凭据只保存在本机。</div>
+              </div>
+            </div>
+            <label class="check-line"><input type="checkbox" id="as-add-new">连接时追加为新账号（不覆盖同服务商已有账号，支持多账号 / 多 zone 绑定）</label>
+          </div>
+          <div id="as-accounts" class="account-grid" style="margin-bottom:14px"><div class="hint">尚未登录任何账号。登录后自动读取 zone、隧道与 DNS 记录并填充本机配置（凭据只保存在本机）。</div></div>
+
+          <div class="provider-seg" role="tablist" aria-label="选择服务商">
+            <button type="button" class="on" data-provider-target="cloudflare">Cloudflare</button>
+            <button type="button" data-provider-target="clouddns">ClouDNS</button>
+            <button type="button" data-provider-target="dnspod">DNSPod</button>
+            <button type="button" data-provider-target="aliyun">阿里云 DNS</button>
+            <button type="button" data-provider-target="digitalocean">DigitalOcean</button>
+          </div>
+
+          <div class="prov-form" data-provider-form="cloudflare">
+            <span class="field-label">登录 Cloudflare（最小权限 API Token）</span>
+            <div class="row" style="align-items:stretch">
+              <input class="input mono grow" id="as-cf-token" type="password" placeholder="粘贴最小权限 API Token" aria-label="Cloudflare API Token" autocomplete="off">
+              <button class="btn primary" type="button" id="as-cf-save">连接 Cloudflare</button>
+            </div>
+            <div class="cap-row">
+              <span class="pill blue sm">Zone:Read</span>
+              <span class="pill blue sm">DNS:Edit</span>
+              <span class="pill blue sm">Cloudflare Tunnel:Edit</span>
+              <span class="pill blue sm">SSL and Certificates:Edit</span>
+            </div>
+            <p class="hint">权限：Zone:Read、DNS:Edit、Cloudflare Tunnel:Edit、SSL and Certificates:Edit（启用优选时）。凭据仅提交到本机 127.0.0.1 面板，不会经过 Magpie 页面或上传云端。</p>
+          </div>
+
+          <div class="prov-form" data-provider-form="clouddns" hidden>
+            <span class="field-label">登录 ClouDNS（主账号 / 子账号 API 凭据）</span>
+            <div class="row" style="align-items:stretch">
+              <select class="input" id="as-cd-type" aria-label="ClouDNS 凭据类型" style="width:auto"><option value="main">主账号</option><option value="sub">子账号</option></select>
+              <input class="input mono grow" id="as-cd-id" type="password" placeholder="auth-id / sub-auth-id" aria-label="ClouDNS auth-id" autocomplete="off">
+              <input class="input grow" id="as-cd-pass" type="password" placeholder="API 密码" aria-label="ClouDNS API 密码" autocomplete="off">
+              <button class="btn primary" type="button" id="as-cd-save">连接 ClouDNS</button>
+            </div>
+            <p class="hint">凭据仅提交到本机 127.0.0.1 面板，不会经过 Magpie 页面或上传云端。</p>
+          </div>
+
+          <div class="prov-form" data-provider-form="dnspod" hidden>
+            <span class="field-label">登录 DNSPod（API Token，格式 ID,Token）</span>
+            <div class="row" style="align-items:stretch">
+              <input class="input mono grow" id="as-dp-token" type="password" placeholder="API Token（ID,Token）" aria-label="DNSPod API Token" autocomplete="off">
+              <button class="btn primary" type="button" id="as-dp-save">连接 DNSPod</button>
+            </div>
+            <p class="hint">DNSPod 免费版最低 TTL 600 秒（同步时自动钳制）；凭据仅保存在本机配置文件。</p>
+          </div>
+
+          <div class="prov-form" data-provider-form="aliyun" hidden>
+            <span class="field-label">登录阿里云 DNS（RAM AccessKey）</span>
+            <div class="row" style="align-items:stretch">
+              <input class="input mono grow" id="as-ali-id" type="password" placeholder="AccessKey ID" aria-label="阿里云 AccessKey ID" autocomplete="off">
+              <input class="input grow" id="as-ali-secret" type="password" placeholder="AccessKey Secret" aria-label="阿里云 AccessKey Secret" autocomplete="off">
+              <button class="btn primary" type="button" id="as-ali-save">连接阿里云 DNS</button>
+            </div>
+            <p class="hint">需要云解析 DNS 读写权限（最低 TTL 600 秒）；凭据仅保存在本机配置文件。</p>
+          </div>
+
+          <div class="prov-form" data-provider-form="digitalocean" hidden>
+            <span class="field-label">登录 DigitalOcean DNS（Personal Access Token）</span>
+            <div class="row" style="align-items:stretch">
+              <input class="input mono grow" id="as-do-token" type="password" placeholder="Personal Access Token" aria-label="DigitalOcean Token" autocomplete="off">
+              <button class="btn primary" type="button" id="as-do-save">连接 DigitalOcean</button>
+            </div>
+            <p class="hint">需要 read/write 权限；最低 TTL 30 秒；凭据仅保存在本机配置文件。</p>
+          </div>
+        </section>
+
+        <section class="card as-box" id="as-autofill-box" hidden></section>
+        <section class="card as-box" id="as-resources" hidden></section>
+        <section class="card as-box" id="as-notifications" hidden></section>
+        <section class="card as-box" id="as-history" hidden></section>
+
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title-wrap">
+              <span class="card-icon purple"><svg class="icon lg"><use href="#i-sliders"/></svg></span>
+              <div>
+                <h3 class="card-title">同步规则</h3>
+                <div class="card-sub">定义巡检节奏、同步范围、自动填充、同步窗口与写入限速。</div>
+              </div>
+            </div>
+            <div class="card-actions">
+              <button class="btn primary sm" type="button" id="as-save-rules"><svg class="icon sm"><use href="#i-check"/></svg>保存同步设置</button>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="subpanel">
+              <div class="subpanel-title">基础策略</div>
+              <div class="sw-list">
+                <div class="sw-row">
+                  <div class="sw-row-info"><b>自动同步总开关</b><span class="desc">本机配置变更后自动写入远端 DNS / SaaS。</span></div>
+                  <label class="switch" title="自动同步总开关"><input type="checkbox" id="as-enabled" aria-label="自动同步总开关"><span class="track"><span class="thumb"></span></span></label>
+                </div>
+                <div class="sw-row">
+                  <div class="sw-row-info"><b>仅提示模式（不自动写入）</b><span class="desc">发现差异只通知，不自动写入远端。</span></div>
+                  <label class="switch" title="仅提示模式"><input type="checkbox" id="as-notify-mode" aria-label="仅提示模式"><span class="track"><span class="thumb"></span></span></label>
+                </div>
+                <div class="sw-row">
+                  <div class="sw-row-info"><b>巡检发现更优 IP 自动刷新</b><span class="desc">延迟明显优于基线时自动刷新优选 IP 并同步。</span></div>
+                  <label class="switch" title="自动刷新更优 IP"><input type="checkbox" id="as-auto-refresh" aria-label="自动刷新更优 IP"><span class="track"><span class="thumb"></span></span></label>
+                </div>
+                <div class="sw-row">
+                  <div class="sw-row-info"><b>巡检间隔</b></div>
+                  <select class="input sm" id="as-interval" aria-label="巡检间隔" style="width:auto">
+                    <option value="60">1 分钟</option>
+                    <option value="300">5 分钟</option>
+                    <option value="900">15 分钟</option>
+                    <option value="1800">30 分钟</option>
+                    <option value="3600">60 分钟</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div class="subpanel">
+              <div class="subpanel-title">同步范围与自动填充</div>
+              <div class="check-grid">
+                <label class="check-tile"><input type="checkbox" id="as-scope-primary"><div><b>主域名解析</b><span>主域名指向当前 Cloudflare 隧道</span></div></label>
+                <label class="check-tile"><input type="checkbox" id="as-scope-ingress"><div><b>多入口 ingress</b><span>显式 ingress 主机名 CNAME</span></div></label>
+                <label class="check-tile"><input type="checkbox" id="as-scope-saas"><div><b>Cloudflare for SaaS</b><span>回退源与自定义主机名证书</span></div></label>
+                <label class="check-tile"><input type="checkbox" id="as-scope-ip"><div><b>优选 IP → DNS</b><span>A 集合严格替换（TTL 60，先加后删）</span></div></label>
+                <label class="check-tile"><input type="checkbox" id="as-af-login"><div><b>登录后自动发现并填充</b><span>连接账号后只读发现可填充项</span></div></label>
+                <label class="check-tile"><input type="checkbox" id="as-af-adopt"><div><b>匹配记录自动标记为 Hub 托管</b><span>与期望一致的记录自动托管</span></div></label>
+              </div>
+            </div>
+          </div>
+          <div class="subpanel" style="margin-top:14px">
+            <div class="subpanel-title">同步窗口与写入限速</div>
+            <div class="row" style="gap:12px 18px">
+              <label class="check-line"><input type="checkbox" id="as-window-enabled">启用同步窗口</label>
+              <label class="check-line">开始 <input class="input sm mono" id="as-window-start" type="time" value="00:00" aria-label="同步窗口开始时间" style="width:auto"></label>
+              <label class="check-line">结束 <input class="input sm mono" id="as-window-end" type="time" value="23:59" aria-label="同步窗口结束时间" style="width:auto"></label>
+              <label class="check-line">写入限速间隔 <input class="input sm mono" id="as-write-gap" type="number" min="0" max="5000" step="10" value="60" aria-label="写入限速间隔（毫秒）" style="width:92px;margin:0 4px"> ms</label>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- ============ 固定密钥 ============ -->
+    <div class="panel" data-panel="keys" role="tabpanel" hidden>
+      <section class="card">
+        <div class="card-head">
+          <div class="card-title-wrap">
+            <span class="card-icon"><svg class="icon lg"><use href="#i-key"/></svg></span>
+            <div>
+              <h2 class="card-title" id="h-keys">固定密钥</h2>
+              <div class="card-sub">每个密钥 = 一个客户端身份，用于日志归属与调用计数。</div>
+            </div>
+          </div>
+          <span class="pill">ph- 密钥默认掩码显示</span>
+        </div>
+        <div class="row" style="align-items:stretch">
+          <input class="input grow" type="text" id="k-name" placeholder="新客户端名称（如 手机 / DSH）" aria-label="新客户端名称">
+          <button class="btn primary" type="button" id="k-create"><svg class="icon"><use href="#i-key"/></svg>签发新密钥</button>
+        </div>
+        <p class="hint" style="margin-top:10px">密钥列表默认只显示头尾掩码，可点击「查看」临时显示明文；重新生成会使旧密钥立即失效；点击密钥名称可重命名。</p>
+      </section>
+
+      <section class="card" id="keys-table">
+        <div class="card-head compact">
+          <div class="card-title-wrap">
+            <span class="card-icon blue"><svg class="icon lg"><use href="#i-eye"/></svg></span>
+            <div>
+              <h3 class="card-title">已签发密钥</h3>
+              <div class="card-sub">点击「策略」可设置模型、路径、Host、来源 IP 与频率限制。</div>
             </div>
           </div>
         </div>
+        <div class="key-list" id="keys"><div class="hint">加载中…</div></div>
+      </section>
+    </div>
 
-        <div class="field-block">
-          <span class="label">加入链接</span>
-          <div class="line">
-            <span class="url-box" id="lan-join">…</span>
-            <div class="acts">
-              <button class="btn act" type="button" data-copy>
-                <svg class="i" aria-hidden="true"><use href="#i-copy"></use></svg>复制地址
-              </button>
-              <button class="btn act" type="button" data-refresh="state">
-                <svg class="i" aria-hidden="true"><use href="#i-reload"></use></svg>刷新地址
-              </button>
+    <!-- ============ 模型白名单 ============ -->
+    <div class="panel" data-panel="models" role="tabpanel" hidden>
+      <section class="card">
+        <div class="card-head">
+          <div class="card-title-wrap">
+            <span class="card-icon"><svg class="icon lg"><use href="#i-chip"/></svg></span>
+            <div>
+              <h2 class="card-title" id="h-models">供应商列表 · 模型白名单</h2>
+              <div class="card-sub">勾选允许外部调用的模型；未勾选的请求会被反代直接拒绝（403）。</div>
             </div>
           </div>
-          <span class="hint" id="lan-join-note"></span>
-        </div>
-
-        <p class="hint" id="lan-allow"></p>
-
-        <div class="field-block">
-          <span class="label">经反代共享（可选）</span>
-          <label class="hint" style="display:flex;align-items:center;gap:6px">
-            <input type="checkbox" id="lan-proxy"> 让局域网设备走 Portal Hub 反代（复用 ph- 密钥 / 白名单 / 日志，端口 3487）
-          </label>
-          <span class="hint" id="lan-proxy-url"></span>
-        </div>
-
-        <div class="field-block">
-          <span class="label">访问控制（可选）</span>
-          <input type="text" id="access-ip" placeholder="来源 IP / CIDR 白名单，逗号分隔，留空不限制" aria-label="来源 IP 白名单">
-          <label class="hint" style="display:flex;align-items:center;gap:6px;margin-top:6px">
-            <input type="checkbox" id="access-cors"> 允许跨域请求（CORS，默认关闭）
-          </label>
-          <div class="acts" style="margin-top:6px">
-            <button class="btn act" type="button" id="access-save">保存访问控制</button>
+          <div class="card-actions">
+            <label class="switch-inline field-label" title="强制白名单">强制白名单<input type="checkbox" id="enforce" aria-label="强制白名单"><span class="track"><span class="thumb"></span></span></label>
+            <button class="btn primary" type="button" id="m-save"><svg class="icon"><use href="#i-check"/></svg>保存</button>
+            <span class="muted" id="m-msg" style="font-size:12px"></span>
           </div>
         </div>
-      </div>
-    </section>
-
-    <!-- ⑤ 并发情况 -->
-    <section class="card" aria-labelledby="h-concurrency">
-      <div class="card-head">
-        <h2 id="h-concurrency"><i class="dot" id="conc-dot"></i>并发情况</h2>
-        <span class="spacer"></span>
-        <span class="badge" id="conc-badge">空闲</span>
-      </div>
-      <p class="hint" style="margin-bottom:10px">实时统计经过 Portal Hub 的在途请求（已通过鉴权、尚未完成响应），保留历史峰值与最近 30 分钟采样。</p>
-      <div class="stats">
-        <div class="stat"><b id="conc-active">0</b><span>当前并发</span></div>
-        <div class="stat"><b id="conc-peak">0</b><span>历史峰值</span></div>
-        <div class="stat"><b id="conc-window-peak">0</b><span>窗口峰值</span></div>
-        <div class="stat"><b id="conc-total">0</b><span>累计请求</span></div>
-        <div class="stat"><b id="conc-done">0</b><span>已完成</span></div>
-      </div>
-      <div class="conc-chart-wrap">
-        <svg class="conc-chart" id="conc-chart" viewBox="0 0 900 120" preserveAspectRatio="none" role="img" aria-label="最近并发趋势"></svg>
-      </div>
-      <div class="conc-list" id="conc-list"></div>
-    </section>
-
-    <!-- ⑥ 日志 -->
-    <section class="card" aria-labelledby="h-logs">
-      <div class="log-toolbar">
-        <h2 id="h-logs">日志</h2>
-        <span class="spacer"></span>
-        <button class="btn" type="button" id="log-clear">
-          <svg class="i" aria-hidden="true"><use href="#i-trash"></use></svg>清空日志
-        </button>
-      </div>
-
-      <p class="hint" style="margin-bottom:8px">最近请求与详细信息（最多 100 条，窗口内可滚动）：支持按密钥 / 模型 / 状态 / 路径筛选与导出，可折叠探测噪声。来源 IP、请求路径、Token 用量与 User-Agent。</p>
-
-      <div class="filters" style="margin-bottom:8px">
-        <input class="input" id="log-key" placeholder="密钥" style="width:110px" aria-label="按密钥筛选">
-        <input class="input" id="log-model" placeholder="模型" style="width:150px" aria-label="按模型筛选">
-        <select class="input" id="log-status" aria-label="按状态码筛选" style="width:110px">
-          <option value="">全部状态</option>
-          <option value="2xx">2xx</option>
-          <option value="3xx">3xx</option>
-          <option value="4xx">4xx</option>
-          <option value="5xx">5xx</option>
-        </select>
-        <input class="input" id="log-path" placeholder="路径" style="width:120px" aria-label="按路径筛选">
-        <label class="row" style="gap:4px;font-size:12px"><input type="checkbox" id="log-hide-noise" checked> 折叠噪声</label>
-        <button class="chip" type="button" id="log-filter-btn">筛选</button>
-        <button class="chip" type="button" id="log-export-csv">导出 CSV</button>
-        <button class="chip" type="button" id="log-export-jsonl">导出 JSONL</button>
-      </div>
-
-      <div class="stats">
-        <div class="stat"><b id="log-total">0</b><span>最近请求</span></div>
-        <div class="stat"><b id="log-rejected">0</b><span>被拒绝</span></div>
-        <div class="stat"><b id="log-canceled">0</b><span>客户端取消</span></div>
-        <div class="stat"><b id="log-avg">—</b><span>平均耗时</span></div>
-        <div class="stat"><b id="log-p95">—</b><span>24h P95</span></div>
-        <div class="stat"><b id="log-tokens">0</b><span>24h Tokens</span></div>
-      </div>
-
-      <div class="log" id="recent"></div>
-
-      <details style="margin-top:12px">
-        <summary class="hint" style="cursor:pointer">Agent 分类 / 图标（高级）</summary>
-        <p class="hint" style="margin:6px 0">写入 Magpie 的 agents-state.json（改动前自动备份）；用于 Magpie 客户端分类展示。</p>
-        <div class="filters" style="margin:6px 0">
-          <input class="input" id="agent-id" placeholder="Agent ID（如 curl / phone）" style="width:160px">
-          <input class="input" id="agent-name" placeholder="新名称（可选）" style="width:140px">
-          <input type="file" id="agent-icon" accept="image/png" style="font-size:12px">
-          <button class="chip" type="button" id="agent-save">保存</button>
-          <span class="hint" id="agent-msg"></span>
+        <div class="note-strip">
+          <svg class="icon"><use href="#i-info"/></svg>
+          <span>勾选允许外部调用的模型，未勾选的请求会被反代直接拒绝（403）。Magpie 供应商卡片中的「只允许免费模型 / 只允许路由组」会在此基础上进一步收窄。列表显示完整 <span class="mono">provider/model</span> ID，客户端配置时直接照抄。</span>
         </div>
-      </details>
-    </section>
+        <div class="filter-bar">
+          <button class="chip-btn" type="button" data-mf="all">全选</button>
+          <button class="chip-btn" type="button" data-mf="none">全不选</button>
+          <button class="chip-btn" type="button" data-mf="free">只选免费</button>
+          <button class="chip-btn" type="button" id="m-only">仅所选</button>
+          <button class="chip-btn" type="button" id="m-prune" style="display:none">清理失效模型</button>
+          <span class="spacer"></span>
+          <span class="tag" id="m-count">已选 0/0</span>
+        </div>
+        <p class="hint" id="m-stale" style="display:none;margin-bottom:8px"></p>
+        <div class="mgrid" id="models">加载中…</div>
+        <details class="fold">
+          <summary>模型别名映射（可选）<svg class="icon sm"><use href="#i-chevron"/></svg></summary>
+          <div class="fold-body">
+            <p class="hint">JSON 对象：客户端请求的模型名 → 实际网关模型 ID，例如 {"claude-fast":"provider/model"}。</p>
+            <textarea class="input mono" id="m-aliases" rows="4" placeholder='{"alias":"provider/model"}' aria-label="模型别名 JSON"></textarea>
+            <div class="row">
+              <button class="btn outline sm" type="button" id="m-aliases-save">保存别名</button>
+              <span class="muted" id="m-aliases-msg" style="font-size:12px"></span>
+            </div>
+          </div>
+        </details>
+      </section>
+    </div>
 
+    <!-- ============ 局域网共享 ============ -->
+    <div class="panel" data-panel="lan" role="tabpanel" hidden>
+      <section class="card">
+        <div class="card-head">
+          <div class="card-title-wrap">
+            <span class="card-icon blue"><svg class="icon lg"><use href="#i-wifi"/></svg></span>
+            <div>
+              <h2 class="card-title" id="h-lan">局域网共享</h2>
+              <div class="card-sub">同一 Wi-Fi / 局域网内的设备可直接访问 Magpie 网关，或经 Portal Hub 反代统一鉴权。</div>
+            </div>
+          </div>
+          <div class="card-actions">
+            <div class="segmented" role="group" aria-label="局域网共享开关">
+              <button type="button" id="lan-off">关闭</button>
+              <button type="button" id="lan-on">开启</button>
+            </div>
+          </div>
+        </div>
+        <div class="note-strip" style="margin-bottom:14px">
+          <svg class="icon"><use href="#i-info"/></svg>
+          <span id="lan-note">开关/密钥写入 Magpie 配置；若局域网仍连不上，请重启 Magpie 使监听地址生效。</span>
+        </div>
+        <div class="lan-grid">
+          <div class="lan-field-card">
+            <div class="lan-field-title">LAN 地址（OpenAI 兼容）</div>
+            <div class="endpoint"><svg class="icon"><use href="#i-link"/></svg><span class="endpoint-url" id="lan-url">—</span></div>
+            <div class="row">
+              <button class="btn tonal sm" type="button" data-copy data-copy-target="lan-url"><svg class="icon sm"><use href="#i-copy"/></svg>复制地址</button>
+              <button class="btn ghost sm" type="button" data-refresh="state"><svg class="icon sm"><use href="#i-reload"/></svg>刷新地址</button>
+            </div>
+          </div>
+          <div class="lan-field-card">
+            <div class="lan-field-title">加入链接</div>
+            <div class="endpoint"><svg class="icon"><use href="#i-external"/></svg><span class="endpoint-url" id="lan-join">—</span></div>
+            <div class="row">
+              <button class="btn tonal sm" type="button" data-copy data-copy-target="lan-join"><svg class="icon sm"><use href="#i-copy"/></svg>复制地址</button>
+              <button class="btn ghost sm" type="button" data-refresh="state"><svg class="icon sm"><use href="#i-reload"/></svg>刷新地址</button>
+            </div>
+            <span class="hint" id="lan-join-note"></span>
+          </div>
+          <div class="lan-field-card">
+            <div class="lan-field-title">网关密钥 <span class="tag">只读</span></div>
+            <div class="input-affix"><svg class="icon"><use href="#i-key"/></svg><input class="input mono" id="lan-key-input" type="text" readonly aria-label="当前网关密钥（只读）"></div>
+            <div class="row">
+              <button class="btn outline sm" type="button" data-copy data-copy-target="lan-key-input"><svg class="icon sm"><use href="#i-copy"/></svg>复制密钥</button>
+              <button class="btn ghost sm" type="button" id="lan-key-reset"><svg class="icon sm"><use href="#i-reload"/></svg>重置密钥</button>
+            </div>
+          </div>
+          <div class="lan-field-card">
+            <div class="lan-field-title">允许地址（CIDR） <span class="tag">只读</span></div>
+            <p class="hint" id="lan-allow"></p>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head compact">
+          <div class="card-title-wrap">
+            <span class="card-icon purple"><svg class="icon lg"><use href="#i-lock"/></svg></span>
+            <div>
+              <h3 class="card-title">代理与访问控制</h3>
+              <div class="card-sub">让局域网设备统一走 Portal Hub 反代，并控制允许的来源与跨域请求。</div>
+            </div>
+          </div>
+        </div>
+        <div class="subpanel" style="margin-bottom:14px">
+          <div class="sw-row">
+            <div class="sw-row-info">
+              <b>经反代共享（可选）</b>
+              <span class="desc">让局域网设备走 Portal Hub 反代（复用 ph- 密钥 / 白名单 / 日志，端口 3487）。</span>
+              <div class="inline-status"><span id="lan-proxy-url"></span></div>
+            </div>
+            <label class="switch" title="经反代共享"><input type="checkbox" id="lan-proxy" aria-label="经反代共享"><span class="track"><span class="thumb"></span></span></label>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label class="field-label" for="access-ip">来源 IP / CIDR 白名单</label>
+            <input class="input mono" id="access-ip" type="text" placeholder="来源 IP / CIDR 白名单，逗号分隔，留空不限制" aria-label="来源 IP 白名单">
+            <p class="hint">支持 IPv4 / IPv6 CIDR；留空表示不限制来源。</p>
+          </div>
+          <div class="subpanel">
+            <div class="sw-row" style="padding:0;border:0">
+              <div class="sw-row-info"><b>允许跨域请求（CORS）</b><span class="desc">默认关闭。仅在浏览器端应用需要直接调用时开启。</span></div>
+              <label class="switch" title="允许跨域请求"><input type="checkbox" id="access-cors" aria-label="允许跨域请求"><span class="track"><span class="thumb"></span></span></label>
+            </div>
+          </div>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <button class="btn primary" type="button" id="access-save"><svg class="icon"><use href="#i-check"/></svg>保存访问控制</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- ============ 运行与日志 ============ -->
+    <div class="panel" data-panel="monitor" role="tabpanel" hidden>
+      <section class="card">
+        <div class="card-head">
+          <div class="card-title-wrap">
+            <span class="card-icon green"><svg class="icon lg"><use href="#i-activity"/></svg></span>
+            <div>
+              <h2 class="card-title" id="h-concurrency"><i class="dot" id="conc-dot"></i>并发情况</h2>
+              <div class="card-sub">实时统计经过 Portal Hub 的在途请求（已通过鉴权、尚未完成响应），保留历史峰值与最近 30 分钟采样。</div>
+            </div>
+          </div>
+          <div class="card-actions"><span class="badge" id="conc-badge">空闲</span></div>
+        </div>
+        <div class="stats stats-5">
+          <div class="stat"><b id="conc-active">0</b><span>当前并发</span></div>
+          <div class="stat"><b id="conc-peak">0</b><span>历史峰值</span></div>
+          <div class="stat"><b id="conc-window-peak">0</b><span>窗口峰值</span></div>
+          <div class="stat"><b id="conc-total">0</b><span>累计请求</span></div>
+          <div class="stat"><b id="conc-done">0</b><span>已完成</span></div>
+        </div>
+        <div class="chart-wrap">
+          <svg class="conc-chart" id="conc-chart" viewBox="0 0 900 120" preserveAspectRatio="none" role="img" aria-label="最近并发趋势"></svg>
+        </div>
+        <div class="subpanel">
+          <div class="subpanel-title">活跃请求</div>
+          <div class="conc-list" id="conc-list"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="log-toolbar">
+          <div class="card-title-wrap">
+            <span class="card-icon"><svg class="icon lg"><use href="#i-list"/></svg></span>
+            <div>
+              <h2 class="card-title" id="h-logs">请求日志</h2>
+              <div class="card-sub">最近请求与详细信息（最多 100 条，窗口内可滚动）：支持按密钥 / 模型 / 状态 / 路径筛选与导出，可折叠探测噪声。</div>
+            </div>
+          </div>
+          <span class="spacer"></span>
+          <button class="btn danger sm" type="button" id="log-clear"><svg class="icon sm"><use href="#i-trash"/></svg>清空日志</button>
+        </div>
+        <div class="log-filters">
+          <input class="input sm filter-input" id="log-key" type="text" placeholder="密钥" aria-label="按密钥筛选">
+          <input class="input sm filter-input" id="log-model" type="text" placeholder="模型" aria-label="按模型筛选">
+          <select class="input sm filter-input" id="log-status" aria-label="按状态码筛选">
+            <option value="">全部状态</option>
+            <option value="2xx">2xx</option>
+            <option value="3xx">3xx</option>
+            <option value="4xx">4xx</option>
+            <option value="5xx">5xx</option>
+          </select>
+          <input class="input sm filter-input" id="log-path" type="text" placeholder="路径" aria-label="按路径筛选">
+          <label class="switch-inline" title="折叠噪声">折叠噪声<input type="checkbox" id="log-hide-noise" checked aria-label="折叠噪声"><span class="track"><span class="thumb"></span></span></label>
+          <button class="btn primary sm" type="button" id="log-filter-btn"><svg class="icon sm"><use href="#i-search"/></svg>筛选</button>
+          <button class="btn outline sm" type="button" id="log-export-csv"><svg class="icon sm"><use href="#i-download"/></svg>导出 CSV</button>
+          <button class="btn ghost sm" type="button" id="log-export-jsonl"><svg class="icon sm"><use href="#i-download"/></svg>导出 JSONL</button>
+        </div>
+        <div class="stats stats-6">
+          <div class="stat"><b id="log-total">0</b><span>最近请求</span></div>
+          <div class="stat"><b id="log-rejected">0</b><span>被拒绝</span></div>
+          <div class="stat"><b id="log-canceled">0</b><span>客户端取消</span></div>
+          <div class="stat"><b id="log-avg">—</b><span>平均耗时</span></div>
+          <div class="stat"><b id="log-p95">—</b><span>24h P95</span></div>
+          <div class="stat"><b id="log-tokens">0</b><span>24h Tokens</span></div>
+        </div>
+        <div class="log-scroll log" id="recent"></div>
+        <details class="fold">
+          <summary>Agent 分类 / 图标（高级）<svg class="icon sm"><use href="#i-chevron"/></svg></summary>
+          <div class="fold-body">
+            <p class="hint">写入 Magpie 的 <span class="mono">agents-state.json</span>（改动前自动备份）；用于 Magpie 客户端分类展示。</p>
+            <div class="row">
+              <input class="input sm" id="agent-id" type="text" placeholder="Agent ID（如 curl / phone）" aria-label="Agent ID" style="flex:1 1 150px">
+              <input class="input sm" id="agent-name" type="text" placeholder="新名称（可选）" aria-label="新名称" style="flex:1 1 140px">
+              <input class="input sm" id="agent-icon" type="file" accept="image/png" aria-label="选择图标" style="flex:1 1 170px">
+              <button class="btn outline sm" type="button" id="agent-save">保存</button>
+              <span class="hint" id="agent-msg"></span>
+            </div>
+          </div>
+        </details>
+      </section>
+    </div>
+
+    <!-- ============ 高级工具 ============ -->
+    <div class="panel" data-panel="advanced" role="tabpanel" hidden>
+      <div class="adv-intro">
+        <div>
+          <div class="card-title" style="font-size:20px;margin-bottom:4px">高级隧道工具</div>
+          <p>多入口、诊断、客户端优选、开机自启与实验性通道；按需配置，不影响主隧道运行。</p>
+        </div>
+        <span class="pill">按需开启</span>
+      </div>
+      <div class="adv-stack">
+        <section class="card" id="ingress-block">
+          <div class="card-head">
+            <div class="card-title-wrap">
+              <span class="card-icon"><svg class="icon lg"><use href="#i-globe"/></svg></span>
+              <div>
+                <h3 class="card-title">多入口 Ingress 管理</h3>
+                <div class="card-sub" id="ingress-status">读取中…</div>
+              </div>
+            </div>
+            <div class="card-actions">
+              <button class="btn primary sm" type="button" id="ing-apply"><svg class="icon sm"><use href="#i-check"/></svg>保存并同步</button>
+            </div>
+          </div>
+          <p class="field-label" style="display:block;margin-bottom:8px">主域名之外的备用域名 / 自定义主机名 / 本地端口分流；保存时自动 patch config.yml 并同步。</p>
+          <textarea class="input mono" id="ing-rules" rows="4" placeholder="每行一条：hostname=service 或 hostname|service（例如 api.cf.example.com=http://127.0.0.1:3486）" aria-label="Ingress 规则"></textarea>
+          <p class="hint" id="ing-security" style="margin-top:10px"></p>
+        </section>
+
+        <section class="card" id="diagnose-block">
+          <div class="card-head">
+            <div class="card-title-wrap">
+              <span class="card-icon blue"><svg class="icon lg"><use href="#i-shield"/></svg></span>
+              <div>
+                <h3 class="card-title">网络与安全诊断</h3>
+                <div class="card-sub" id="diag-summary">点击运行诊断</div>
+              </div>
+            </div>
+            <div class="card-actions">
+              <button class="btn primary sm" type="button" id="diag-run"><svg class="icon sm"><use href="#i-activity"/></svg>运行诊断</button>
+            </div>
+          </div>
+          <div class="subpanel"><p class="hint" id="diag-detail">检查系统代理 / Clash 规则 / 多入口体检 / 错误归因。</p></div>
+        </section>
+
+        <section class="card" id="client-edge-block">
+          <div class="card-head">
+            <div class="card-title-wrap">
+              <span class="card-icon green"><svg class="icon lg"><use href="#i-activity"/></svg></span>
+              <div>
+                <h3 class="card-title">客户端入口优选与多入口测速</h3>
+                <div class="card-sub">443 端口 TLS / TTFB 扫描 + 多入口对比，输出 Top IP、hosts 片段与 DNS A 记录。</div>
+              </div>
+            </div>
+          </div>
+          <div class="row" style="margin-bottom:12px">
+            <span class="pill sm">443 TLS / TTFB</span>
+            <span class="hint" id="ce-status">尚未扫描客户端入口优选 IP</span>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label class="field-label" for="ce-host">目标域名</label>
+              <input class="input mono" id="ce-host" type="text" placeholder="目标域名（如 api.cf.example.com）" aria-label="客户端优选域名">
+            </div>
+            <div class="field">
+              <label class="field-label" for="ce-ips">优选 IP 列表</label>
+              <input class="input mono" id="ce-ips" type="text" placeholder="优选 IP（逗号分隔，留空使用扫描前3名）" aria-label="优选 IP 列表">
+            </div>
+          </div>
+          <div class="row" style="margin-top:12px">
+            <button class="btn tonal sm" type="button" id="ce-scan"><svg class="icon sm"><use href="#i-search"/></svg>扫描优选 IP</button>
+            <button class="btn outline sm" type="button" id="ce-save"><svg class="icon sm"><use href="#i-check"/></svg>保存优选 IP</button>
+            <button class="btn ghost sm" type="button" id="ce-check">巡检优选</button>
+            <button class="btn ghost sm" type="button" id="ce-bench"><svg class="icon sm"><use href="#i-zap"/></svg>多入口对比测速</button>
+          </div>
+          <div class="hint" id="ce-result" style="margin-top:10px"></div>
+        </section>
+
+        <section class="card" id="autostart-block">
+          <div class="card-head">
+            <div class="card-title-wrap">
+              <span class="card-icon purple"><svg class="icon lg"><use href="#i-clock"/></svg></span>
+              <div>
+                <h3 class="card-title">开机自启体检与 Named Tunnel CLI 引导</h3>
+                <div class="card-sub" id="autostart-status">尚未体检</div>
+              </div>
+            </div>
+            <div class="card-actions">
+              <button class="btn primary sm" type="button" id="autostart-run"><svg class="icon sm"><use href="#i-shield"/></svg>自启体检</button>
+              <button class="btn outline sm" type="button" id="cli-guide-btn">查看 CLI 步骤</button>
+            </div>
+          </div>
+          <pre class="pre-box" id="cli-guide-box" style="display:none"></pre>
+        </section>
+
+        <section class="card" id="pinggy-block">
+          <div class="card-head">
+            <div class="card-title-wrap">
+              <span class="card-icon"><svg class="icon lg"><use href="#i-external"/></svg></span>
+              <div>
+                <h3 class="card-title">Pinggy 免安装临时验证隧道</h3>
+                <div class="card-sub" id="pinggy-status">未启动</div>
+              </div>
+            </div>
+            <div class="card-actions">
+              <button class="btn tonal sm" type="button" id="pinggy-start"><svg class="icon sm"><use href="#i-play"/></svg>启动临时隧道</button>
+              <button class="btn ghost sm" type="button" id="pinggy-stop"><svg class="icon sm"><use href="#i-stop"/></svg>停止</button>
+            </div>
+          </div>
+          <p class="hint">SSH 60 分钟临时地址，指向反代 3486，适合临时验证或应急连接；不依赖本地 cloudflared。</p>
+        </section>
+
+        <section class="card" id="gradio-block">
+          <div class="card-head">
+            <div class="card-title-wrap">
+              <span class="card-icon red"><svg class="icon lg"><use href="#i-wand"/></svg></span>
+              <div>
+                <h3 class="card-title">实验隧道 · Gradio <span class="pill warn sm">实验性</span></h3>
+                <div class="card-sub">经 Gradio 公共中继（gradio.live），地址随机、约 1 周失效、可能被限流，仅作临时备用。</div>
+              </div>
+            </div>
+            <div class="card-actions">
+              <button class="btn outline sm" type="button" id="gradioToggle">启用 Gradio 隧道</button>
+            </div>
+          </div>
+          <p class="hint">默认不启用；启用前请确认临时测试与第三方中继的隐私边界。</p>
+        </section>
+      </div>
+    </div>
   </main>
-
-  <footer class="foot">鹊枢 — 本地控制面板</footer>
 </div>
 
-<!-- 密钥明文展示弹窗 -->
+<!-- 密钥明文弹窗 -->
 <div class="modal-backdrop" id="secret-modal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="secret-title">
+    <div class="modal-icon"><svg class="icon lg"><use href="#i-key"/></svg></div>
     <h3 id="secret-title">新密钥</h3>
     <p class="hint">密钥明文仅在本次弹窗中临时显示；关闭后可随时再次点击「查看」重新读取。</p>
     <div class="secret-box" id="secret-value"></div>
     <div class="modal-actions">
-      <button class="btn" type="button" id="secret-close">关闭</button>
+      <button class="btn ghost" type="button" id="secret-close">关闭</button>
       <button class="btn primary" type="button" id="secret-copy">复制密钥</button>
     </div>
-    <p class="hint" id="secret-note" style="margin-top:8px"></p>
+    <p class="hint" id="secret-note" style="margin-top:10px"></p>
   </div>
 </div>
 
+<!-- 密钥策略弹窗 -->
 <div class="modal-backdrop" id="policy-modal" hidden>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="policy-title">
+  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="policy-title">
+    <div class="modal-icon"><svg class="icon lg"><use href="#i-shield"/></svg></div>
     <h3 id="policy-title">密钥策略</h3>
-    <p class="hint" style="margin-bottom:8px">单密钥限制会与全局白名单叠加生效；留空表示不限制。</p>
-    <label class="row" style="gap:6px;margin-bottom:6px"><input type="checkbox" id="pol-enabled"> 启用此密钥</label>
-    <div class="field-block" style="margin-bottom:6px"><span class="label">过期时间（可选，ISO 时间）</span><input class="input" id="pol-expires" type="text" placeholder="2026-12-31T23:59:00+08:00"></div>
-    <div class="field-block" style="margin-bottom:6px"><span class="label">允许的模型（每行或逗号分隔，留空继承全局）</span><textarea id="pol-models" rows="3" style="width:100%;font-family:monospace;font-size:12px"></textarea></div>
-    <div class="field-block" style="margin-bottom:6px"><span class="label">允许的路径（如 /v1/*，每行一条，留空不限）</span><textarea id="pol-paths" rows="2" style="width:100%;font-family:monospace;font-size:12px"></textarea></div>
-    <div class="field-block" style="margin-bottom:6px"><span class="label">允许的入口 Host（如 *.example.com，每行一条，留空不限）</span><textarea id="pol-hosts" rows="2" style="width:100%;font-family:monospace;font-size:12px"></textarea></div>
-    <div class="field-block" style="margin-bottom:6px"><span class="label">允许的来源 IP/CIDR（每行一条，留空不限）</span><textarea id="pol-ips" rows="2" style="width:100%;font-family:monospace;font-size:12px"></textarea></div>
-    <div class="row" style="gap:8px;margin-bottom:8px">
-      <div class="field-block" style="flex:1"><span class="label">每分钟上限（RPM）</span><input class="input" id="pol-rpm" type="number" min="0" value="0"></div>
-      <div class="field-block" style="flex:1"><span class="label">每日调用上限</span><input class="input" id="pol-daily" type="number" min="0" value="0"></div>
+    <p class="hint" style="margin-bottom:14px">单密钥限制会与全局白名单叠加生效；留空表示不限制。</p>
+    <label class="check-line" style="margin-bottom:12px"><input type="checkbox" id="pol-enabled"> 启用此密钥</label>
+    <div class="field-block"><span class="field-label">过期时间（可选，ISO 时间）</span><input class="input" id="pol-expires" type="text" placeholder="2026-12-31T23:59:00+08:00"></div>
+    <div class="field-block"><span class="field-label">允许的模型（每行或逗号分隔，留空继承全局）</span><textarea class="input mono" id="pol-models" rows="3"></textarea></div>
+    <div class="grid-2" style="gap:10px">
+      <div class="field-block"><span class="field-label">允许的路径（如 /v1/*，每行一条）</span><textarea class="input mono" id="pol-paths" rows="2"></textarea></div>
+      <div class="field-block"><span class="field-label">允许的入口 Host（如 *.example.com）</span><textarea class="input mono" id="pol-hosts" rows="2"></textarea></div>
+    </div>
+    <div class="field-block"><span class="field-label">允许的来源 IP/CIDR（每行一条，留空不限）</span><textarea class="input mono" id="pol-ips" rows="2"></textarea></div>
+    <div class="grid-2" style="gap:10px">
+      <div class="field-block"><span class="field-label">每分钟上限（RPM）</span><input class="input" id="pol-rpm" type="number" min="0" value="0"></div>
+      <div class="field-block"><span class="field-label">每日调用上限</span><input class="input" id="pol-daily" type="number" min="0" value="0"></div>
     </div>
     <div class="modal-actions">
-      <button class="btn" type="button" id="policy-cancel">取消</button>
+      <button class="btn ghost" type="button" id="policy-cancel">取消</button>
       <button class="btn primary" type="button" id="policy-save">保存策略</button>
     </div>
   </div>
 </div>
 
+<!-- cloudflared 安装进度弹窗 -->
 <div class="modal-backdrop" id="cfModal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="cfTitle">
+    <div class="modal-icon"><svg class="icon lg"><use href="#i-cloud"/></svg></div>
     <h3 id="cfTitle">安装 cloudflared</h3>
     <p class="hint" id="cfPhase">准备中…</p>
     <div class="cf-progress" aria-hidden="true"><span id="cfBar"></span></div>
     <div class="cf-meta" id="cfMeta"></div>
-    <p class="hint" id="cfHint" hidden>安装完成，请重启 Magpie 生效。</p>
+    <p class="hint" id="cfHint" hidden style="margin-top:10px">安装完成，请重启 Magpie 生效。</p>
     <div class="modal-actions" id="cfActions" hidden>
-      <button class="btn" type="button" id="cfClose">关闭</button>
+      <button class="btn ghost" type="button" id="cfClose">关闭</button>
       <button class="btn primary" type="button" id="cfRetry" hidden>重试</button>
     </div>
   </div>
 </div>
 
+<!-- Gradio 实验隧道确认弹窗 -->
 <div class="modal-backdrop" id="gradio-modal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="gradio-title">
+    <div class="modal-icon"><svg class="icon lg"><use href="#i-wand"/></svg></div>
     <h3 id="gradio-title">启用 Gradio 实验隧道？</h3>
     <p class="hint">该隧道仅用于临时测试，启用前请确认以下限制：</p>
     <ul class="limit-list">
@@ -2509,7 +2596,7 @@ input[type="checkbox"] {
       <li>多次创建隧道会触发限流（HTTP 503）。</li>
     </ul>
     <div class="modal-actions">
-      <button class="btn" type="button" id="gradio-cancel">取消</button>
+      <button class="btn ghost" type="button" id="gradio-cancel">取消</button>
       <button class="btn primary" type="button" id="gradio-confirm">仍要启用</button>
     </div>
   </div>
@@ -2519,32 +2606,49 @@ input[type="checkbox"] {
 
 <!-- 内联图标 -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="i-copy" viewBox="0 0 16 16">
-    <rect x="5.5" y="5.5" width="8" height="8" rx="1.6"></rect>
-    <path d="M10.5 5.5V3.2A1.2 1.2 0 0 0 9.3 2H3.2A1.2 1.2 0 0 0 2 3.2v6.1A1.2 1.2 0 0 0 3.2 10.5h2.3"></path>
-  </symbol>
-  <symbol id="i-probe" viewBox="0 0 16 16">
-    <path d="M13 8a5 5 0 1 1-1.6-3.7"></path>
-    <path d="M13 2.8V5.6h-2.8"></path>
-  </symbol>
-  <symbol id="i-reload" viewBox="0 0 16 16">
-    <path d="M2.8 8a5.2 5.2 0 0 1 8.9-3.7"></path>
-    <path d="M13.2 8a5.2 5.2 0 0 1-8.9 3.7"></path>
-    <path d="M11.9 1.9v2.5H9.4"></path>
-    <path d="M4.1 14.1v-2.5h2.5"></path>
-  </symbol>
-  <symbol id="i-key" viewBox="0 0 16 16">
-    <circle cx="5.6" cy="10.4" r="2.6"></circle>
-    <path d="M7.5 8.5 13 3m-2 0h2v2"></path>
-  </symbol>
-  <symbol id="i-trash" viewBox="0 0 16 16">
-    <path d="M3 4.5h10M6 2.8h4M5 4.5l.5 8.2h5L11 4.5"></path>
-  </symbol>
-  <symbol id="i-theme" viewBox="0 0 16 16">
-    <circle cx="8" cy="8" r="3.2"></circle>
-    <path d="M8 1.6v1.4M8 13v1.4M1.6 8H3m10 0h1.4M3.5 3.5l1 1M11.5 11.5l1 1M12.5 3.5l-1 1M4.5 11.5l-1 1"></path>
-  </symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="3"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/></symbol>
+  <symbol id="i-probe" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v4h-4"/></symbol>
+  <symbol id="i-reload" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v4h-4"/></symbol>
+  <symbol id="i-restart" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v4h-4"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8.5" cy="15.5" r="4"/><path d="M11.5 12.5 20 4m-3 0h3v3"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l.8 12h9.4l.8-12M10 11v5M14 11v5"/></symbol>
+  <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.4 1.4M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.4-1.4"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 5 13.5h6L10 22l8-11.5h-6L13 2Z"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.8 5.3 3.8 8.5s-1.3 6-3.8 8.5c-2.5-2.5-3.8-5.3-3.8-8.5S9.5 6 12 3.5Z"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="2.5"/><rect x="4" y="13" width="16" height="7" rx="2.5"/><path d="M8 7.5h.01M8 16.5h.01"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7.5 18.5h10a4 4 0 0 0 .6-7.95A5.8 5.8 0 0 0 6.9 9.4 4.6 4.6 0 0 0 7.5 18.5Z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/><path d="m9.5 12 1.8 1.8 3.4-3.6"/></symbol>
+  <symbol id="i-chip" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.5"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3.5 9.5a13 13 0 0 1 17 0M6.5 13a8.5 8.5 0 0 1 11 0M9.5 16.5a4.5 4.5 0 0 1 5 0M12 20h.01"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 0-14.3-4.9L4 9M4 4v5h5M4 12a8 8 0 0 0 14.3 4.9L20 15M20 20v-5h-5"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 6.8"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5-10-6.5Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.5 6.5a4 4 0 0 0 5 5l-8 8a2.1 2.1 0 0 1-3-3l8-8Z"/><path d="M9.5 17.5 6 14"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5.5" y="10.5" width="13" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></symbol>
+  <symbol id="i-wand" viewBox="0 0 24 24"><path d="m4.5 19.5 9-9M8.5 10.5l5 5M12.5 5.5l.8-1.8.8 1.8 1.8.8-1.8.8-.8 1.8-.8-1.8-1.8-.8 1.8-.8ZM18 11l.6-1.4.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6Z"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 3.5 19h17L12 4Z"/><path d="M12 10v4M12 16.5h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 20h14"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 20V9m0 0 4 4m-4-4-4 4M5 4h14"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6V3Z"/><path d="M14 3v4h4"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6.5 16.5h11l-1.4-2.4V10a4.1 4.1 0 0 0-8.2 0v4.1l-1.4 2.4Z"/><path d="M10 19a2 2 0 0 0 4 0"/></symbol>
 </svg>
+
 <script src="/assets/qrcode.js"></script>
 <script>
 (function () {
@@ -2576,6 +2680,66 @@ input[type="checkbox"] {
       toast("复制失败，请手动选中复制");
     });
   }
+
+  /* ---------- 分区页签 / 服务商表单 / 提示关闭 ---------- */
+  const panelTabs = Array.prototype.slice.call(document.querySelectorAll(".tab[data-tab]"));
+  const panelSections = Array.prototype.slice.call(document.querySelectorAll(".panel[data-panel]"));
+  function switchPanelTab(name, scrollTarget) {
+    panelTabs.forEach(function (tab) {
+      const on = tab.getAttribute("data-tab") === name;
+      tab.classList.toggle("on", on);
+      tab.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    panelSections.forEach(function (sec) {
+      sec.hidden = sec.getAttribute("data-panel") !== name;
+    });
+    if (scrollTarget) {
+      const el = $(scrollTarget);
+      if (el) { setTimeout(function () { el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 60); return; }
+    }
+  }
+  panelTabs.forEach(function (tab) {
+    tab.onclick = function () { switchPanelTab(tab.getAttribute("data-tab")); };
+  });
+  const panelTabList = $("panel-tabs");
+  if (panelTabList) {
+    panelTabList.addEventListener("keydown", function (e) {
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      let idx = 0;
+      for (let i = 0; i < panelTabs.length; i += 1) { if (panelTabs[i].classList.contains("on")) { idx = i; break; } }
+      const next = (idx + (e.key === "ArrowRight" ? 1 : -1) + panelTabs.length) % panelTabs.length;
+      panelTabs[next].focus();
+      switchPanelTab(panelTabs[next].getAttribute("data-tab"));
+    });
+  }
+  document.addEventListener("click", function (e) {
+    const target = e.target && e.target.closest ? e.target : null;
+    if (!target) return;
+    const go = target.closest("[data-goto]");
+    if (go) {
+      const tabName = go.getAttribute("data-goto");
+      const scrollTarget = go.getAttribute("data-scroll") || "";
+      switchPanelTab(tabName, scrollTarget);
+      if (!scrollTarget) window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    const prov = target.closest("[data-provider-target]");
+    if (prov) {
+      const key = prov.getAttribute("data-provider-target");
+      Array.prototype.forEach.call(document.querySelectorAll("[data-provider-target]"), function (b) {
+        b.classList.toggle("on", b === prov);
+      });
+      Array.prototype.forEach.call(document.querySelectorAll("[data-provider-form]"), function (f) {
+        f.hidden = f.getAttribute("data-provider-form") !== key;
+      });
+      return;
+    }
+    const dismiss = target.closest("[data-dismiss]");
+    if (dismiss) {
+      const box = $(dismiss.getAttribute("data-dismiss"));
+      if (box) { box.hidden = true; box.setAttribute("data-dismissed", "1"); }
+    }
+  });
 
   /* ---------- 主题 ---------- */
   const root = document.documentElement;
@@ -2753,11 +2917,18 @@ input[type="checkbox"] {
     const stopBtn = $("svc-stop");
     const restartBtn = $("svc-restart");
     const repairBtn = $("svc-repair");
+    const repairLabel = $("svc-repair-label");
+    const badge = $("svc-badge");
+    const tilePill = $("tile-svc-pill");
+    const tileSub = $("tile-svc-sub");
     const auto = $("svc-auto");
     if (auto) auto.checked = svc.autoMaintain !== false;
     if (!svc.supported) {
       if (st) st.textContent = "当前平台不支持 Windows 服务管理";
       if (hint) hint.textContent = "仅 Windows 支持管理本机 cloudflared 服务。";
+      if (badge) { badge.className = "pill sm"; badge.textContent = "不支持"; }
+      if (tilePill) { tilePill.className = "pill sm"; tilePill.textContent = "不支持"; }
+      if (tileSub) tileSub.textContent = "当前平台不支持 Windows 服务管理";
       [startBtn, stopBtn, restartBtn, repairBtn].forEach(function (b) { if (b) b.disabled = true; });
       return;
     }
@@ -2781,12 +2952,17 @@ input[type="checkbox"] {
     const busy = !!svc.busy;
     const running = svc.installed && svc.state === "running";
     const stopped = svc.installed && svc.state === "stopped";
+    const badgeCls = "pill sm" + (running ? " ok" : (svc.installed ? " warn" : ""));
+    if (badge) { badge.className = badgeCls; badge.innerHTML = '<i class="dot"></i>' + esc(stateText); }
+    if (tilePill) { tilePill.className = badgeCls; tilePill.textContent = stateText; }
+    if (tileSub) tileSub.textContent = line;
     if (startBtn) startBtn.disabled = busy || !svc.installed || running;
     if (stopBtn) stopBtn.disabled = busy || !stopped;
     if (restartBtn) restartBtn.disabled = busy || !svc.installed;
     if (repairBtn) {
       repairBtn.disabled = busy;
-      repairBtn.textContent = svc.installed ? "修复服务" : "安装服务";
+      if (repairLabel) repairLabel.textContent = svc.installed ? "修复服务" : "安装服务";
+      else repairBtn.textContent = svc.installed ? "修复服务" : "安装服务";
     }
 
     let h = "配置：" + (svc.configPath || "—");
@@ -2809,20 +2985,34 @@ input[type="checkbox"] {
     if (!awake) return;
     const box = $("awake-on");
     const hint = $("awake-hint");
+    const pill = $("awake-pill");
+    const tilePill = $("tile-awake-pill");
+    const tileSub = $("tile-awake-sub");
     if (box) box.checked = awake.enabled === true;
-    if (!hint) return;
+    function setPill(cls, text) {
+      if (pill) { pill.className = cls; pill.textContent = text; }
+      if (tilePill) { tilePill.className = cls; tilePill.textContent = text; }
+    }
     if (!awake.supported) {
-      hint.textContent = "当前平台不支持防休眠（仅 Windows / macOS / Linux）。";
+      if (hint) hint.textContent = "当前平台不支持防休眠（仅 Windows / macOS / Linux）。";
+      setPill("pill sm", "不支持");
+      if (tileSub) tileSub.textContent = "仅 Windows / macOS / Linux 支持";
       return;
     }
     if (!awake.enabled) {
-      hint.textContent = "未开启：系统休眠/熄屏时隧道会断开，公网请求可能返回 530。";
+      if (hint) hint.textContent = "未开启：系统休眠/熄屏时隧道会断开，公网请求可能返回 530。";
+      setPill("pill sm", "已关闭");
+      if (tileSub) tileSub.textContent = "未开启 · 休眠或熄屏时隧道可能断开";
       return;
     }
     if (awake.active) {
-      hint.textContent = "保活运行中（PID " + awake.pid + (awake.since ? "，自 " + new Date(awake.since).toLocaleTimeString() : "") + "）：阻止熄屏与 Modern Standby" + (awake.lockScreenGuarded ? "；锁屏守卫已开启（锁屏后不熄屏）" : "") + "。";
+      if (hint) hint.textContent = "保活运行中（PID " + awake.pid + (awake.since ? "，自 " + new Date(awake.since).toLocaleTimeString() : "") + "）：阻止熄屏与 Modern Standby" + (awake.lockScreenGuarded ? "；锁屏守卫已开启（锁屏后不熄屏）" : "") + "。";
+      setPill("pill ok sm", "保活运行中");
+      if (tileSub) tileSub.textContent = "PID " + (awake.pid || "—") + (awake.lockScreenGuarded ? " · 锁屏守卫已开启" : " · 阻止熄屏与待机");
     } else {
-      hint.textContent = "已开启但保活未生效" + (awake.error ? "：" + awake.error : "（启动中…）");
+      if (hint) hint.textContent = "已开启但保活未生效" + (awake.error ? "：" + awake.error : "（启动中…）");
+      setPill("pill warn sm", "已开启 · 待生效");
+      if (tileSub) tileSub.textContent = awake.error ? ("保活未生效：" + awake.error) : "保活进程启动中…";
     }
   }
 
@@ -2845,6 +3035,8 @@ input[type="checkbox"] {
       const w = (ing.security && Array.isArray(ing.security.warnings)) ? ing.security.warnings : [];
       sec.textContent = w.length ? w.map(function (x) { return "⚠ " + x.message; }).join(" ") : (list.length ? "安全校验通过：无直接暴露网关或缺失兜底规则。" : "尚未配置 ingress 规则。");
     }
+    const shortIng = $("short-ingress-status");
+    if (shortIng) shortIng.textContent = ing.exists ? (list.length + " 条 ingress · " + (ing.hostnames || []).length + " 个主机") : "未找到 config.yml";
   }
 
   function renderDiagnose(diag) {
@@ -2863,6 +3055,8 @@ input[type="checkbox"] {
       }
       detail.textContent = lines.join(" · ");
     }
+    const shortDiag = $("short-diag-status");
+    if (shortDiag) shortDiag.textContent = diag.summary || "点击运行诊断";
   }
 
   function renderClientEdge(ce) {
@@ -2893,6 +3087,13 @@ input[type="checkbox"] {
         parts.push("入口对比：" + bench.entries.map(function (e) { return e.label + "=" + (e.ok ? (e.avgMs + "ms") : "失败") + (e.vsBaselinePct != null && e.vsBaselinePct !== 0 ? "(" + (e.vsBaselinePct > 0 ? "快" : "慢") + Math.abs(e.vsBaselinePct) + "%)" : ""); }).join(" · "));
       }
       res.textContent = parts.join(" | ");
+    }
+    const shortCe = $("short-ce-status");
+    if (shortCe) {
+      if (scan.running) shortCe.textContent = "扫描中… 已测 " + (scan.tested || 0) + " / " + (scan.total || 0);
+      else if (pref.host && (pref.ips || []).length) shortCe.textContent = "已保存优选 · " + (pref.lastCheckAt ? (pref.lastCheckOk ? "巡检通过" : "巡检异常") : "待巡检");
+      else if (scan.host && (scan.results || []).length) shortCe.textContent = "已扫描 · 可用 " + (scan.availableCount || scan.results.length);
+      else shortCe.textContent = "尚未扫描客户端入口优选 IP";
     }
   }
 
@@ -2931,6 +3132,21 @@ input[type="checkbox"] {
       if (sync.lastError) parts.push("错误：" + sync.lastError);
       metaEl.textContent = parts.join(" · ");
     }
+    const accCount = Array.isArray(acc.accounts) ? acc.accounts.length : 0;
+    const resCount = Array.isArray(sync.resources) ? sync.resources.length : 0;
+    const tileSyncPill = $("tile-sync-pill");
+    if (tileSyncPill) {
+      tileSyncPill.className = "pill sm" + (stMeta[1] ? " " + stMeta[1] : "");
+      tileSyncPill.textContent = stMeta[0];
+    }
+    const tileSyncSub = $("tile-sync-sub");
+    if (tileSyncSub) tileSyncSub.textContent = (accCount || resCount) ? (accCount + " 个账号 · " + resCount + " 项托管资源") : "未连接账号，登录后自动同步";
+    const tabSyncCount = $("tab-sync-count");
+    if (tabSyncCount) {
+      const cn = resCount || accCount;
+      tabSyncCount.textContent = cn ? String(cn) : "";
+      tabSyncCount.hidden = !cn;
+    }
     const accBox = $("as-accounts");
     if (accBox) {
       const list = Array.isArray(acc.accounts) ? acc.accounts : [];
@@ -2942,12 +3158,17 @@ input[type="checkbox"] {
           const cls = a.status === "connected" ? "ok" : "danger";
           const zones = (a.zones || []).map(function (z) { return z.name; }).join(" / ") || "无 zone";
           const name = a.provider === "cloudflare" ? "Cloudflare" : (a.provider === "clouddns" ? "ClouDNS" : (a.provider === "dnspod" ? "DNSPod" : (a.provider === "aliyun" ? "阿里云 DNS" : a.provider)));
-          return '<div class="as-account">' +
-            '<div class="as-account-main"><b>' + esc(name) + ' · ' + esc(a.label || "") + ' <span class="as-pill ' + cls + '">' + statusText + '</span></b>' +
-            '<span>' + esc(a.authType || "") + ' · zone：' + esc(zones) + ' · 校验：' + esc(a.lastVerifiedAt ? new Date(a.lastVerifiedAt).toLocaleString() : "—") + (a.error ? ' · ' + esc(a.error) : "") + '</span></div>' +
-            '<div class="acts">' +
-            '<button class="btn act" type="button" data-as-acc-reconnect="' + esc(a.id) + '">重新登录</button>' +
-            '<button class="btn act" type="button" data-as-acc-disconnect="' + esc(a.id) + '">断开</button>' +
+          const provCls = a.provider === "cloudflare" ? "orange" : (a.provider === "clouddns" ? "blue" : (a.provider === "dnspod" ? "green" : (a.provider === "aliyun" ? "purple" : "blue")));
+          const iconId = a.provider === "cloudflare" ? "i-cloud" : "i-globe";
+          const safeName = a.provider === "digitalocean" ? "DigitalOcean" : (name || a.provider || "账号");
+          return '<div class="account-card">' +
+            '<div class="account-head"><div class="account-id"><span class="orb ' + provCls + '"><svg class="icon lg"><use href="#' + iconId + '"/></svg></span>' +
+            '<div><b>' + esc(safeName) + ' · ' + esc(a.label || "") + '</b><span>' + esc(a.authType || "API") + ' · zone：' + esc(zones) + '</span></div></div>' +
+            '<span class="pill ' + cls + ' sm"><i class="dot"></i>' + statusText + '</span></div>' +
+            '<div class="account-line">校验：' + esc(a.lastVerifiedAt ? new Date(a.lastVerifiedAt).toLocaleString() : "—") + (a.error ? ' · ' + esc(a.error) : "") + '</div>' +
+            '<div class="account-actions">' +
+            '<button class="btn outline sm" type="button" data-as-acc-reconnect="' + esc(a.id) + '">重新登录</button>' +
+            '<button class="btn ghost sm" type="button" data-as-acc-disconnect="' + esc(a.id) + '">断开</button>' +
             '</div></div>';
         }).join("");
       }
@@ -2991,7 +3212,7 @@ input[type="checkbox"] {
           return '<div class="as-row"><div><b>' + esc(r.name || "") + '</b> <span class="as-pill ' + cls + '">' + esc(r.statusText || r.status || "") + '</span>' +
             '<div class="mono">期望：' + esc(r.desired || "—") + ' · 实际：' + esc(r.actual || "—") + (r.message ? ' · ' + esc(r.message) : '') + '</div></div>' +
             '<div class="acts">' +
-            '<select class="input" data-as-policy-key="' + esc(r.key) + '" aria-label="资源同步策略" style="height:28px;width:auto;padding:0 6px">' +
+            '<select class="input sm" data-as-policy-key="' + esc(r.key) + '" aria-label="资源同步策略" style="width:auto">' +
             '<option value="auto"' + ((r.policy || "auto") === "auto" ? " selected" : "") + '>自动</option>' +
             '<option value="notify"' + (r.policy === "notify" ? " selected" : "") + '>仅提示</option>' +
             '<option value="manual"' + (r.policy === "manual" ? " selected" : "") + '>暂停自动</option>' +
@@ -3097,6 +3318,10 @@ input[type="checkbox"] {
     }
     if (pStart) pStart.disabled = !!pinggy.running;
     if (pStop) pStop.disabled = !pinggy.running;
+    const shortAuto = $("short-autostart-status");
+    if (shortAuto) shortAuto.textContent = autostart.note || "尚未体检";
+    const shortPinggy = $("short-pinggy-status");
+    if (shortPinggy) shortPinggy.textContent = pinggy.running ? ("运行中 · " + (pinggy.url || "等待分配地址")) : "未启动 · 60 分钟临时通道";
   }
 
   function renderConcurrency(c) {
@@ -3170,11 +3395,28 @@ input[type="checkbox"] {
     const probeOk = isGradio ? g.lastProbeOk : s.tunnel.lastProbeOk;
     currentTunnelMode = mode;
 
-    $("t-dot").className = "dot" + (alive ? " ok" : "");
+    $("t-dot").className = "dot" + (alive ? " ok pulse" : "");
     const badge = $("runBadge");
     if (badge) badge.className = "badge" + (alive ? " ok" : " warn");
     const runText = $("runText");
     if (runText) runText.textContent = alive ? "运行中" : "未在线";
+    const heroPill = $("hero-state-pill");
+    if (heroPill) heroPill.className = "pill" + (alive ? " ok" : " warn");
+    const heroStateText = $("hero-state-text");
+    if (heroStateText) heroStateText.textContent = alive ? "运行中" : "未在线";
+    const heroTitleA = $("hero-title-a");
+    const heroTitleB = $("hero-title-b");
+    if (heroTitleA) heroTitleA.textContent = alive ? "隧道在线，" : "隧道未在线，";
+    if (heroTitleB) heroTitleB.textContent = alive ? "服务可访问" : "等待恢复";
+    const heroProxyPill = $("hero-proxy-pill");
+    if (heroProxyPill) heroProxyPill.textContent = "反代 " + s.proxy.port + (s.proxy.running ? " 运行中" : " 已停止");
+    const tileProxyPill = $("tile-proxy-pill");
+    if (tileProxyPill) {
+      tileProxyPill.className = "pill sm" + (s.proxy.running ? " ok" : " warn");
+      tileProxyPill.textContent = s.proxy.running ? "运行中" : "已停止";
+    }
+    const tileProxySub = $("tile-proxy-sub");
+    if (tileProxySub) tileProxySub.textContent = "端口 " + s.proxy.port + " · 鉴权与模型白名单已就绪";
 
     $("t-url").textContent = activeUrl || (isGradio ? "Gradio 隧道连接中…" : "尚未获得地址（等待 cloudflared 输出 / 或配置永久域名）");
     $("t-base").textContent = activeUrl ? activeUrl + "/v1" : "…";
@@ -3183,11 +3425,18 @@ input[type="checkbox"] {
     const modeTag = $("tunnelModeTag");
     modeTag.textContent = isGradio ? "Gradio 隧道" : permanent ? "永久隧道" : "临时隧道";
     modeTag.classList.toggle("accent", permanent || isGradio);
+    const domainModePill = $("domain-mode-pill");
+    if (domainModePill) {
+      domainModePill.textContent = modeTag.textContent;
+      domainModePill.classList.toggle("accent", permanent || isGradio);
+    }
     const saveBtn = $("pd-save");
     if (saveBtn) saveBtn.classList.toggle("primary", permanent && !isGradio);
 
     const gradioBtn = $("gradioToggle");
     if (gradioBtn) gradioBtn.textContent = isGradio ? "切回自动隧道" : "启用 Gradio 隧道";
+    const shortGradio = $("short-gradio-status");
+    if (shortGradio) shortGradio.textContent = isGradio ? ("运行中" + (g.url ? " · " + g.url : " · 连接中")) : "未启用 · 仅临时备用";
 
     const cf = s.cf || {};
     const cfNotice = $("cfNotice");
@@ -3195,7 +3444,7 @@ input[type="checkbox"] {
     const cfUp = s.cfUpdate || {};
     const cfUpdateNotice = $("cfUpdateNotice");
     if (cfUpdateNotice) {
-      const show = !!cfUp.hasUpdate && cf.available !== false;
+      const show = !!cfUp.hasUpdate && cf.available !== false && cfUpdateNotice.getAttribute("data-dismissed") !== "1";
       cfUpdateNotice.hidden = !show;
       if (show) {
         $("cfUpdateTitle").textContent = "cloudflared 有新版本";
@@ -3220,6 +3469,16 @@ input[type="checkbox"] {
     $("t-meta").textContent = meta;
 
     $("pd-input").value = s.config.permanentDomain || "";
+    const detailMode = $("detail-mode");
+    if (detailMode) detailMode.textContent = isGradio ? "Gradio 实验隧道" : (permanent ? "永久隧道" : "临时隧道");
+    const detailTunnel = $("detail-tunnel-name");
+    if (detailTunnel) detailTunnel.textContent = (s.service && s.service.tunnelName) || "—";
+    const detailProxy = $("detail-proxy");
+    if (detailProxy) detailProxy.textContent = "127.0.0.1:" + s.proxy.port;
+    const detailCfg = $("detail-config-path");
+    if (detailCfg) detailCfg.textContent = (s.service && s.service.configPath) || "—";
+    const detailHost = $("detail-hostname");
+    if (detailHost) detailHost.textContent = (s.service && s.service.hostname) || s.config.permanentDomain || (activeUrl ? String(activeUrl).split("://").pop().split("/")[0] : "—");
     renderService(s.service);
     renderAwake(s.awake);
     renderIngress(s.ingress, s.config && s.config.ingressRules);
@@ -3256,13 +3515,17 @@ input[type="checkbox"] {
     if ($("access-cors")) $("access-cors").checked = scfg.corsEnabled === true;
 
     KEYS = s.keys || [];
-    $("keys").innerHTML = s.keys.map(function (k) {
+    const tabKeysCount = $("tab-keys-count");
+    if (tabKeysCount) { tabKeysCount.textContent = String(KEYS.length); tabKeysCount.hidden = !KEYS.length; }
+    $("keys").innerHTML = KEYS.map(function (k, idx) {
       const initial = (k.name || "?").slice(0, 1);
       const ic = k.icon
-        ? '<img class="kicon" src="' + k.icon + '" alt="">'
-        : '<span class="kicon">' + esc(initial) + '</span>';
+        ? '<img class="key-avatar kicon" src="' + k.icon + '" alt="">'
+        : '<span class="key-avatar' + (idx % 2 ? " blue" : "") + '">' + esc(initial) + '</span>';
       const expired = k.expiresAt && Date.parse(k.expiresAt) <= Date.now();
-      const stateTag = k.enabled === false ? ' <span class="btag">已停用</span>' : (expired ? ' <span class="btag">已过期</span>' : '');
+      const statusPill = k.enabled === false
+        ? '<span class="pill sm">已停用</span>'
+        : (expired ? '<span class="pill danger sm">已过期</span>' : '<span class="pill ok sm"><i class="dot"></i>启用中</span>');
       const policyBits = [];
       if (k.allowedModels && k.allowedModels.length) policyBits.push(k.allowedModels.length + " 模型");
       if (k.allowedPaths && k.allowedPaths.length) policyBits.push(k.allowedPaths.length + " 路径");
@@ -3271,16 +3534,20 @@ input[type="checkbox"] {
       if (k.rpmLimit) policyBits.push(k.rpmLimit + "/分");
       if (k.dailyLimit) policyBits.push(k.dailyLimit + "/日");
       const policyTitle = policyBits.join(" · ") || "未设置限制";
-      return '<tr><td>' + ic + '</td>' +
-        '<td><span class="kname" data-kid="' + k.id + '" title="点击重命名">' + esc(k.name) + '</span>' + stateTag + '</td>' +
-        '<td><span class="mono">' + k.masked + '</span></td><td class="num">' + (k.callCount || 0) + '</td>' +
-        '<td class="actions">' +
-        '<button class="btn" type="button" data-kpolicy="' + k.id + '" title="' + esc(policyTitle) + '">策略</button> ' +
-        '<button class="btn" type="button" data-kicon="' + k.id + '">换图标</button> ' +
-        '<button class="btn" type="button" data-kreveal="' + k.id + '">查看</button> ' +
-        '<button class="btn" type="button" data-kregen="' + k.id + '">重新生成</button> ' +
-        '<button class="btn" type="button" data-kdel="' + k.id + '">删除</button></td></tr>';
-    }).join("") || '<tr><td colspan="5" class="muted">暂无</td></tr>';
+      return '<article class="key-card">' +
+        '<div class="key-top">' + ic +
+        '<div class="key-main"><div class="key-name"><span class="kname" data-kid="' + k.id + '" title="点击重命名">' + esc(k.name) + '</span>' + statusPill + '<span class="tag">' + esc(policyTitle) + '</span></div>' +
+        '<div class="key-sub">点击名称可重命名；单密钥策略与全局白名单叠加生效。</div></div>' +
+        '<div class="key-count"><b>' + (k.callCount || 0) + '</b><span>次调用</span></div></div>' +
+        '<div class="key-bottom"><span class="key-mask"><svg class="icon sm"><use href="#i-key"/></svg><span class="mono">' + esc(k.masked) + '</span></span>' +
+        '<div class="key-actions">' +
+        '<button class="btn outline xs" type="button" data-kpolicy="' + k.id + '" title="' + esc(policyTitle) + '"><svg class="icon sm"><use href="#i-shield"/></svg>策略</button>' +
+        '<button class="btn tonal xs" type="button" data-kreveal="' + k.id + '"><svg class="icon sm"><use href="#i-eye"/></svg>查看</button>' +
+        '<button class="btn ghost xs" type="button" data-kicon="' + k.id + '"><svg class="icon sm"><use href="#i-upload"/></svg>换图标</button>' +
+        '<button class="btn ghost xs" type="button" data-kregen="' + k.id + '"><svg class="icon sm"><use href="#i-restart"/></svg>重新生成</button>' +
+        '<button class="btn ghost xs" type="button" data-kdel="' + k.id + '"><svg class="icon sm"><use href="#i-trash"/></svg>删除</button>' +
+        '</div></div></article>';
+    }).join("") || '<div class="hint">暂无密钥，点击上方「签发新密钥」创建第一个客户端。</div>';
   }
 
   function logQueryString() {
@@ -3361,18 +3628,22 @@ input[type="checkbox"] {
     $("models").innerHTML = list.map(function (m) {
       const sel = ALLOWED.indexOf(m.id) >= 0;
       const badges = (m.badges || []).map(function (b) {
-        return '<span class="btag' + (b === "免费" ? " free" : "") + '">' + esc(b) + '</span>';
+        const cls = b === "免费" ? " free" : (b.indexOf("倍率") >= 0 || b.indexOf("×") >= 0 ? " accent" : "");
+        return '<span class="badge' + cls + '">' + esc(b) + '</span>';
       }).join("");
-      const slash = m.id.indexOf("/");
-      const prov = slash > 0 ? m.id.slice(0, slash + 1) : "";
-      const bare = slash > 0 ? m.id.slice(slash + 1) : m.id;
-      return '<div class="mitem' + (sel ? " sel" : "") + '" data-mid="' + esc(m.id) + '">' +
-        '<input type="checkbox" ' + (sel ? "checked" : "") + '>' +
-        '<span class="mname" title="' + esc(m.id) + '"><span class="prov">' + esc(prov) + '</span>' + esc(bare) + '</span>' +
-        '<span class="badges">' + badges + '</span></div>';
+      const nameHtml = m.name && m.name !== m.id ? '<span class="model-name">' + esc(m.name) + '</span>' : "";
+      return '<button type="button" class="model' + (sel ? " selected" : "") + '" data-mid="' + esc(m.id) + '" aria-pressed="' + (sel ? "true" : "false") + '" title="' + esc(m.id) + ' · 右键复制">' +
+        '<span class="check-circle"><svg class="icon"><use href="#i-check"/></svg></span>' +
+        '<span class="model-body"><span class="model-id">' + esc(m.id) + '</span>' + nameHtml + '<span class="badges">' + badges + '</span></span></button>';
     }).join("") || '<div class="hint">' + (ONLY_SELECTED ? "尚未选择任何模型" : "未扫描到模型") + '</div>';
 
-    $("m-count").textContent = (ONLY_SELECTED ? "仅所选 " : "已选 ") + ALLOWED.filter(function (id) { return MODELS.some(function (m) { return m.id === id; }); }).length + "/" + MODELS.length + (STALE.length ? " · 失效 " + STALE.length : "");
+    const validCount = ALLOWED.filter(function (id) { return MODELS.some(function (m) { return m.id === id; }); }).length;
+    $("m-count").textContent = (ONLY_SELECTED ? "仅所选 " : "已选 ") + validCount + "/" + MODELS.length + (STALE.length ? " · 失效 " + STALE.length : "");
+    const tabModelsCount = $("tab-models-count");
+    if (tabModelsCount) {
+      tabModelsCount.textContent = validCount + "/" + MODELS.length;
+      tabModelsCount.hidden = MODELS.length === 0;
+    }
     const onlyBtn = $("m-only");
     if (onlyBtn) onlyBtn.classList.toggle("on", ONLY_SELECTED);
     const pruneBtn = $("m-prune");
@@ -3396,11 +3667,6 @@ input[type="checkbox"] {
       el.oncontextmenu = function (e) {
         e.preventDefault();
         copyText(el.getAttribute("data-mid"));
-      };
-    });
-    Array.prototype.forEach.call(document.querySelectorAll("[data-mid] input[type=checkbox]"), function (el) {
-      el.onchange = function () {
-        toggleModel(el.closest("[data-mid]").getAttribute("data-mid"));
       };
     });
   }
@@ -3719,8 +3985,12 @@ input[type="checkbox"] {
   /* ---------- 复制地址 / 复制密钥 ---------- */
   Array.prototype.forEach.call(document.querySelectorAll("[data-copy]"), function (b) {
     b.onclick = function () {
-      const line = b.closest(".line");
-      const src = line ? line.firstElementChild : null;
+      const tid = b.getAttribute("data-copy-target");
+      let src = tid ? $(tid) : null;
+      if (!src) {
+        const line = b.closest(".line");
+        if (line) src = line.querySelector(".endpoint-url, .url-box, input") || line.firstElementChild;
+      }
       let text = "";
       if (src) text = src.tagName === "INPUT" ? src.value : src.textContent;
       copyText(text);
@@ -3737,7 +4007,12 @@ input[type="checkbox"] {
   };
 
   document.addEventListener("click", async function (e) {
-    const t = e.target;
+    let t = e.target;
+    if (t && t.closest) {
+      const actionBtn = t.closest("button[data-kicon], button[data-kpolicy], button[data-kreveal], button[data-kregen], button[data-kdel]");
+      if (actionBtn) t = actionBtn;
+    }
+    if (!t || !t.getAttribute) return;
 
     if (t.classList && t.classList.contains("kname")) {
       const id = t.getAttribute("data-kid");

@@ -156,7 +156,7 @@ magpie plugin update
 
 ## 面板说明
 
-面板采用 Magpie 风格的配色与排版（960px 宽、1px 细线卡片），支持**浅色 / 深色主题**（右上角太阳 / 月亮按钮切换，选择保存在浏览器本地）。按以下顺序组织模块（v3.2.0 新增「账号与自动同步」卡片）：
+面板采用**小米 HyperOS 设计语言**（暖橙主色 `#FF6900`、MiSans 字阶、28px 连续圆角卡片、4px 栅格、控制中心风状态磁贴与悬浮胶囊页签，1120px 居中布局），支持**浅色 / 深色主题**（右上角太阳 / 月亮按钮切换，选择保存在浏览器本地）。主界面按 7 个胶囊页签组织：**概览**（状态总览 Hero、快捷磁贴、永久域名、cloudflared 服务、自动化与防休眠、更多隧道工具快捷入口）、**账号与同步**、**密钥**、**模型**、**局域网**、**运行与日志**、**高级工具**（多入口 Ingress、网络与安全诊断、客户端入口优选、开机自启与 CLI、Pinggy、Gradio 实验隧道）。
 
 > **账号与自动同步（v3.5.0，本地面板专用凭据表单）**
 > - 账号统一使用 **API 令牌 / API 凭据**连接：Cloudflare 使用最小权限 API Token（`/user/tokens/verify` 校验），DNS 账号支持 ClouDNS（主账号 / 子账号 API 凭据）、DNSPod（API Token `ID,Token`）、阿里云 DNS（RAM AccessKey）与 DigitalOcean（Personal Access Token）。**密码 / Token 表单只在独立面板出现**（不提供浏览器 OAuth 授权），保存前先调用服务商 API 校验，凭据仅写入本机 `~/.config/magpie/portal-hub-accounts.json`（0600）。
