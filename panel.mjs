@@ -2177,6 +2177,7 @@ input[type="checkbox"] {
         <span class="tag" id="as-status-tag">未连接</span>
       </div>
       <p class="hint" style="margin:0 0 10px">登录 Cloudflare 与 ClouDNS 后自动填充域名、隧道与优选 IP，并持续同步 DNS 解析；<b>登录凭据只保存在本机 ~/.config/magpie/portal-hub-accounts.json（0600），不上传云端、不保存云端配置备份。</b></p>
+      <label class="hint" style="display:inline-flex;align-items:center;gap:6px;margin:0 0 8px"><input type="checkbox" id="as-add-new"> 连接时追加为新账号（不覆盖同服务商已有账号，支持多账号 / 多 zone 绑定）</label>
       <div id="as-accounts" class="as-accounts"></div>
       <div class="as-connect-grid">
         <div class="field-block">
@@ -2998,6 +2999,7 @@ input[type="checkbox"] {
       drift: ["发现漂移", "warn"],
       conflict: ["需确认接管", "warn"],
       waiting: ["等待证书", "warn"],
+      propagating: ["等待解析生效", "warn"],
       auth_expired: ["登录失效", "danger"],
       error: ["同步失败", "danger"],
       paused: ["自动同步已关闭", ""],
@@ -4058,7 +4060,8 @@ input[type="checkbox"] {
     asCfSave.disabled = true;
     toast("正在校验 Cloudflare 凭据…");
     try {
-      const r = await post("/api/accounts/connect/credentials", { provider: "cloudflare", token: token });
+      const addNew = !!($("as-add-new") && $("as-add-new").checked);
+      const r = await post("/api/accounts/connect/credentials", { provider: "cloudflare", token: token, addNew: addNew });
       if ($("as-cf-token")) $("as-cf-token").value = "";
       toast(r.ok ? "Cloudflare 已连接（凭据仅保存在本机）" : (r.error || "连接失败"));
       await refresh();
@@ -4074,7 +4077,7 @@ input[type="checkbox"] {
     asCdSave.disabled = true;
     toast("正在校验 ClouDNS 凭据…");
     try {
-      const payload = { provider: "clouddns" };
+      const payload = { provider: "clouddns", addNew: !!($("as-add-new") && $("as-add-new").checked) };
       if (type === "sub") { payload.subAuthId = id; payload.subAuthPassword = pass; }
       else { payload.authId = id; payload.authPassword = pass; }
       const r = await post("/api/accounts/connect/credentials", payload);
@@ -4092,7 +4095,7 @@ input[type="checkbox"] {
     asDpSave.disabled = true;
     toast("正在校验 DNSPod 凭据…");
     try {
-      const r = await post("/api/accounts/connect/credentials", { provider: "dnspod", token: token });
+      const r = await post("/api/accounts/connect/credentials", { provider: "dnspod", token: token, addNew: !!($("as-add-new") && $("as-add-new").checked) });
       if ($("as-dp-token")) $("as-dp-token").value = "";
       toast(r.ok ? "DNSPod 已连接（凭据仅保存在本机）" : (r.error || "连接失败"));
       await refresh();
@@ -4107,7 +4110,7 @@ input[type="checkbox"] {
     asAliSave.disabled = true;
     toast("正在校验阿里云 DNS 凭据…");
     try {
-      const r = await post("/api/accounts/connect/credentials", { provider: "aliyun", accessKeyId: accessKeyId, accessKeySecret: accessKeySecret });
+      const r = await post("/api/accounts/connect/credentials", { provider: "aliyun", accessKeyId: accessKeyId, accessKeySecret: accessKeySecret, addNew: !!($("as-add-new") && $("as-add-new").checked) });
       if ($("as-ali-id")) $("as-ali-id").value = "";
       if ($("as-ali-secret")) $("as-ali-secret").value = "";
       toast(r.ok ? "阿里云 DNS 已连接（凭据仅保存在本机）" : (r.error || "连接失败"));
@@ -4122,7 +4125,7 @@ input[type="checkbox"] {
     asDoSave.disabled = true;
     toast("正在校验 DigitalOcean 凭据…");
     try {
-      const r = await post("/api/accounts/connect/credentials", { provider: "digitalocean", token: token });
+      const r = await post("/api/accounts/connect/credentials", { provider: "digitalocean", token: token, addNew: !!($("as-add-new") && $("as-add-new").checked) });
       if ($("as-do-token")) $("as-do-token").value = "";
       toast(r.ok ? "DigitalOcean 已连接（凭据仅保存在本机）" : (r.error || "连接失败"));
       await refresh();

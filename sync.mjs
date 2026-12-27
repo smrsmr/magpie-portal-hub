@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import os from "node:os";
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
+import { resolveNs } from "node:dns/promises";
 
 import { loadConfig, saveConfig, normalizeSyncConfig } from "./models.mjs";
 import * as accounts from "./accounts.mjs";
@@ -152,6 +153,8 @@ const runtime = {
   lastBackoffMs: 0,
   waitPollAttempt: 0,
   waitPollDelayMs: 0,
+  propagatePollAttempt: 0,
+  lastNs: null,
 };
 
 export function getSyncRuntime() {
@@ -178,6 +181,8 @@ export function resetSyncRuntime() {
   runtime.lastBackoffMs = 0;
   runtime.waitPollAttempt = 0;
   runtime.waitPollDelayMs = 0;
+  runtime.propagatePollAttempt = 0;
+  runtime.lastNs = null;
   stopSyncScheduler();
 }
 
@@ -232,6 +237,14 @@ export function scheduleNextCheck(status, cfg = {}, now = Date.now()) {
   }
   runtime.waitPollAttempt = 0;
   runtime.waitPollDelayMs = 0;
+  if (status === "propagating") {
+    const override = Number(process.env.PORTAL_HUB_SYNC_PROPAGATE_POLL_MS || 0);
+    const delay = override > 0 ? override : 15_000;
+    runtime.propagatePollAttempt = (runtime.propagatePollAttempt || 0) + 1;
+    runtime.nextCheckAt = new Date(now + delay).toISOString();
+    return delay;
+  }
+  runtime.propagatePollAttempt = 0;
   const delay = intervalSec * 1000;
   runtime.nextCheckAt = new Date(now + delay).toISOString();
   return delay;
@@ -1200,6 +1213,7 @@ export async function applyPlan(input = {}) {
   let waiting = false;
   let dohVerified = null;
   let driftRepairs = 0;
+  let propagatingCount = 0;
 
   const upsert = (key, patch) => {
     const prev = ledger.resources[key] || {};
@@ -1269,6 +1283,36 @@ export async function applyPlan(input = {}) {
 
   for (const item of plan.items) {
     if (item.action === "noop") {
+      // 解析生效宽限期（propagating）：API 回读已一致但公共 DoH 尚未更新时，宽限期内不重复写，仅等待生效
+      const prevProp = ledger.resources[item.key];
+      if (item.kind === "dns_a_set" && prevProp && prevProp.stage === "propagating") {
+        const desiredIps = Array.isArray(item.desired?.values) ? item.desired.values : [];
+        const dohFn = verifyDoh === false ? null : (typeof verifyDoh === "function" ? verifyDoh : defaultDohLookup);
+        const graceMs = Math.max(0, Number(process.env.PORTAL_HUB_SYNC_PROPAGATE_GRACE_MS ?? 90_000));
+        const since = Date.parse(prevProp.propagatingSince || "") || 0;
+        const inGrace = since > 0 && (now - since) <= graceMs;
+        let dohOk = null;
+        if (typeof dohFn === "function" && desiredIps.length) {
+          try {
+            const dohIps = await dohFn(item.name);
+            if (Array.isArray(dohIps)) dohOk = sameSet(dohIps, desiredIps);
+          } catch {}
+        }
+        if (dohOk === true) {
+          prevProp.stage = "active";
+          prevProp.propagatingSince = null;
+          results.push({ key: item.key, status: "unchanged", summary: "解析已生效" });
+          continue;
+        }
+        if (inGrace) {
+          propagatingCount += 1;
+          results.push({ key: item.key, status: "propagating", summary: "已写入 DNS，等待解析生效" });
+          continue;
+        }
+        // 宽限期已过：API 回读已一致，按已同步处理并清除 propagating 标记
+        prevProp.stage = "active";
+        prevProp.propagatingSince = null;
+      }
       results.push({ key: item.key, status: "unchanged", summary: item.summary || "已一致" });
       continue;
     }
@@ -1625,7 +1669,8 @@ export async function applyPlan(input = {}) {
           remoteIds: after.map((r) => String(r.id || "")).filter(Boolean),
           desired: { type: "A", name: item.name, values: desiredIps, ttl },
           appliedHash: sha256(JSON.stringify(desiredIps)),
-          stage: "active",
+          stage: itemDoh === false ? "propagating" : "active",
+          propagatingSince: itemDoh === false ? iso : null,
           lastAppliedAt: iso,
           driftCount: (prev?.driftCount || 0) + (wasDrift ? 1 : 0),
           lastDriftAt: wasDrift ? iso : (prev?.lastDriftAt || null),
@@ -1639,6 +1684,7 @@ export async function applyPlan(input = {}) {
         pushJournal(item, rbSet, { ledger: prevDnsSet, actualIps: beforeRemoteIps }, rbSet ? "" : "首次接管或同名冲突替换不支持自动回滚");
         if (wasDrift) driftRepairs += 1;
         const st = itemDoh === false ? "propagating" : "applied";
+        if (itemDoh === false) propagatingCount += 1;
         results.push({ key: item.key, status: st, dohVerified: itemDoh, ips: afterIps });
         appliedCount++;
       } catch (e) {
@@ -1665,6 +1711,7 @@ export async function applyPlan(input = {}) {
   else if (plan.count === 0) status = "synced";
   else if (appliedCount === 0 && policySkipped > 0 && policySkipped === skipped.length) status = "pending";
   else if (appliedCount === 0 && skipped.length > policySkipped) status = "conflict";
+  if (status === "synced" && propagatingCount > 0) status = "propagating";
 
   if (journalEntries.length) {
     if (!Array.isArray(ledger.journals)) ledger.journals = [];
@@ -1684,7 +1731,9 @@ export async function applyPlan(input = {}) {
           ? `有 ${conflicts.length || skipped.length} 项冲突需要确认接管`
           : status === "pending"
             ? `有 ${policySkipped} 项资源按策略仅提示 / 暂停，未自动写入远端`
-            : errors[0]?.message || "同步存在错误";
+            : status === "propagating"
+              ? "已写入 DNS，等待解析生效（TTL 60 秒）"
+              : errors[0]?.message || "同步存在错误";
   const message = note ? `${baseMessage}；${note}` : baseMessage;
 
   appendHistory({
@@ -1757,6 +1806,15 @@ export async function applyPlan(input = {}) {
         message,
         runId,
         dedupeKey: ["manual", "auto-fill", "auto-refresh"].includes(trigger) ? "" : `policy:${policySkipped}:${message}`,
+      });
+    } else if (status === "propagating") {
+      pushSyncNotification({
+        level: "info",
+        type: "propagating",
+        title: "已写入 DNS，等待解析生效",
+        message,
+        runId,
+        dedupeKey: ["manual", "auto-fill", "auto-refresh"].includes(trigger) ? "" : `propagating:${message}`,
       });
     }
   } catch {}
@@ -1983,6 +2041,31 @@ function markAuthExpired(remote, cfg = null) {
   } catch {}
 }
 
+export async function checkZoneNsDelegation(dnsApi, zoneName, opts = {}) {
+  const empty = { checked: false, delegated: null, zoneNs: [], observed: [] };
+  if (process.env.PORTAL_HUB_SYNC_NS_CHECK === "0") return empty;
+  if (!dnsApi || typeof dnsApi.getZoneNs !== "function" || !zoneName) return empty;
+  let zoneNs = [];
+  try {
+    const r = await dnsApi.getZoneNs(zoneName);
+    if (r?.ok && Array.isArray(r.result)) {
+      zoneNs = r.result.map((s) => String(s || "").trim().toLowerCase().replace(/\.$/, "")).filter(Boolean);
+    }
+  } catch {}
+  if (!zoneNs.length) return empty;
+  const lookup = typeof opts.nsLookup === "function" ? opts.nsLookup : (host) => resolveNs(host);
+  let observed = [];
+  try {
+    const res = await lookup(zoneName);
+    observed = (Array.isArray(res) ? res : []).map((s) => String(s || "").trim().toLowerCase().replace(/\.$/, "")).filter(Boolean);
+  } catch {
+    return { checked: false, delegated: null, zoneNs, observed: [], note: "未能在线校验 NS 委派" };
+  }
+  if (!observed.length) return { checked: false, delegated: null, zoneNs, observed: [] };
+  const delegated = observed.some((ns) => zoneNs.includes(ns));
+  return { checked: true, delegated, zoneNs, observed };
+}
+
 async function prepareReconcile(opts = {}) {
   const cfg = opts.cfg || loadConfig();
   const { cfAccount, dnsAccount } = resolveAccountInputs(cfg, opts);
@@ -2021,7 +2104,29 @@ async function prepareReconcile(opts = {}) {
   if (Array.isArray(plan.items)) {
     plan.items = plan.items.map((it) => ({ ...it, policy: pols[it.key] || "auto" }));
   }
-  return { ok: true, cfg, cfAccount, dnsAccount, dnsProvider, cfApi, dnsApi, desired, remote, ledger, plan };
+  // NS 委派检查（P1 补齐）：未委派到当前 DNS 服务商时，委派生效前不同步该 zone 的解析（非 Cloudflare / 无 getZoneNs 适配器时跳过）
+  const dnsZoneName = normalizeHost(sc.bindings.dnsZone || "");
+  let ns = { checked: false, delegated: null, zoneNs: [], observed: [] };
+  if (dnsProvider !== "cloudflare" && dnsZoneName) {
+    ns = await checkZoneNsDelegation(dnsApi, dnsZoneName, opts);
+  }
+  runtime.lastNs = ns;
+  if (ns.checked && ns.delegated === false && Array.isArray(plan.items)) {
+    const label = getProviderMeta(dnsProvider).label || dnsProvider;
+    const summary = `DNS zone ${dnsZoneName} 的 NS 尚未委派到 ${label}（当前 NS：${(ns.observed || []).join(", ") || "未知"}），委派生效前不同步该 zone 的解析`;
+    plan.items = plan.items.map((it) => {
+      if (it.kind !== "dns_a_set" || it.action === "noop" || it.action === "adopt" || it.action === "blocked") return it;
+      return { ...it, action: "blocked", reason: "ns_not_delegated", blockedByNs: true, requiresConfirm: false, waiting: false, summary };
+    });
+    const changes = plan.items.filter((i) => i.action !== "noop");
+    plan.changes = changes;
+    plan.count = changes.length;
+    plan.blockedCount = plan.items.filter((i) => i.action === "blocked").length;
+    plan.conflictCount = plan.items.filter((i) => i.action === "conflict").length;
+    plan.waitingCount = plan.items.filter((i) => i.waiting).length;
+    plan.requiresConfirm = changes.some((i) => i.requiresConfirm);
+  }
+  return { ok: true, cfg, cfAccount, dnsAccount, dnsProvider, cfApi, dnsApi, desired, remote, ledger, plan, ns };
 }
 
 export async function previewSyncNow(opts = {}) {
@@ -2566,6 +2671,11 @@ export function getSyncOverview() {
     status = "blocked";
     headline = "部分资源被阻塞，已跳过写入";
     sub = (runtime.lastPlan?.items?.find((i) => i.action === "blocked" && i.summary)?.summary) || "请检查 Cloudflare for SaaS 是否启用、Fallback Origin 是否为占位地址或 ingress 安全规则。";
+  } else if (runtime.lastStatus === "propagating") {
+    status = "propagating";
+    const provLabel = getProviderMeta(sc.bindings.dnsProvider || dnsAcc?.provider || "clouddns").label || "DNS";
+    headline = "已写入 DNS，等待解析生效";
+    sub = `已写入 ${provLabel}，等待解析生效（TTL 60 秒）；宽限期内不会重复写入。`;
   } else if (runtime.lastStatus === "error" || runtime.lastStatus === "partial") {
     status = runtime.lastStatus === "partial" ? "drift" : "error";
     if (/反复修改/.test(runtime.lastError || "")) {
@@ -2620,6 +2730,17 @@ export function getSyncOverview() {
     }));
   }
 
+  // 解析生效宽限期：台账中 stage=propagating 的资源在概览中标为「等待解析生效」
+  if (Array.isArray(resources) && resources.length) {
+    resources = resources.map((r) => {
+      const lr = r && r.key ? ledger.resources[r.key] : null;
+      if (lr && lr.stage === "propagating" && !["conflict", "error", "blocked"].includes(r.status)) {
+        return { ...r, status: "propagating", statusText: "等待解析生效", message: r.message || "已写入 DNS，等待解析生效（TTL 60 秒）" };
+      }
+      return r;
+    });
+  }
+
   const disc = runtime.discovered;
   return {
     status,
@@ -2644,6 +2765,7 @@ export function getSyncOverview() {
     history,
     notifications: getNotificationsState(20),
     policies: ledger.policies || {},
+    ns: runtime.lastNs || null,
     retryAt: runtime.nextRetryAt ? new Date(runtime.nextRetryAt).toISOString() : null,
     backoffMs: runtime.lastBackoffMs || 0,
     consecutiveFailures: runtime.consecutiveFailures || 0,
@@ -2676,8 +2798,8 @@ export function startSyncScheduler(opts = {}) {
         runtime.nextCheckAt = new Date(nextSyncWindowStart(cfg, now)).toISOString();
         return;
       }
-      // 等待证书验证：按 10s → 30s → 1m → 5m 退避提前轮询
-      if (runtime.lastStatus === "waiting" && runtime.nextCheckAt) {
+      // 等待证书验证 / 解析生效：按退避提前轮询
+      if ((runtime.lastStatus === "waiting" || runtime.lastStatus === "propagating") && runtime.nextCheckAt) {
         const due = Date.parse(runtime.nextCheckAt);
         if (Number.isFinite(due) && now >= due) {
           schedulerLastTickAt = now;

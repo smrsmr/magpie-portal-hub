@@ -1,5 +1,16 @@
 # 更新记录
 
+## 3.4.0 — 2026-12-27
+
+**同步边界补齐（propagating 宽限期 / NS 委派保护）与多账号 / 向导体验完善**
+
+- **`propagating` 解析生效宽限期**：优选 A 记录写入成功但公共 DoH 尚未刷新时，整体状态与资源状态标为 `propagating`（「已写入 DNS，等待解析生效（TTL 60 秒）」），台账记录 `stage=propagating` 与 `propagatingSince`；宽限期（默认 90 秒，`PORTAL_HUB_SYNC_PROPAGATE_GRACE_MS`）内再次巡检不重复写入，DoH 生效后自动清除标记回到 `synced`，宽限期过后按 API 回读结果视为已同步；每 15 秒提前轮询（`PORTAL_HUB_SYNC_PROPAGATE_POLL_MS`），页面/面板状态表、角标、横幅、通知与看板主按钮均支持。
+- **NS 未委派保护**：同步对账前在线校验 DNS zone 的 NS 委派（ClouDNS 等提供 `getZoneNs` 的适配器）；若当前 NS 未委派到该服务商，该 zone 的 A 记录写入标为 `blocked` 并给出当前 NS 清单与委派说明（不阻塞账号保存与发现；离线校验失败时不阻塞；`PORTAL_HUB_SYNC_NS_CHECK=0` 可关闭）；概览新增 `ns` 字段。
+- **多账号 / 多 zone 界面补齐**：设置页账号卡展示同一服务商下的附加账号（可单独断开）并提供「添加其他账号」入口；本地面板新增「连接时追加为新账号」勾选（Cloudflare / ClouDNS / DNSPod / 阿里云 / DigitalOcean 全部生效），不再只能覆盖同服务商账号。
+- **首次连接向导完善**：第 2 步展示命名隧道绑定情况并提供「从 Cloudflare 选择主域名」（直接写入主域名建议）；第 4 步内联展示本机 → 账号发现差异清单，主按钮改为「开启自动同步并应用 N 项变更」（新增项采用发现值、已有不同值默认保留本机）。
+- **细节提示**：Cloudflare API Token 权限不足 / 失效错误信息直接列出所需权限（Zone:Read、DNS:Edit、Cloudflare Tunnel:Edit、SSL and Certificates:Edit）；自动填充弹窗对 ClouDNS 免费版根域 CNAME 限制给出显式提示。
+- **测试**：`test/sync-p2.test.mjs` 增至 9 项（新增 propagating 宽限期、NS 委派保护、多账号 addNew 与界面接线测试），`npm test` 共 121 项全部通过；版本升至 `3.4.0`。
+
 ## 3.3.0 — 2026-12-27
 
 **账号同步完善（P1）与进阶能力（P2）**

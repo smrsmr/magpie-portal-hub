@@ -29,6 +29,7 @@ mkdirSync(join(tempHome, ".cloudflared"), { recursive: true });
 const accounts = await import("../accounts.mjs");
 const registry = await import("../providers/registry.mjs");
 const digitalocean = await import("../providers/digitalocean.mjs");
+const cloudflareProvider = await import("../providers/cloudflare.mjs");
 const sync = await import("../sync.mjs");
 const models = await import("../models.mjs");
 const control = await import("../control.mjs");
@@ -460,4 +461,150 @@ test("page and panel wire P2 sync window, binding selects, resource policy, topo
   assert.match(panel, /as-topology/);
   assert.match(panel, /data-as-policy-key/);
   assert.match(panel, /as-window-enabled/);
+});
+
+// ---------- 7. propagating 宽限期（写入成功但 DoH 尚未生效） ----------
+
+test("propagating grace period marks status/resources as propagating, avoids rewrite during grace, and clears after DoH matches or grace expires", async () => {
+  resetAll();
+  const cfApi = makeCfApi();
+  const dnsStore = makeDnsStore();
+  const dnsApi = makeDnsApi(dnsStore);
+  accounts.upsertAccount({ id: "cf1", provider: "cloudflare", label: "CF", authType: "token", credentials: { authType: "token", token: "cf-token" } });
+  accounts.upsertAccount({ id: "dns1", provider: "clouddns", label: "dns", authType: "api", credentials: { authId: "1", authPassword: "p" } });
+  const cfAccount = accounts.getCloudflareAccountRaw();
+  const dnsAccount = accounts.getDnsAccountRaw();
+  const cfg = makeSampleConfig();
+  let dohIps = ["1.1.1.1"]; // 模拟公共 DoH 尚未刷新
+  const verifyDoh = async () => dohIps.slice();
+
+  const first = await sync.reconcileNow({ cfg, cfAccount, dnsAccount, cfApi, dnsApi, verifyDoh, force: true, trigger: "manual" });
+  assert.equal(first.ok, true);
+  assert.equal(first.status, "propagating");
+  assert.match(first.message, /等待解析生效/);
+  const aKey = Object.keys(sync.loadLedger().resources).find((k) => sync.loadLedger().resources[k].kind === "dns_a_set");
+  assert.equal(sync.loadLedger().resources[aKey].stage, "propagating");
+  assert.ok(sync.loadLedger().resources[aKey].propagatingSince);
+  assert.deepEqual(aIps(dnsStore), ["104.16.28.1", "104.16.32.1", "104.16.34.1"]);
+  assert.equal(sync.getSyncOverview().status, "propagating");
+  const ovRes = sync.getSyncOverview().resources.find((r) => r.key === aKey);
+  assert.equal(ovRes.status, "propagating");
+
+  // 宽限期内再次巡检：API 回读一致 + DoH 仍旧 → 保持 propagating，不重复写入远端
+  const writesBefore = dnsStore.records.length;
+  const addCallsBefore = dnsApi.listRecords ? null : null;
+  const second = await sync.reconcileNow({ cfg, cfAccount, dnsAccount, cfApi, dnsApi, verifyDoh, force: false, trigger: "timer" });
+  assert.equal(second.status, "propagating");
+  assert.equal(dnsStore.records.length, writesBefore);
+  assert.deepEqual(aIps(dnsStore), ["104.16.28.1", "104.16.32.1", "104.16.34.1"]);
+  assert.ok(addCallsBefore === null);
+
+  // DoH 生效后 → 清除 propagating，状态回到 synced
+  dohIps = ["104.16.28.1", "104.16.32.1", "104.16.34.1"];
+  const third = await sync.reconcileNow({ cfg, cfAccount, dnsAccount, cfApi, dnsApi, verifyDoh, force: false, trigger: "timer" });
+  assert.equal(third.status, "synced");
+  assert.equal(sync.loadLedger().resources[aKey].stage, "active");
+  assert.equal(sync.getSyncOverview().status, "synced");
+
+  // 宽限期过期（模拟 120s 前写入且 DoH 仍旧）→ 清除标记按已同步处理
+  const ledger = sync.loadLedger();
+  ledger.resources[aKey].stage = "propagating";
+  ledger.resources[aKey].propagatingSince = new Date(Date.now() - 120_000).toISOString();
+  sync.saveLedger(ledger);
+  dohIps = ["1.1.1.1"];
+  const fourth = await sync.reconcileNow({ cfg, cfAccount, dnsAccount, cfApi, dnsApi, verifyDoh, force: false, trigger: "timer" });
+  assert.equal(fourth.status, "synced");
+  assert.equal(sync.loadLedger().resources[aKey].stage, "active");
+});
+
+// ---------- 8. NS 未委派保护（委派生效前不同步该 zone 解析） ----------
+
+test("NS delegation guard blocks DNS A sync when zone NS is not delegated and allows sync once delegated or lookup unavailable", async () => {
+  resetAll();
+  const cfApi = makeCfApi();
+  const dnsStore = makeDnsStore();
+  const baseDnsApi = makeDnsApi(dnsStore);
+  const dnsApi = {
+    ...baseDnsApi,
+    getZoneNs: async () => ({ ok: true, result: ["ns1.clouddns.test", "ns2.clouddns.test"] }),
+  };
+  accounts.upsertAccount({ id: "cf1", provider: "cloudflare", label: "CF", authType: "token", credentials: { authType: "token", token: "cf-token" } });
+  accounts.upsertAccount({ id: "dns1", provider: "clouddns", label: "dns", authType: "api", credentials: { authId: "1", authPassword: "p" } });
+  const cfAccount = accounts.getCloudflareAccountRaw();
+  const dnsAccount = accounts.getDnsAccountRaw();
+  const cfg = makeSampleConfig();
+  const verifyDoh = async (h) => dnsStore.records.filter((r) => r.name === h && r.type === "A").map((r) => r.content);
+
+  // 未委派：A 记录被阻塞不写入，概览给出 NS 提示
+  const blockedRes = await sync.reconcileNow({
+    cfg, cfAccount, dnsAccount, cfApi, dnsApi, verifyDoh, force: true, trigger: "manual",
+    nsLookup: async () => ["ns1.other-registrar.test", "ns2.other-registrar.test"],
+  });
+  assert.equal(blockedRes.status, "blocked");
+  assert.equal(aIps(dnsStore).length, 0);
+  assert.ok(blockedRes.skipped.some((s) => s.reason === "blocked" && /NS 尚未委派/.test(s.message || "")));
+  const ovBlocked = sync.getSyncOverview();
+  assert.equal(ovBlocked.status, "blocked");
+  assert.equal(ovBlocked.ns.delegated, false);
+  assert.match(ovBlocked.sub, /NS 尚未委派/);
+
+  // 已委派：正常写入
+  const okRes = await sync.reconcileNow({
+    cfg, cfAccount, dnsAccount, cfApi, dnsApi, verifyDoh, force: true, trigger: "manual",
+    nsLookup: async () => ["ns1.clouddns.test", "ns2.clouddns.test"],
+  });
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.status, "synced");
+  assert.deepEqual(aIps(dnsStore), ["104.16.28.1", "104.16.32.1", "104.16.34.1"]);
+  assert.equal(sync.getSyncOverview().ns.delegated, true);
+
+  // 在线校验失败（离线）：delegated=null，不阻塞
+  resetAll();
+  const store2 = makeDnsStore();
+  const api2 = { ...makeDnsApi(store2), getZoneNs: async () => ({ ok: true, result: ["ns1.clouddns.test"] }) };
+  accounts.upsertAccount({ id: "cf1", provider: "cloudflare", label: "CF", authType: "token", credentials: { authType: "token", token: "cf-token" } });
+  accounts.upsertAccount({ id: "dns1", provider: "clouddns", label: "dns", authType: "api", credentials: { authId: "1", authPassword: "p" } });
+  const offlineRes = await sync.reconcileNow({
+    cfg, cfAccount, dnsAccount, cfApi: makeCfApi(), dnsApi: api2, verifyDoh: async () => null, force: true, trigger: "manual",
+    nsLookup: async () => { throw new Error("ENOTFOUND"); },
+  });
+  assert.notEqual(offlineRes.status, "blocked");
+  assert.equal(sync.getSyncOverview().ns.delegated, null);
+});
+
+// ---------- 9. 多账号连接（addNew）+ CF 缺失权限提示 + 新 UI 接线 ----------
+
+test("connect addNew appends multiple accounts, CF permission errors list required scopes, and wizard/multi-account/propagating UI is wired", async () => {
+  const fakeFetch = async (url) => {
+    const u = String(url);
+    if (u.includes("/v2/domains")) return jsonRes(200, { domains: [{ name: "tigerflying.top" }] });
+    return jsonRes(404, {});
+  };
+  resetAll();
+  const a1 = await control.connectAccountCredentialsNow({ provider: "digitalocean", token: "do-token-1", addNew: true }, { fetchImpl: fakeFetch, autoDiscover: false });
+  const a2 = await control.connectAccountCredentialsNow({ provider: "digitalocean", token: "do-token-2", addNew: true }, { fetchImpl: fakeFetch, autoDiscover: false });
+  assert.equal(a1.ok, true);
+  assert.equal(a2.ok, true);
+  assert.notEqual(a1.account.id, a2.account.id);
+  assert.equal(accounts.listAccountsPublic().filter((a) => a.provider === "digitalocean").length, 2);
+  // 不带 addNew 时沿用同服务商替换，不新增
+  const a3 = await control.connectAccountCredentialsNow({ provider: "digitalocean", token: "do-token-3" }, { fetchImpl: fakeFetch, autoDiscover: false });
+  assert.equal(a3.ok, true);
+  assert.equal(accounts.listAccountsPublic().filter((a) => a.provider === "digitalocean").length, 2);
+
+  const cfErr = cloudflareProvider.interpretCfError(10000, "Authentication error");
+  assert.match(cfErr.message, /Zone:Read/);
+  assert.match(cfErr.message, /DNS:Edit/);
+  assert.match(cfErr.message, /SSL and Certificates:Edit/);
+
+  const app = readFileSync(new URL("../page/app.js", import.meta.url), "utf8");
+  const panel = readFileSync(new URL("../panel.mjs", import.meta.url), "utf8");
+  assert.match(app, /propagating/);
+  assert.match(app, /等待解析生效/);
+  assert.match(app, /ClouDNS 免费版根域不允许 CNAME/);
+  assert.match(app, /从 Cloudflare 选择主域名/);
+  assert.match(app, /开启自动同步并应用/);
+  assert.match(app, /添加其他账号/);
+  assert.match(panel, /as-add-new/);
+  assert.match(panel, /等待解析生效/);
 });

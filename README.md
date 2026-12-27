@@ -57,7 +57,7 @@
 - **本地 cloudflared 服务管理** — 面板可查看 Windows 服务 `cloudflared` 状态、启动/停止/重启、一键修复/安装（UAC 提权），并在永久域名模式下自动维护隧道连接。
 - **防休眠保活（v3.1.0）** — 服务区一键开启「防休眠保活」：运行期间持有系统唤醒请求（Windows `SetThreadExecutionState` 同时阻止熄屏与 Modern Standby；macOS `caffeinate`；Linux `systemd-inhibit`），并在 Windows 上临时把锁屏隐藏电源项「控制台锁定显示关闭超时」（VIDEOCONLOCK）设为 0（关闭时恢复原值），锁屏后也不会熄屏待机；避免主机休眠/熄屏导致 cloudflared 隧道断连、公网请求返回 Cloudflare 530；宿主退出时自动释放，不残留孤儿进程。
 - **账号登录、自动填充与 DNS 自动同步（v3.2.0）** — 在 Hub 内登录 **Cloudflare**（OAuth 2.0 + PKCE 首选，API Token 备用）与 **ClouDNS**（API 凭据）账号后：只读发现账号下 zone、命名隧道、DNS 记录与 Cloudflare for SaaS 状态，自动填充主域名、隧道绑定、ingress、优选入口与优选 IP（换电脑各自登录同一账号即可恢复，**不保存也不拉取任何云端配置备份**）；本地是唯一事实来源，后续 `preferredIps` / 永久域名 / ingress 变更自动同步远端 DNS / SaaS，托管记录漂移自动修复，优选入口 A 集合严格替换（TTL 60，先加后删 + 回读 + DoH 校验）。**登录凭据只保存在本机 `~/.config/magpie/portal-hub-accounts.json`（0600）**，不进入插件目录、页面快照、配置导出、日志、Magpie 页面请求通道或任何云端；`ph-` 密钥、白名单、别名等纯本机配置始终不同步。
-- **同步完善与进阶能力（v3.3.0）** — 新增 **DNSPod**、**阿里云 DNS**、**DigitalOcean** 适配器（按服务商自动钳制最低 TTL）；支持 **同步历史回滚**（校验托管与状态后撤销新建 / 恢复旧值）；巡检发现更优 IP 时**自动刷新优选 IP 并同步**（默认关闭，15 分钟冷却 + 15% 提升阈值）；**通知中心**（应用内列表 + Magpie 宿主 toast，顶栏铃铛未读角标）；`429 / 5xx` 指数退避重试、证书 `10s → 30s → 1m → 5m` 退避轮询、24h 内反复被改回暂停自动修复、ClouDNS NS 委派检查、断开账号托管资源清理计划二次确认；**同步窗口与写入限速**、**按资源粒度同步策略**（自动 / 仅提示 / 暂停自动）、**多账号 / 多 zone 绑定**、**拓扑 / 排障文档自动生成**（`~/.cache/magpie/portal-hub-topology.md`，绝不含凭据）。
+- **同步完善与进阶能力（v3.3.0 / v3.4.0）** — 新增 **DNSPod**、**阿里云 DNS**、**DigitalOcean** 适配器（按服务商自动钳制最低 TTL）；支持 **同步历史回滚**（校验托管与状态后撤销新建 / 恢复旧值）；巡检发现更优 IP 时**自动刷新优选 IP 并同步**（默认关闭，15 分钟冷却 + 15% 提升阈值）；**通知中心**（应用内列表 + Magpie 宿主 toast，顶栏铃铛未读角标）；`429 / 5xx` 指数退避重试、证书 `10s → 30s → 1m → 5m` 退避轮询、`propagating` 解析生效宽限期（写入成功但 DoH 未刷新时 90 秒内不重复写）、24h 内反复被改回暂停自动修复、ClouDNS NS 委派检查（未委派时阻塞该 zone A 记录写入）、断开账号托管资源清理计划二次确认；**同步窗口与写入限速**、**按资源粒度同步策略**（自动 / 仅提示 / 暂停自动）、**多账号 / 多 zone 绑定**（面板可勾选追加新账号，设置页展示附加账号与绑定下拉）、**拓扑 / 排障文档自动生成**（`~/.cache/magpie/portal-hub-topology.md`，绝不含凭据）；首次向导支持从 Cloudflare 选择主域名与内联差异清单一键应用。
 - **Magpie 侧栏组件页面** — `magpie.page` 注册 Magpie 内置页面「鹊枢」，无需打开浏览器：小米 HyperOS 风格看板、隧道网络实时波动图表、服务启停、固定密钥、模型白名单、请求日志、局域网共享一页搞定；状态通过 `page/data.js` 快照刷新，操作通过 `magpie.options` 请求交接。
 - **隧道网络实时波动** — 插件每 5 秒探测一次 `<隧道地址>/portal-hub/health`，看板绘制延迟曲线、移动平均、渐变面积与失败点，显示当前 / 平均 / 峰值 / 抖动 / 成功率；支持 60 秒 / 5 分钟 / 15 分钟窗口与悬停提示，手动停止隧道服务后自动暂停采样。
 - **看板直接启停隧道服务** — 看板 `cloudflared 服务` 指标卡与快捷操作通栏磁贴可直接启动 / 停止本机隧道服务，沿用确认弹窗与 UAC 提权流程，服务页保留完整启停、重启、修复与自动维护。
@@ -161,7 +161,7 @@ magpie plugin update
 > **账号与自动同步（v3.2.0 / v3.3.0，本地面板专用凭据表单）**
 > - Cloudflare 登录支持「使用浏览器登录 Cloudflare（OAuth 2.0 + PKCE）」与最小权限 API Token；DNS 账号支持 ClouDNS（主账号 / 子账号 API 凭据）、DNSPod（API Token `ID,Token`）、阿里云 DNS（RAM AccessKey）与 DigitalOcean（Personal Access Token）。**密码 / Token 表单只在独立面板（或浏览器 OAuth 页面）出现**，保存前先调用服务商 API 校验，凭据仅写入本机 `~/.config/magpie/portal-hub-accounts.json`（0600）。
 > - 登录后自动只读发现账号资源（zone / 隧道 / DNS / SaaS），展示可填充差异与证据（含 ClouDNS NS 委派检查）；点击「填充本机配置并同步」后写入本机并触发对账。
-> - 显示托管资源（含按资源策略下拉）、当前同步计划、通知列表、同步历史（可回滚）、拓扑 / 排障文档导出与规则（总开关、仅提示模式、巡检间隔、同步范围、自动刷新优选 IP、同步窗口、写入限速、自动填充规则）。支持重新校验 / 断开账号（可选托管资源清理计划 + 二次确认）与单资源修复 / 释放。
+> - 显示托管资源（含按资源策略下拉）、当前同步计划、通知列表、同步历史（可回滚）、拓扑 / 排障文档导出与规则（总开关、仅提示模式、巡检间隔、同步范围、自动刷新优选 IP、同步窗口、写入限速、自动填充规则）。支持重新校验 / 断开账号（可选托管资源清理计划 + 二次确认）、勾选「连接时追加为新账号」支持多账号与单资源修复 / 释放。
 > - 新增 API：`GET /api/accounts`、`POST /api/accounts/connect/start`、`POST /api/accounts/connect/credentials`、`POST /api/accounts/:id/reconnect`、`DELETE /api/accounts/:id`、`GET /oauth/cloudflare/callback`、`GET /api/sync/state`、`GET /api/sync/history`、`POST /api/sync/{discover,autofill,preview,apply,run,config,resource,rollback}`、`GET /api/sync/notifications`、`POST /api/sync/notifications/read`、`GET /api/sync/topology`。账号/同步接口校验 `Host` 仅回环，写请求要求同源 `Origin` 或 `X-Portal-Hub: 1`，响应 `Cache-Control: no-store`。
 
 ### ① 隧道
@@ -325,6 +325,9 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 | `PORTAL_HUB_SYNC_REFRESH_IMPROVE_RATIO` | `0.85` | 自动刷新优选 IP 的延迟改善阈值（需优于基线比例） |
 | `PORTAL_HUB_SYNC_WAIT_POLL_MS` | （按 10s / 30s / 1m / 5m 退避） | 覆盖等待证书轮询间隔（测试 / 高级用） |
 | `PORTAL_HUB_SYNC_WRITE_GAP_MS` | （取配置 `writeGapMs`，默认 `60`） | 同一轮同步内相邻远端写操作最小间隔（ms，测试 / 高级用） |
+| `PORTAL_HUB_SYNC_PROPAGATE_GRACE_MS` | `90000` | `propagating` 解析生效宽限期（ms，期间不重复写入） |
+| `PORTAL_HUB_SYNC_PROPAGATE_POLL_MS` | `15000` | `propagating` 状态提前轮询间隔（ms） |
+| `PORTAL_HUB_SYNC_NS_CHECK` | `1` | `=0` 关闭同步前的 NS 委派检查（隔离测试 / 高级用） |
 
 **Magpie 原生开关**（供应商卡片 → *Plugin options*）
 

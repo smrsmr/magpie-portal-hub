@@ -21,7 +21,7 @@ export function interpretCfError(code, message = "") {
   if (c === 10000 || c === 9109 || c === 1000) {
     return {
       code: c,
-      message: "Cloudflare API Token 权限不足或无效。",
+      message: "Cloudflare API Token 权限不足或无效（缺失所需权限之一：Zone:Read、DNS:Edit、Cloudflare Tunnel:Edit、SSL and Certificates:Edit）。",
       advice: "需要权限：Zone:Read、DNS:Edit、Cloudflare Tunnel:Edit，启用优选入口时还需要 SSL and Certificates:Edit，且关闭 Client IP Filtering。",
     };
   }
