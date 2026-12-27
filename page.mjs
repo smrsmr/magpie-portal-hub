@@ -257,11 +257,29 @@ function probeHealth(baseUrl) {
   });
 }
 
-function currentNetBaseUrl() {
+// 优选入口地址（ClouDNS 优选域名）：网络波动采样优先探测该地址，未配置时回退主隧道域名
+export function preferredNetBaseFromConfig(cfg = {}) {
+  const raw = String(cfg?.preferredIps?.host || cfg?.syncConfig?.bindings?.preferredHost || "").trim();
+  if (!raw) return "";
   try {
-    const cfg = loadConfig();
-    if (cfg.tunnelMode === "gradio") return gradioStatus().url || null;
-    return tunnelState.permanent || cfg.permanentDomain || tunnelState.url || null;
+    const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw);
+    const u = new URL(hasScheme ? raw : `https://${raw.replace(/^\/+/, "")}`);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return "";
+    const host = String(u.hostname || "").toLowerCase();
+    if (!host || !/^[a-z0-9.-]+$/i.test(host) || !host.includes(".")) return "";
+    return `${u.protocol}//${u.host}`;
+  } catch {
+    return "";
+  }
+}
+
+export function currentNetBaseUrl(cfg = null) {
+  try {
+    const c = cfg || loadConfig();
+    if (c.tunnelMode === "gradio") return gradioStatus().url || null;
+    const preferred = preferredNetBaseFromConfig(c);
+    if (preferred) return preferred;
+    return tunnelState.permanent || c.permanentDomain || tunnelState.url || null;
   } catch {
     return null;
   }
@@ -272,7 +290,7 @@ async function sampleNetOnce() {
   let cfg = {};
   try { cfg = loadConfig(); } catch {}
   if (cfg.serviceDesired === "stopped") return;
-  const base = currentNetBaseUrl();
+  const base = currentNetBaseUrl(cfg);
   if (!base) return;
   netSource = base;
   netProbing = true;
@@ -1284,7 +1302,7 @@ export function buildPageSnapshot() {
     net: {
       samples: netSamples.slice(),
       intervalMs: NET_PROBE_MS,
-      source: netSource || tunnelState.url || cfg.permanentDomain || null,
+      source: netSource || currentNetBaseUrl(cfg) || tunnelState.url || cfg.permanentDomain || null,
       paused: cfg.serviceDesired === "stopped",
       stats: summarizeNet(netSamples),
     },

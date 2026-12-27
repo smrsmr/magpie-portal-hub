@@ -281,6 +281,54 @@ test("net probe samples health endpoint, persists samples and pauses when servic
   }
 });
 
+test("preferredNetBaseFromConfig and net probe use the preferred entry address over the permanent domain", async () => {
+  assert.equal(page.preferredNetBaseFromConfig({ preferredIps: { host: "api.cf.tigerflying.top" } }), "https://api.cf.tigerflying.top");
+  assert.equal(page.preferredNetBaseFromConfig({ preferredIps: { host: "https://API.cf.tigerflying.top/v1" } }), "https://api.cf.tigerflying.top");
+  assert.equal(page.preferredNetBaseFromConfig({ syncConfig: { bindings: { preferredHost: "api.cf.example.com" } } }), "https://api.cf.example.com");
+  assert.equal(page.preferredNetBaseFromConfig({ preferredIps: { host: "bad host!" } }), "");
+  assert.equal(page.preferredNetBaseFromConfig({}), "");
+  assert.equal(page.currentNetBaseUrl({ tunnelMode: "auto", preferredIps: { host: "api.cf.tigerflying.top" }, permanentDomain: "https://gw.hu3778.top" }), "https://api.cf.tigerflying.top");
+  assert.equal(page.currentNetBaseUrl({ tunnelMode: "auto", preferredIps: { host: "" }, syncConfig: { bindings: { preferredHost: "api.cf.example.com" } }, permanentDomain: "https://gw.hu3778.top" }), "https://api.cf.example.com");
+  assert.equal(page.currentNetBaseUrl({ tunnelMode: "auto", preferredIps: { host: "" }, syncConfig: { bindings: {} }, permanentDomain: "https://gw.hu3778.top" }), "https://gw.hu3778.top");
+
+  // 配置优选地址后，采样与快照 source 应使用优选地址而不是主域名
+  let hits = 0;
+  const server = createServer((req, res) => {
+    hits += 1;
+    res.writeHead(200);
+    res.end("ok");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = server.address().port;
+  const configFile = join(tempHome, ".cache", "magpie", "portal-hub-config.json");
+  writeFileSync(configFile, JSON.stringify({
+    permanentDomain: `http://127.0.0.1:${port}`,
+    preferredIps: { host: "127.0.0.1:1", ips: ["127.0.0.1"] },
+    tunnelMode: "auto",
+    allowedModels: [],
+    enforceWhitelist: true,
+    serviceDesired: "running",
+  }), "utf8");
+  try { rmSync(netStateFile, { force: true }); } catch {}
+  try {
+    page.startNetProbe();
+    let snap = null;
+    for (let i = 0; i < 40; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      snap = page.buildPageSnapshot();
+      if (snap.net && snap.net.samples.length > 0) break;
+    }
+    assert.ok(snap && snap.net);
+    assert.equal(snap.net.source, "https://127.0.0.1:1");
+    assert.ok(snap.net.samples.length >= 1);
+    assert.equal(snap.net.samples[0].ok, false, "unreachable preferred port should fail the sample");
+    assert.equal(hits, 0, "permanent domain should not be probed when preferred address is configured");
+  } finally {
+    page.stopNetProbe();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test("snapshot exposes concurrency status alongside net samples", () => {
   const snap = page.buildPageSnapshot();
   assert.ok(snap.concurrency, "snapshot should expose concurrency state");

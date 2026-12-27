@@ -1,5 +1,13 @@
 # 更新记录
 
+## 3.5.3 — 2026-12-27
+
+**隧道网络波动采样改用优选入口地址**
+
+- **探测目标优先优选地址**：`page.mjs` 新增 `preferredNetBaseFromConfig()` 与 `currentNetBaseUrl(cfg)`；每 5 秒一次的 `/portal-hub/health` 采样地址优先级改为：`preferredIps.host`（优选入口，如 `api.cf.tigerflying.top`）→ `syncConfig.bindings.preferredHost` → 永久域名 / 隧道地址；Gradio 模式仍探测 Gradio 地址。未配置优选入口时保持原有行为。
+- **看板展示**：快照 `net.source` 与实际探测目标一致，「隧道网络 · 实时波动」副标题自动显示优选入口域名（如 `api.cf.tigerflying.top`）。
+- **测试**：`test/page.test.mjs` 新增优选地址解析与采样目标用例，`npm test` 共 127 项全部通过；版本升至 `3.5.3`。
+
 ## 3.5.2 — 2026-12-27
 
 **移除「边缘 IP 优选」页面 / 面板卡片，cloudflared 边缘按默认即可**
