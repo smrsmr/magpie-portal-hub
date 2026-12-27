@@ -26,7 +26,7 @@ import { listKeys, createKey, regenerateKey, renameKey, deleteKey, revealKey, se
 import { recentCalls, clearRequests, isNoiseCall, summarizeCalls } from "./requests.mjs";
 import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret } from "./lan.mjs";
 import { serviceStatus, controlService, repairService, checkAutostart, getAutostartStatus, getNamedTunnelGuide } from "./cfservice.mjs";
-import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck, checkDomainConfig, applyEdgeConfig, applyIngressRules, runNetworkDiagnoseNow, runClientEdgeScanNow, savePreferredIpsNow, checkPreferredIpsNow, benchmarkEntriesNow, getAccountsOverviewNow, startAccountConnectNow, reconnectAccountNow, disconnectAccountNow, discoverAutoFillNow, applyAutoFillNowControl, getSyncStateNow, previewSyncPlanNow, applySyncPlanNow, runSyncNow, saveSyncConfigNow, syncResourceNow } from "./control.mjs";
+import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck, checkDomainConfig, applyEdgeConfig, applyIngressRules, runNetworkDiagnoseNow, runClientEdgeScanNow, savePreferredIpsNow, checkPreferredIpsNow, benchmarkEntriesNow, getAccountsOverviewNow, startAccountConnectNow, reconnectAccountNow, disconnectAccountNow, discoverAutoFillNow, applyAutoFillNowControl, getSyncStateNow, previewSyncPlanNow, applySyncPlanNow, runSyncNow, saveSyncConfigNow, syncResourceNow, rollbackSyncRunNow, markSyncNotificationsReadNow, getSyncTopologyNow } from "./control.mjs";
 import { runEdgeSpeedTest, getEdgeOverview } from "./edge.mjs";
 import { getIngressOverview } from "./ingress.mjs";
 import { getClientEdgeState, getPreferredIpsConfig, getLastBenchmark } from "./client-edge.mjs";
@@ -103,10 +103,14 @@ const ACTION_LIST = [
   "sync-config",
   "sync-resource",
   "sync-account",
+  "sync-rollback",
+  "sync-notify-read",
+  "sync-topology",
 ];
 const PAGE_ACTIONS = new Set(ACTION_LIST);
 
 let cachedVersion = null;
+let lastTopologyDoc = null;
 function getVersion() {
   if (cachedVersion) return cachedVersion;
   try {
@@ -580,7 +584,7 @@ function cleanPayload(action, request) {
     }
     case "sync-connect": {
       const provider = str(request.provider, 20);
-      if (!["cloudflare", "clouddns"].includes(provider)) return { error: "不支持的账号服务商" };
+      if (!["cloudflare", "clouddns", "dnspod", "aliyun", "digitalocean"].includes(provider)) return { error: "不支持的账号服务商" };
       const modeRaw = request.mode === undefined
         ? (provider === "cloudflare" ? "oauth" : "credentials")
         : str(request.mode, 20);
@@ -656,6 +660,29 @@ function cleanPayload(action, request) {
         if (typeof request.autoRefreshPreferred !== "boolean") return { error: "autoRefreshPreferred 必须为布尔值" };
         payload.autoRefreshPreferred = request.autoRefreshPreferred;
       }
+      if (request.window !== undefined) {
+        if (!request.window || typeof request.window !== "object" || Array.isArray(request.window)) {
+          return { error: "同步窗口格式无效" };
+        }
+        const w = {};
+        if (request.window.enabled !== undefined) {
+          if (typeof request.window.enabled !== "boolean") return { error: "window.enabled 必须为布尔值" };
+          w.enabled = request.window.enabled;
+        }
+        for (const k of ["start", "end"]) {
+          if (request.window[k] !== undefined) {
+            const s = str(request.window[k], 5);
+            if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(s)) return { error: "同步窗口时间格式无效（HH:MM）" };
+            w[k] = s;
+          }
+        }
+        payload.window = w;
+      }
+      if (request.writeGapMs !== undefined) {
+        const n = Number(request.writeGapMs);
+        if (!Number.isFinite(n) || n < 0 || n > 5000) return { error: "写入限速间隔需在 0–5000 ms 之间" };
+        payload.writeGapMs = Math.round(n);
+      }
       if (request.scopes !== undefined) {
         if (!request.scopes || typeof request.scopes !== "object" || Array.isArray(request.scopes)) {
           return { error: "同步范围格式无效" };
@@ -688,8 +715,14 @@ function cleanPayload(action, request) {
       const key = str(request.key, 300);
       if (!key || !/^[A-Za-z0-9_.:-]{4,300}$/.test(key)) return { error: "资源 key 无效" };
       const op = str(request.op, 20);
-      if (!["sync", "release"].includes(op)) return { error: "不支持的操作" };
-      return { payload: { key, op } };
+      if (!["sync", "release", "policy"].includes(op)) return { error: "不支持的操作" };
+      const payload = { key, op };
+      if (op === "policy") {
+        const policy = str(request.policy, 20);
+        if (!["auto", "notify", "manual"].includes(policy)) return { error: "不支持的资源同步策略" };
+        payload.policy = policy;
+      }
+      return { payload };
     }
     case "sync-account": {
       const accountId = str(request.accountId, 80);
@@ -701,6 +734,22 @@ function cleanPayload(action, request) {
         if (typeof request.cleanup !== "boolean") return { error: "cleanup 必须为布尔值" };
         payload.cleanup = request.cleanup;
       }
+      return { payload };
+    }
+    case "sync-rollback": {
+      const runId = str(request.runId, 80);
+      if (!runId || !/^run_[A-Za-z0-9_-]{4,80}$/.test(runId)) return { error: "运行记录 ID 无效" };
+      return { payload: { runId } };
+    }
+    case "sync-notify-read": {
+      const payload = {};
+      if (request.all === true) payload.all = true;
+      if (request.notifyId !== undefined) {
+        const notifyId = str(request.notifyId, 80);
+        if (!notifyId || !/^ntf_[A-Za-z0-9_-]{4,80}$/.test(notifyId)) return { error: "通知 ID 无效" };
+        payload.id = notifyId;
+      }
+      if (!payload.all && !payload.id) return { error: "缺少通知标记参数" };
       return { payload };
     }
     default:
@@ -978,7 +1027,11 @@ async function dispatchPageAction({ action, payload }) {
           };
         }
         const p = openPanelNow();
-        const credName = provider === "cloudflare" ? "Cloudflare API Token" : "ClouDNS API 凭据";
+        const credName = provider === "cloudflare" ? "Cloudflare API Token"
+          : provider === "clouddns" ? "ClouDNS API 凭据"
+            : provider === "dnspod" ? "DNSPod API Token（ID,Token）"
+              : provider === "aliyun" ? "阿里云 DNS AccessKey"
+                : "DigitalOcean Personal Access Token";
         if (p.ok) {
           return { ok: true, message: `已打开独立面板，请在面板「账号与同步」中填写 ${credName} 完成登录（凭据仅保存在本机）` };
         }
@@ -1042,13 +1095,40 @@ async function dispatchPageAction({ action, payload }) {
             ? { ok: true, message: `账号校验通过：${r.account?.label || payload.accountId}` }
             : { ok: false, message: r.error || "账号校验失败" };
         }
-        const r = disconnectAccountNow(payload.accountId, {
+        const r = await disconnectAccountNow(payload.accountId, {
           cleanup: payload.cleanup === true,
-          cleanupConfirm: payload.cleanup === true,
+          cleanupConfirm: false,
         });
-        return r.ok
-          ? { ok: true, message: r.note || "已断开账号并删除本机凭据" }
-          : { ok: false, message: r.error || "断开账号失败" };
+        if (!r.ok) return { ok: false, message: r.error || "断开账号失败" };
+        return {
+          ok: true,
+          message: r.cleanup?.needsConfirm ? (r.cleanup.note || r.note || "清理计划已生成") : (r.note || "已断开账号并删除本机凭据"),
+        };
+      }
+      case "sync-rollback": {
+        const r = await rollbackSyncRunNow(payload.runId);
+        return { ok: !!r.ok, message: r.message || r.error || "回滚完成" };
+      }
+      case "sync-notify-read": {
+        const r = markSyncNotificationsReadNow(payload);
+        return { ok: true, message: payload.all ? "已全部标为已读" : "已标为已读", unread: r.unread };
+      }
+      case "sync-topology": {
+        const doc = getSyncTopologyNow();
+        lastTopologyDoc = { markdown: doc.markdown, filename: doc.filename, generatedAt: doc.generatedAt };
+        let savedPath = "";
+        try {
+          const dir = join(process.env.USERPROFILE || process.env.HOME || os.homedir(), ".cache", "magpie");
+          mkdirSync(dir, { recursive: true });
+          savedPath = join(dir, "portal-hub-topology.md");
+          writeFileSync(savedPath, doc.markdown, "utf8");
+        } catch {}
+        return {
+          ok: true,
+          message: `已生成拓扑与排障文档${savedPath ? "：" + savedPath : ""}`,
+          filename: doc.filename,
+          generatedAt: doc.generatedAt,
+        };
       }
       default:
         return { ok: false, message: "未知操作" };
@@ -1208,7 +1288,7 @@ export function buildPageSnapshot() {
     cfUpdate: getCfUpdateState(),
     lan: getLanStatus(),
     accounts: getAccountsOverviewNow(),
-    sync: getSyncStateNow(),
+    sync: { ...getSyncStateNow(), topologyDoc: lastTopologyDoc },
     keys,
     models: {
       list: modelsCache.list,

@@ -1,5 +1,19 @@
 # 更新记录
 
+## 3.3.0 — 2026-12-27
+
+**账号同步完善（P1）与进阶能力（P2）**
+
+- **更多 DNS 服务商（P1 / P2）**：新增 `providers/dnspod.mjs`（DNSPod Token API `login_token`，最低 TTL 600 钳制）、`providers/aliyun.mjs`（阿里云云解析 RPC，HMAC-SHA1 签名，最低 TTL 600）与 `providers/digitalocean.mjs`（DigitalOcean REST v2 Bearer Token，最低 TTL 30）；注册表 `providers/registry.mjs` 统一暴露 `minTtl` 元数据，同步引擎按服务商自动钳制 TTL，账号中心 / 控制编排 / 面板 / 页面全部支持连接与绑定这些服务商。
+- **同步历史回滚（P1）**：同步引擎为每次 run 记录可回滚日志（最多 20 次），支持 `POST /api/sync/rollback`、页面 `sync-rollback` 动作与历史行内「回滚」按钮；回滚会校验记录仍托管且仍处于本次写入后的状态，再撤销新建 / 恢复旧值（A 集合先加后删 + 回读校验），并追加一条 `rollback` 历史与通知；首次接管 / 冲突替换 / 删除 / SaaS 变更标注为不可回滚。
+- **自动刷新优选 IP 后同步（P1）**：设置开启 `autoRefreshPreferred` 后，巡检先扫描更优 IP（15 分钟冷却、需优于基线 15% 才替换，Top 3），更新本机 `preferredIps` 并持久化，再以 `auto-refresh` 触发同步；环境变量 `PORTAL_HUB_SYNC_REFRESH_COOLDOWN_MS` / `PORTAL_HUB_SYNC_REFRESH_IMPROVE_RATIO` 可调。
+- **通知中心与宿主提醒（P1）**：新增本机通知存储（`portal-hub-sync-notifications.json`，无凭据，状态类去重），在登录失效、冲突、等待证书、阻塞、失败、自动刷新、自动填充、回滚时写入通知，并通过 `setSyncNotifier` 调用 Magpie 宿主 toast；页面顶栏新增铃铛按钮与未读角标、`sync-notify-read` 动作，面板同步卡片展示通知与「全部标为已读」；新增 `GET /api/sync/notifications`、`POST /api/sync/notifications/read`。
+- **健壮性（P1）**：`429 / 5xx / 网络错误` 指数退避重试（5s → 15s → 60s → 300s，定时触发退避期跳过、手动 force 立即重试）；等待 Cloudflare 证书按 10s → 30s → 1m → 5m 退避轮询；同一 A 集合 24 小时内被反复改回 ≥ 3 次暂停自动修复并提示（手动可继续一次）；ClouDNS 发现阶段在线校验 NS 委派（不阻塞）；断开账号支持「托管资源清理计划 + 二次确认」（仅列出并删除 Hub 托管记录，绝不触碰未托管记录）。
+- **资源发现增强（P1）**：`deriveAutoFill` 跳过指向其它隧道的 CNAME、通配符 CNAME 仅记录在 `candidate.wildcards` 不自动生成 ingress、识别 `portal-hub / hub-ingress` 注释作为备注、优选入口优先 `api.*` 且 A 记录最多的主机；首次连接向导改为 4 步进度条向导（登录 Cloudflare → 选择域名与隧道 → 登录 DNS 账号 → 预览并开启同步）。
+- **进阶能力（P2）**：同步窗口（`syncConfig.window`，支持跨午夜，自动触发窗口外延后到窗口开始，手动同步不受限）与写入限速（`syncConfig.writeGapMs`，默认 60ms，`PORTAL_HUB_SYNC_WRITE_GAP_MS` 可覆盖）；按资源粒度同步策略（`auto / notify / manual`，`sync-resource` 的 `policy` 操作，页面资源行与面板下拉切换）；多账号 / 多 zone 绑定（账号文件支持 `addNew` / 显式 `id` 追加多账号，`bindings.cloudflareAccountId` / `dnsAccountId` / `zoneName` / `dnsZone` 选择绑定，设置页提供绑定下拉）；拓扑 / 排障文档自动生成（`topology.mjs`，`GET /api/sync/topology`、页面 `sync-topology` 动作与弹窗复制，同时写入 `~/.cache/magpie/portal-hub-topology.md`，文档绝不含凭据）。
+- **面板与页面**：面板「账号与自动同步」卡片新增 DNSPod / 阿里云 / DigitalOcean 凭据表单、同步窗口与写入限速设置、资源策略下拉、通知列表、带回滚按钮的同步历史、拓扑文档下载、断开清理计划确认；页面同步页与设置页新增同步窗口 / 写入限速 / 账号与 Zone 绑定 / 拓扑文档弹窗 / 资源策略选择。
+- **测试与文档**：新增 `test/sync-p1.test.mjs`（13 项）与 `test/sync-p2.test.mjs`（6 项）；`npm test` 纳入全部套件；版本升至 `3.3.0`。
+
 ## 3.2.0 — 2026-12-27
 
 **账号登录、只读自动填充与 DNS / SaaS 持续同步**

@@ -121,11 +121,26 @@ export function normalizeSyncConfig(raw) {
   const intervalSec = Number.isFinite(Number(r.intervalSec))
     ? Math.min(3600, Math.max(60, Math.round(Number(r.intervalSec))))
     : 300;
+  const hhmm = (v, fallback) => {
+    const m = String(v == null ? "" : v).trim().match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+    if (!m) return fallback;
+    return `${String(Number(m[1])).padStart(2, "0")}:${m[2]}`;
+  };
+  const win = r.window && typeof r.window === "object" ? r.window : {};
+  const writeGapMs = Number.isFinite(Number(r.writeGapMs))
+    ? Math.min(5000, Math.max(0, Math.round(Number(r.writeGapMs))))
+    : 60;
   return {
     enabled: r.enabled !== false,
     mode: r.mode === "notify" ? "notify" : "auto",
     intervalSec,
     autoRefreshPreferred: r.autoRefreshPreferred === true,
+    window: {
+      enabled: win.enabled === true,
+      start: hhmm(win.start, "00:00"),
+      end: hhmm(win.end, "23:59"),
+    },
+    writeGapMs,
     autofill: {
       autoFillOnLogin: af.autoFillOnLogin !== false,
       adoptMatching: af.adoptMatching !== false,

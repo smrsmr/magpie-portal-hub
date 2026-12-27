@@ -26,17 +26,25 @@ import {
   previewSyncNow as syncPreviewNow,
   applySyncPlanNow as syncApplyPlanNow,
   reconcileNow as syncReconcileNow,
+  rollbackSyncRun as syncRollbackRun,
   runSyncNow as syncRunNow,
   saveSyncConfigPatch as syncSaveConfigPatch,
   getSyncOverview as syncGetOverview,
   getSyncRuntime as syncGetRuntime,
   loadHistory as syncLoadHistory,
   releaseResource as syncReleaseResource,
+  setResourcePolicy as syncSetResourcePolicy,
+  planAccountCleanup as syncPlanAccountCleanup,
+  cleanupAccountResources as syncCleanupAccountResources,
   notifyDesiredChanged as syncNotifyDesiredChanged,
   startSyncScheduler as syncStartScheduler,
   stopSyncScheduler as syncStopScheduler,
   resetSyncRuntime as syncResetRuntime,
+  setSyncNotifier as syncSetNotifier,
+  getNotificationsState as syncGetNotificationsState,
+  markNotificationsRead as syncMarkNotificationsRead,
 } from "./sync.mjs";
+import { generateTopologyDoc } from "./topology.mjs";
 
 export async function probeTunnelNow() {
   const cfg = loadConfig();
@@ -553,7 +561,7 @@ export function getAccountsOverviewNow() {
 
 export async function connectAccountCredentialsNow(payload = {}, opts = {}) {
   const provider = String(payload.provider || "");
-  if (!["cloudflare", "clouddns"].includes(provider)) return { ok: false, error: "不支持的账号服务商" };
+  if (!["cloudflare", "clouddns", "dnspod", "aliyun", "digitalocean"].includes(provider)) return { ok: false, error: "不支持的账号服务商" };
   let credentials = {};
   let authType = "api";
   let label = String(payload.label || "").trim();
@@ -574,7 +582,7 @@ export async function connectAccountCredentialsNow(payload = {}, opts = {}) {
       return { ok: false, error: "请提供 Cloudflare API Token" };
     }
     if (!label) label = "Cloudflare 账号";
-  } else {
+  } else if (provider === "clouddns") {
     if (payload.subAuthId && payload.subAuthPassword) {
       credentials = { subAuthId: String(payload.subAuthId).trim(), subAuthPassword: String(payload.subAuthPassword) };
     } else if (payload.authId && payload.authPassword) {
@@ -587,6 +595,37 @@ export async function connectAccountCredentialsNow(payload = {}, opts = {}) {
       const id = credentials.subAuthId || credentials.authId || "";
       label = id ? `${id.slice(0, 3)}***` : "ClouDNS 账号";
     }
+  } else if (provider === "dnspod") {
+    const token = String(payload.token || payload.loginToken || "").trim();
+    const authId = String(payload.authId || "").trim();
+    const authToken = String(payload.authToken || "").trim();
+    if (token) {
+      if (token.includes(",")) credentials = { token };
+      else if (authId) credentials = { authId, authToken: token };
+      else credentials = { token };
+    } else if (authId && authToken) {
+      credentials = { authId, authToken };
+    } else {
+      return { ok: false, error: "请提供 DNSPod Token（ID,Token）" };
+    }
+    authType = "api";
+    if (!label) {
+      const id = String(credentials.token || credentials.authId || "").split(",")[0];
+      label = id ? `${id.slice(0, 3)}***` : "DNSPod 账号";
+    }
+  } else if (provider === "aliyun") {
+    const accessKeyId = String(payload.accessKeyId || "").trim();
+    const accessKeySecret = String(payload.accessKeySecret || "").trim();
+    if (!accessKeyId || !accessKeySecret) return { ok: false, error: "请提供阿里云 AccessKey ID 与 AccessKey Secret" };
+    credentials = { accessKeyId, accessKeySecret };
+    authType = "api";
+    if (!label) label = `${accessKeyId.slice(0, 4)}***`;
+  } else {
+    const token = String(payload.token || payload.accessToken || "").trim();
+    if (!token) return { ok: false, error: "请提供 DigitalOcean Personal Access Token" };
+    credentials = { token };
+    authType = "token";
+    if (!label) label = `do-${token.slice(0, 4)}***`;
   }
 
   let api;
@@ -607,16 +646,26 @@ export async function connectAccountCredentialsNow(payload = {}, opts = {}) {
     if (zRes?.ok && Array.isArray(zRes.result)) zones = zRes.result;
   } catch {}
 
+  const scopes = provider === "cloudflare"
+    ? ["Zone:Read", "DNS:Edit", "Cloudflare Tunnel:Edit", "SSL and Certificates:Edit"]
+    : provider === "clouddns"
+      ? ["DNS 记录读写", "Zone / NS 查询"]
+      : provider === "dnspod"
+        ? ["DNS 记录读写", "域名列表"]
+        : provider === "aliyun"
+          ? ["DNS 记录读写", "域名列表"]
+          : ["DNS 记录读写", "域名列表"];
+
   const account = accounts.upsertAccount({
+    id: payload.accountId ? String(payload.accountId) : undefined,
+    addNew: payload.addNew === true,
     provider,
     authType,
     label,
     credentials,
     status: "connected",
     zones,
-    scopes: provider === "cloudflare"
-      ? ["Zone:Read", "DNS:Edit", "Cloudflare Tunnel:Edit", "SSL and Certificates:Edit"]
-      : ["DNS 记录读写", "Zone / NS 查询"],
+    scopes,
     lastVerifiedAt: new Date().toISOString(),
     error: null,
   });
@@ -716,14 +765,41 @@ export async function reconnectAccountNow(accountId, opts = {}) {
   return { ok: true, account: updated };
 }
 
-export function disconnectAccountNow(accountId, opts = {}) {
-  const removed = accounts.removeAccount(accountId);
-  if (!removed) return { ok: false, error: "账号不存在" };
-  let cleanup = null;
-  if (opts.cleanup === true && opts.cleanupConfirm === true) {
-    cleanup = { requested: true, note: "P0 仅解除本地托管标记，不自动删除远端记录；远端清理计划将在 P1 提供逐项确认" };
+export async function disconnectAccountNow(accountId, opts = {}) {
+  const raw = accounts.getAccountRaw(accountId);
+  if (!raw) return { ok: false, error: "账号不存在" };
+  if (opts.cleanup === true) {
+    const plan = syncPlanAccountCleanup(accountId);
+    if (opts.cleanupConfirm !== true) {
+      return {
+        ok: true,
+        account: accounts.sanitizeAccount(raw),
+        cleanup: { requested: true, stage: "plan", needsConfirm: true, items: plan.items, note: plan.note },
+        note: "清理计划已生成（仅列出 Hub 托管记录）；请携带 cleanupConfirm:true 二次确认后执行断开与清理",
+      };
+    }
+    const cleanupRes = await syncCleanupAccountResources(raw, {
+      fetchImpl: opts.fetchImpl,
+      cfApi: opts.cfApi,
+      dnsApi: opts.dnsApi,
+    });
+    if (!cleanupRes.ok) {
+      return {
+        ok: false,
+        error: cleanupRes.message || cleanupRes.errors?.[0]?.message || "清理托管资源失败，账号未断开",
+        cleanup: { ...cleanupRes, stage: "failed" },
+      };
+    }
+    const removed = accounts.removeAccount(accountId);
+    return {
+      ok: true,
+      account: removed,
+      cleanup: { ...cleanupRes, stage: "done" },
+      note: `已断开账号并清理 ${cleanupRes.deleted.length} 项托管记录`,
+    };
   }
-  return { ok: true, account: removed, cleanup, note: "已断开账号并删除本机凭据；远端 DNS 记录与台账保留" };
+  const removed = accounts.removeAccount(accountId);
+  return { ok: true, account: removed, cleanup: null, note: "已断开账号并删除本机凭据；远端 DNS 记录与台账保留" };
 }
 
 export async function discoverAutoFillNow(opts = {}) {
@@ -779,6 +855,12 @@ export async function syncResourceNow(payload = {}, opts = {}) {
     const r = syncReleaseResource(key);
     return r.ok ? { ok: true, message: "已释放托管（不删除远端记录）", overview: syncGetOverview() } : r;
   }
+  if (payload.op === "policy") {
+    const r = syncSetResourcePolicy(key, payload.policy);
+    if (!r.ok) return r;
+    const label = r.policy === "notify" ? "仅提示" : (r.policy === "manual" ? "手动（暂停自动写入）" : "自动同步");
+    return { ok: true, message: `该资源同步策略已设为：${label}`, policy: r.policy, overview: syncGetOverview() };
+  }
   if (payload.op === "sync") {
     const res = await syncReconcileNow({ ...opts, force: true, confirmations: [key], trigger: "manual" });
     return {
@@ -791,6 +873,10 @@ export async function syncResourceNow(payload = {}, opts = {}) {
 
 export function getSyncHistoryNow(limit = 20) {
   return syncLoadHistory(limit);
+}
+
+export async function rollbackSyncRunNow(runId, opts = {}) {
+  return syncRollbackRun(runId, opts);
 }
 
 export function startSyncSchedulerNow(opts = {}) {
@@ -807,4 +893,20 @@ export function resetSyncRuntimeNow() {
 
 export function getSyncRuntimeNow() {
   return syncGetRuntime();
+}
+
+export function setSyncNotifierNow(fn) {
+  syncSetNotifier(fn);
+}
+
+export function getSyncNotificationsNow(limit = 20) {
+  return syncGetNotificationsState(limit);
+}
+
+export function markSyncNotificationsReadNow(opts = {}) {
+  return syncMarkNotificationsRead(opts);
+}
+
+export function getSyncTopologyNow(opts = {}) {
+  return generateTopologyDoc(opts);
 }

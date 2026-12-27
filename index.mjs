@@ -27,7 +27,7 @@ import { startPageBridge, disposePageBridge } from "./page.mjs";
 import { startPreferredIpWatch, stopPreferredIpWatch } from "./client-edge.mjs";
 import { startKeepAwake, stopKeepAwake } from "./awake.mjs";
 import { disposePinggy } from "./pinggy.mjs";
-import { startSyncSchedulerNow, stopSyncSchedulerNow, getSyncStateNow } from "./control.mjs";
+import { startSyncSchedulerNow, stopSyncSchedulerNow, getSyncStateNow, setSyncNotifierNow } from "./control.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const ICON_SRC = join(ROOT, "assets", "portal-hub.png");
@@ -205,6 +205,12 @@ export async function PortalHubPlugin(input = {}, options = {}) {
     if (!safe("startPreferredIpWatch", () => startPreferredIpWatch())) degraded = true;
     if (!safe("startKeepAwake", () => startKeepAwake())) degraded = true;
     if (!safe("startSyncScheduler", () => startSyncSchedulerNow())) degraded = true;
+    safe("setSyncNotifier", () => setSyncNotifierNow((n) => {
+      try {
+        const msg = (n && n.title ? `${n.title}：` : "") + (n && n.message ? n.message : "");
+        client?.tui?.showToast?.({ title: "Portal Hub", message: msg.slice(0, 200) });
+      } catch {}
+    }));
     safe("checkAutostart", () => { checkAutostart().catch(() => {}); });
 
     return {
@@ -226,6 +232,7 @@ export async function PortalHubPlugin(input = {}, options = {}) {
         try { stopPreferredIpWatch(); } catch {}
         try { stopKeepAwake(); } catch {}
         try { stopSyncSchedulerNow(); } catch {}
+        try { setSyncNotifierNow(null); } catch {}
         try { disposePinggy(); } catch {}
         try { flushKeys(); } catch {}
         try { stopProxy(); } catch {}

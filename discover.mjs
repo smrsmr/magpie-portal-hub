@@ -7,6 +7,7 @@
 //   · 模型白名单 / 别名 / ph- 密钥等纯本机配置不参与自动填充
 
 import { isIP } from "node:net";
+import { resolveNs } from "node:dns/promises";
 import { createProviderApi } from "./providers/registry.mjs";
 
 const DEFAULT_PROXY_PORT = Number(process.env.PORTAL_HUB_PROXY_PORT || 3486);
@@ -102,18 +103,29 @@ export function deriveAutoFill(input = {}) {
   const tunnel = tunnels.find((t) => t.id === tunnelId) || (tunnelId ? { id: tunnelId, name: existingBindings.tunnelName || "" } : null);
   const zone = findZoneForHost(primaryHost, zones) || zones[0] || null;
 
-  // 其它指向同一隧道的 CNAME 推导为 ingress 规则（保留本机已有 service/note）
+  // 其它指向同一隧道的 CNAME 推导为 ingress 规则（保留本机已有 service/note；通配符只记录不自动建）
   const ingressByHost = new Map(existingIngress.filter((r) => r && r.hostname).map((r) => [normalizeHost(r.hostname), r]));
   const ingressRules = [];
+  const wildcardCnames = [];
+  let skippedOtherTunnel = 0;
   for (const r of cfCnames) {
     const h = normalizeHost(r.name);
-    if (!h || h === primaryHost || h.includes("*")) continue;
+    if (!h) continue;
+    const recTunnelId = extractTunnelId(r.content);
+    if (tunnelId && recTunnelId && recTunnelId !== tunnelId) { skippedOtherTunnel += 1; continue; }
+    if (h.includes("*")) {
+      if (wildcardCnames.length < 10) wildcardCnames.push(h);
+      continue;
+    }
+    if (h === primaryHost) continue;
     if (ingressRules.some((x) => x.hostname === h)) continue;
     const prev = ingressByHost.get(h);
+    const comment = String(r.comment || "").trim();
+    const markerNote = comment && /portal-hub|hub-ingress/i.test(comment) ? comment : "";
     ingressRules.push({
       hostname: h,
       service: prev?.service || `http://127.0.0.1:${DEFAULT_PROXY_PORT}`,
-      ...(prev?.note ? { note: prev.note } : {}),
+      ...((prev?.note || markerNote) ? { note: prev?.note || markerNote } : {}),
     });
     if (ingressRules.length >= 50) break;
   }
@@ -130,7 +142,16 @@ export function deriveAutoFill(input = {}) {
     if (!entry.ips.includes(ip)) entry.ips.push(ip);
     if (!entry.zoneName && r.zoneName) entry.zoneName = normalizeHost(r.zoneName);
   }
-  const prefHosts = Array.from(aByHost.keys());
+  const prefHosts = Array.from(aByHost.keys()).sort((a, b) => {
+    const aa = a.startsWith("api.") ? 0 : 1;
+    const bb = b.startsWith("api.") ? 0 : 1;
+    if (aa !== bb) return aa - bb;
+    const diff = b.startsWith("api.") && a.startsWith("api.")
+      ? (aByHost.get(b)?.ips.length || 0) - (aByHost.get(a)?.ips.length || 0)
+      : 0;
+    if (diff !== 0) return diff;
+    return a.localeCompare(b);
+  });
   let preferredHost = "";
   if (existingPrefHost && aByHost.has(existingPrefHost)) preferredHost = existingPrefHost;
   else {
@@ -184,13 +205,16 @@ export function deriveAutoFill(input = {}) {
       detail: `Cloudflare Tunnel：${tunnel.name || tunnel.id}${tunnel.id ? `（${String(tunnel.id).slice(0, 8)}…）` : ""}`,
     });
   }
-  if (ingressRules.length) {
+  if (ingressRules.length || wildcardCnames.length || skippedOtherTunnel > 0) {
+    const detailParts = [`Cloudflare DNS 中识别 ${ingressRules.length} 条指向当前隧道的显式 CNAME`];
+    if (wildcardCnames.length) detailParts.push(`跳过 ${wildcardCnames.length} 条通配符（${wildcardCnames.slice(0, 3).join(", ")}）`);
+    if (skippedOtherTunnel > 0) detailParts.push(`忽略 ${skippedOtherTunnel} 条其它隧道 CNAME`);
     evidence.push({
       field: "ingressRules",
       label: "多入口 ingress",
       value: ingressRules.map((r) => r.hostname),
       source: "cloudflare_dns",
-      detail: `Cloudflare DNS 中另有 ${ingressRules.length} 条指向隧道的 CNAME`,
+      detail: detailParts.join("；"),
     });
   }
   if (preferredHost) {
@@ -217,6 +241,7 @@ export function deriveAutoFill(input = {}) {
   return {
     permanentDomain: primaryHost,
     ingressRules,
+    wildcards: wildcardCnames,
     preferredIps: {
       host: preferredHost,
       ips: preferredIps,
@@ -417,6 +442,7 @@ export async function discoverFromApis(input = {}) {
     config = {},
     maxZones = 10,
     maxDnsZones = 8,
+    nsLookup = null,
   } = input;
 
   if (!cfApi) return { ok: false, error: "尚未登录 Cloudflare 账号", authExpired: false };
@@ -566,11 +592,52 @@ export async function discoverFromApis(input = {}) {
   });
   const diff = compareAutoFill(config, candidate);
 
+  // ClouDNS NS 委派检查（只读、非阻塞）
+  let nsInfo = null;
+  if (!useCfForDns && dnsAccount?.provider === "clouddns" && candidate?.bindings?.dnsZone && typeof dnsApi?.getZoneNs === "function") {
+    const zoneName = candidate.bindings.dnsZone;
+    try {
+      const nsRes = await dnsApi.getZoneNs(zoneName);
+      if (nsRes?.ok && Array.isArray(nsRes.result)) {
+        const norm = (arr) => Array.from(new Set((arr || [])
+          .map((x) => String(x || "").trim().toLowerCase().replace(/\.$/, ""))
+          .filter(Boolean))).sort();
+        const zoneNs = norm(nsRes.result);
+        const lookupFn = typeof nsLookup === "function" ? nsLookup : resolveNs;
+        let observed = null;
+        try {
+          const live = await lookupFn(zoneName);
+          if (Array.isArray(live) && live.length) observed = norm(live);
+        } catch {}
+        const delegated = observed ? (zoneNs.length > 0 && zoneNs.every((ns) => observed.includes(ns))) : null;
+        const note = delegated === false
+          ? `NS 未委派到 ClouDNS（当前解析 NS：${observed.join(", ")}；ClouDNS 要求：${zoneNs.join(", ") || "无"}），请到域名注册商修改 NS；委派生效前建议先不要同步该 zone 解析`
+          : delegated === true
+            ? `NS 已委派到 ClouDNS（${zoneNs.join(", ")}）`
+            : `NS 清单：${zoneNs.join(", ") || "未读取到"}（未能在线校验委派状态，不阻塞保存）`;
+        nsInfo = { zone: zoneName, nameservers: zoneNs, observed, delegated, note };
+      }
+    } catch {}
+    if (nsInfo) {
+      candidate.ns = nsInfo;
+      if (Array.isArray(candidate.evidence)) {
+        candidate.evidence.push({
+          field: "dnsNs",
+          label: "NS 委派",
+          value: nsInfo.nameservers.join(", ") || (nsInfo.observed ? nsInfo.observed.join(", ") : "未读取"),
+          source: "clouddns",
+          detail: nsInfo.note,
+        });
+      }
+    }
+  }
+
   return {
     ok: true,
     candidate,
     diff,
     evidence: candidate.evidence,
+    ns: nsInfo || candidate.ns || null,
     errors,
     authExpired: dnsAuthExpired,
     discoveredAt: new Date().toISOString(),
@@ -586,7 +653,7 @@ export async function discoverFromApis(input = {}) {
 }
 
 export async function discoverWithAccounts(input = {}) {
-  const { cfAccount = null, dnsAccount = null, config = {}, apis = null, fetchImpl = null } = input;
+  const { cfAccount = null, dnsAccount = null, config = {}, apis = null, fetchImpl = null, nsLookup = null } = input;
   if (!cfAccount || !cfAccount.credentials) {
     return { ok: false, error: "尚未登录 Cloudflare 账号", authExpired: false };
   }
@@ -608,5 +675,6 @@ export async function discoverWithAccounts(input = {}) {
     cfAccount,
     dnsAccount: effectiveDnsAccount,
     config,
+    nsLookup,
   });
 }

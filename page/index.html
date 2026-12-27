@@ -44,6 +44,7 @@
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 3.5 19h17L12 4Z"/><path d="M12 10v4M12 16.5h.01"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6.5 16.5h11l-1.4-2.4V10a4.1 4.1 0 0 0-8.2 0v4.1l-1.4 2.4Z"/><path d="M10 19a2 2 0 0 0 4 0"/></symbol>
 </svg>
 <div class="shell" id="ph-app">
   <header class="topbar">
@@ -58,6 +59,10 @@
     </div>
     <div class="top-actions">
       <span class="pill ok" id="ph-state-pill"><i class="dot"></i><span id="ph-state-text">读取中…</span></span>
+      <button class="btn icon ghost notif-btn" type="button" id="ph-notif-btn" aria-label="同步通知" title="同步通知">
+        <svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg>
+        <span class="notif-badge" id="ph-notif-dot" hidden>0</span>
+      </button>
       <button class="btn icon ghost" type="button" id="ph-refresh" aria-label="刷新快照" title="刷新快照">
         <svg class="icon" aria-hidden="true"><use href="#i-restart"/></svg>
       </button>

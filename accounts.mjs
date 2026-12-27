@@ -14,6 +14,9 @@ import { randomBytes, createHash } from "node:crypto";
 const PROVIDERS = {
   cloudflare: { label: "Cloudflare", kind: "cloudflare" },
   clouddns: { label: "ClouDNS", kind: "dns" },
+  dnspod: { label: "DNSPod", kind: "dns" },
+  aliyun: { label: "阿里云 DNS", kind: "dns" },
+  digitalocean: { label: "DigitalOcean", kind: "dns" },
 };
 
 const OAUTH_TTL_MS = 10 * 60_000;
@@ -49,7 +52,11 @@ export function providerMeta(provider) {
 }
 
 export function generateAccountId(provider) {
-  const prefix = provider === "cloudflare" ? "cf" : "dns";
+  const prefix = provider === "cloudflare" ? "cf"
+    : provider === "clouddns" ? "dns"
+      : provider === "dnspod" ? "dp"
+        : provider === "aliyun" ? "ali"
+          : provider === "digitalocean" ? "do" : "dns";
   return `${prefix}_${randomBytes(6).toString("hex")}`;
 }
 
@@ -115,7 +122,11 @@ export function findAccountRaw(provider, opts = {}) {
   return list[0] || null;
 }
 
-export function getCloudflareAccountRaw() {
+export function getCloudflareAccountRaw(preferredId) {
+  if (preferredId) {
+    const byId = getAccountRaw(preferredId);
+    if (byId && byId.provider === "cloudflare") return byId;
+  }
   return findAccountRaw("cloudflare");
 }
 
@@ -133,9 +144,9 @@ export function hasConnectedCloudflare() {
 }
 
 export function hasConnectedDns() {
-  const dns = findAccountRaw("clouddns");
-  if (dns && dns.status === "connected") return true;
-  const cf = findAccountRaw("cloudflare");
+  const list = loadAccountsRaw();
+  if (list.some((a) => a.provider !== "cloudflare" && a.status === "connected")) return true;
+  const cf = list.find((a) => a.provider === "cloudflare");
   return !!(cf && cf.status === "connected");
 }
 
@@ -145,7 +156,10 @@ export function upsertAccount(patch) {
   }
   const list = loadAccountsRaw();
   const now = new Date().toISOString();
-  const idx = list.findIndex((a) => a.provider === patch.provider);
+  // 多账号支持（P2）：显式 id 精确更新；addNew=true 追加新账号；否则沿用「同 provider 更新」兼容旧行为
+  let idx = -1;
+  if (patch.id) idx = list.findIndex((a) => a.id === patch.id);
+  if (idx < 0 && patch.addNew !== true) idx = list.findIndex((a) => a.provider === patch.provider);
   const prev = idx >= 0 ? list[idx] : null;
   const meta = providerMeta(patch.provider);
   const next = {
@@ -267,11 +281,16 @@ export function pruneOAuthSessions(now = Date.now()) {
 export function getAccountsOverview() {
   const accounts = listAccountsPublic();
   const oauth = oauthConfig();
+  const isConnected = (provider) => accounts.some((a) => a.provider === provider && a.status === "connected");
   return {
     accounts,
     connected: {
-      cloudflare: accounts.some((a) => a.provider === "cloudflare" && a.status === "connected"),
-      clouddns: accounts.some((a) => a.provider === "clouddns" && a.status === "connected"),
+      cloudflare: isConnected("cloudflare"),
+      clouddns: isConnected("clouddns"),
+      dnspod: isConnected("dnspod"),
+      aliyun: isConnected("aliyun"),
+      digitalocean: isConnected("digitalocean"),
+      dns: accounts.some((a) => a.provider !== "cloudflare" && a.status === "connected"),
     },
     oauth: { cloudflare: { configured: oauth.configured } },
     storage: {

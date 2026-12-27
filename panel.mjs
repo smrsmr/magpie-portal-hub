@@ -43,6 +43,10 @@ import {
   runSyncNow,
   saveSyncConfigNow,
   syncResourceNow,
+  rollbackSyncRunNow,
+  getSyncNotificationsNow,
+  markSyncNotificationsReadNow,
+  getSyncTopologyNow,
   getSyncHistoryNow,
 } from "./control.mjs";
 import { runEdgeSpeedTest, getEdgeOverview } from "./edge.mjs";
@@ -904,7 +908,20 @@ async function handleApi(req, res, url) {
         payload.authId = body.authId;
         payload.authPassword = body.authPassword;
       }
+    } else if (provider === "dnspod") {
+      if (body.token) payload.token = body.token;
+      else if (body.authId || body.authToken) {
+        payload.authId = body.authId;
+        payload.authToken = body.authToken;
+      }
+    } else if (provider === "aliyun") {
+      payload.accessKeyId = body.accessKeyId;
+      payload.accessKeySecret = body.accessKeySecret;
+    } else if (provider === "digitalocean") {
+      payload.token = body.token;
     }
+    if (body.accountId) payload.accountId = String(body.accountId);
+    if (body.addNew === true) payload.addNew = true;
     const r = await connectAccountCredentialsNow(payload);
     return json(res, r);
   }
@@ -915,7 +932,7 @@ async function handleApi(req, res, url) {
   const accDeleteMatch = p.match(/^\/api\/accounts\/([^/]+)$/);
   if (method === "DELETE" && accDeleteMatch) {
     const body = await readJsonBody(req);
-    return json(res, disconnectAccountNow(decodeURIComponent(accDeleteMatch[1]), {
+    return json(res, await disconnectAccountNow(decodeURIComponent(accDeleteMatch[1]), {
       cleanup: body.cleanup === true,
       cleanupConfirm: body.cleanupConfirm === true,
     }));
@@ -962,7 +979,21 @@ async function handleApi(req, res, url) {
     return json(res, await syncResourceNow(body || {}));
   }
   if (method === "POST" && p === "/api/sync/rollback") {
-    return json(res, { ok: false, error: "回滚功能计划在 P1 实现" });
+    const body = await readJsonBody(req);
+    const runId = String(body?.runId || "").trim();
+    if (!/^run_[A-Za-z0-9_-]{4,80}$/.test(runId)) return json(res, { ok: false, error: "runId 无效" });
+    return json(res, await rollbackSyncRunNow(runId));
+  }
+  if (method === "GET" && p === "/api/sync/notifications") {
+    return json(res, { ok: true, ...getSyncNotificationsNow(50) });
+  }
+  if (method === "POST" && p === "/api/sync/notifications/read") {
+    const body = await readJsonBody(req);
+    return json(res, { ok: true, ...markSyncNotificationsReadNow({ all: body?.all === true, id: body?.id }) });
+  }
+  if (method === "GET" && p === "/api/sync/topology") {
+    const doc = getSyncTopologyNow();
+    return json(res, { ok: true, markdown: doc.markdown, filename: doc.filename, generatedAt: doc.generatedAt });
   }
 
   res.writeHead(404, { "content-type": "application/json" });
@@ -2167,15 +2198,43 @@ input[type="checkbox"] {
           </div>
           <span class="hint">凭据仅提交到本机 127.0.0.1 面板，不会经过 Magpie 页面或上传云端。</span>
         </div>
+        <div class="field-block">
+          <span class="label">登录 DNSPod（API Token，格式 ID,Token；P1 可选 DNS 服务商）</span>
+          <div class="line" style="flex-wrap:wrap;gap:6px">
+            <input class="input mono" id="as-dp-token" type="password" placeholder="API Token（ID,Token）" aria-label="DNSPod API Token" style="flex:1;min-width:220px">
+            <button class="btn act" type="button" id="as-dp-save">连接 DNSPod</button>
+          </div>
+          <span class="hint">DNSPod 免费版最低 TTL 600 秒（同步时自动钳制）；凭据仅保存在本机配置文件。</span>
+        </div>
+        <div class="field-block">
+          <span class="label">登录阿里云 DNS（RAM AccessKey；P1 可选 DNS 服务商）</span>
+          <div class="line" style="flex-wrap:wrap;gap:6px">
+            <input class="input mono" id="as-ali-id" type="password" placeholder="AccessKey ID" aria-label="阿里云 AccessKey ID" style="flex:1;min-width:160px">
+            <input class="input" id="as-ali-secret" type="password" placeholder="AccessKey Secret" aria-label="阿里云 AccessKey Secret" style="flex:1;min-width:180px">
+            <button class="btn act" type="button" id="as-ali-save">连接阿里云 DNS</button>
+          </div>
+          <span class="hint">需要云解析 DNS 读写权限（最低 TTL 600 秒）；凭据仅保存在本机配置文件。</span>
+        </div>
+        <div class="field-block">
+          <span class="label">登录 DigitalOcean DNS（Personal Access Token；P2 扩展 DNS 服务商）</span>
+          <div class="line" style="flex-wrap:wrap;gap:6px">
+            <input class="input mono" id="as-do-token" type="password" placeholder="Personal Access Token" aria-label="DigitalOcean Token" style="flex:1;min-width:220px">
+            <button class="btn act" type="button" id="as-do-save">连接 DigitalOcean</button>
+          </div>
+          <span class="hint">需要 read/write 权限；最低 TTL 30 秒；凭据仅保存在本机配置文件。</span>
+        </div>
       </div>
       <div class="line" style="flex-wrap:wrap;gap:6px;margin-top:8px">
         <button class="btn act" type="button" id="as-discover">预览自动填充</button>
         <button class="btn act primary" type="button" id="as-run">立即同步</button>
         <button class="btn act" type="button" id="as-save-rules">保存同步设置</button>
+        <button class="btn act" type="button" id="as-topology">导出拓扑 / 排障文档</button>
         <span class="hint" id="as-sync-meta">尚未同步</span>
       </div>
       <div id="as-autofill-box" class="as-box" hidden></div>
       <div id="as-resources" class="as-box" hidden></div>
+      <div id="as-notifications" class="as-box" hidden></div>
+      <div id="as-history" class="as-box" hidden></div>
       <div class="as-rules">
         <div class="line" style="flex-wrap:wrap;gap:12px;margin-top:8px">
           <label class="hint"><input type="checkbox" id="as-enabled"> 自动同步总开关</label>
@@ -2190,6 +2249,12 @@ input[type="checkbox"] {
           <label class="hint"><input type="checkbox" id="as-scope-ip"> 优选 IP → DNS</label>
           <label class="hint"><input type="checkbox" id="as-af-login"> 登录后自动发现并填充</label>
           <label class="hint"><input type="checkbox" id="as-af-adopt"> 匹配记录自动标记为 Hub 托管</label>
+        </div>
+        <div class="line" style="flex-wrap:wrap;gap:12px;margin-top:6px">
+          <label class="hint"><input type="checkbox" id="as-window-enabled"> 启用同步窗口</label>
+          <label class="hint">开始 <input class="input mono" id="as-window-start" type="time" value="00:00" style="height:30px;width:auto;padding:0 8px"></label>
+          <label class="hint">结束 <input class="input mono" id="as-window-end" type="time" value="23:59" style="height:30px;width:auto;padding:0 8px"></label>
+          <label class="hint">写入限速间隔(ms) <input class="input mono" id="as-write-gap" type="number" min="0" max="5000" step="10" value="60" style="height:30px;width:84px;padding:0 8px"></label>
         </div>
       </div>
     </section>
@@ -2963,7 +3028,7 @@ input[type="checkbox"] {
           const statusText = a.status === "connected" ? "已连接" : (a.status === "expired" ? "登录已失效" : "异常");
           const cls = a.status === "connected" ? "ok" : "danger";
           const zones = (a.zones || []).map(function (z) { return z.name; }).join(" / ") || "无 zone";
-          const name = a.provider === "cloudflare" ? "Cloudflare" : (a.provider === "clouddns" ? "ClouDNS" : a.provider);
+          const name = a.provider === "cloudflare" ? "Cloudflare" : (a.provider === "clouddns" ? "ClouDNS" : (a.provider === "dnspod" ? "DNSPod" : (a.provider === "aliyun" ? "阿里云 DNS" : a.provider)));
           return '<div class="as-account">' +
             '<div class="as-account-main"><b>' + esc(name) + ' · ' + esc(a.label || "") + ' <span class="as-pill ' + cls + '">' + statusText + '</span></b>' +
             '<span>' + esc(a.authType || "") + ' · zone：' + esc(zones) + ' · 校验：' + esc(a.lastVerifiedAt ? new Date(a.lastVerifiedAt).toLocaleString() : "—") + (a.error ? ' · ' + esc(a.error) : "") + '</span></div>' +
@@ -3012,10 +3077,60 @@ input[type="checkbox"] {
             : (r.managed ? '<button class="btn act" type="button" data-as-release-key="' + esc(r.key) + '">释放</button>' : '');
           return '<div class="as-row"><div><b>' + esc(r.name || "") + '</b> <span class="as-pill ' + cls + '">' + esc(r.statusText || r.status || "") + '</span>' +
             '<div class="mono">期望：' + esc(r.desired || "—") + ' · 实际：' + esc(r.actual || "—") + (r.message ? ' · ' + esc(r.message) : '') + '</div></div>' +
-            '<div class="acts">' + btn + '</div></div>';
+            '<div class="acts">' +
+            '<select class="input" data-as-policy-key="' + esc(r.key) + '" aria-label="资源同步策略" style="height:28px;width:auto;padding:0 6px">' +
+            '<option value="auto"' + ((r.policy || "auto") === "auto" ? " selected" : "") + '>自动</option>' +
+            '<option value="notify"' + (r.policy === "notify" ? " selected" : "") + '>仅提示</option>' +
+            '<option value="manual"' + (r.policy === "manual" ? " selected" : "") + '>暂停自动</option>' +
+            '</select>' + btn + '</div></div>';
         }).join("");
         resBox.innerHTML = html;
         resBox.hidden = false;
+      }
+    }
+    const notifBox = $("as-notifications");
+    if (notifBox) {
+      const nf = sync.notifications || {};
+      const items = Array.isArray(nf.items) ? nf.items : [];
+      const unread = Number(nf.unread) || 0;
+      if (!items.length) {
+        notifBox.hidden = true;
+        notifBox.innerHTML = "";
+      } else {
+        let html = '<h4>通知（' + unread + ' 条未读）' +
+          (unread > 0 ? ' <button class="btn act" type="button" id="as-notify-read-all">全部标为已读</button>' : '') + '</h4>';
+        html += items.slice(0, 8).map(function (n) {
+          const lv = n.level === "error" ? "danger" : (n.level === "warn" ? "warn" : "ok");
+          return '<div class="as-row"><div><b>' + esc(n.title || "") + '</b> <span class="as-pill ' + lv + '">' + (n.read ? "已读" : "未读") + '</span>' +
+            '<div class="mono">' + esc(n.message || "") + (n.at ? ' · ' + esc(new Date(n.at).toLocaleString()) : '') + '</div></div>' +
+            (n.read ? '' : '<div class="acts"><button class="btn act" type="button" data-as-notify-read="' + esc(n.id) + '">标为已读</button></div>') +
+            '</div>';
+        }).join("");
+        notifBox.innerHTML = html;
+        notifBox.hidden = false;
+      }
+    }
+    const histBox = $("as-history");
+    if (histBox) {
+      const list = Array.isArray(sync.history) ? sync.history : [];
+      if (!list.length) {
+        histBox.hidden = true;
+        histBox.innerHTML = "";
+      } else {
+        let html = '<h4>同步历史（最近 ' + list.length + ' 次）</h4>';
+        html += list.slice(0, 8).map(function (h) {
+          const st = h.status === "synced" ? "ok" : (h.status === "conflict" || h.status === "waiting" || h.status === "blocked" ? "warn" : "danger");
+          let btn = "";
+          if (h.rolledBackAt) btn = '<span class="as-pill">已回滚</span>';
+          else if (h.rollbackable && /^run_/.test(h.id || "")) btn = '<button class="btn act" type="button" data-as-rollback="' + esc(h.id) + '">回滚</button>';
+          else if (h.rollbackReason) btn = '<span class="as-pill" title="' + esc(h.rollbackReason) + '">不可回滚</span>';
+          return '<div class="as-row"><div><b>' + esc(new Date(h.at || h.startedAt || Date.now()).toLocaleString()) + '</b> ' +
+            '<span class="as-pill ' + st + '">' + esc(h.status || "") + '</span>' +
+            '<div class="mono">' + esc(h.trigger || "") + (h.message ? ' · ' + esc(h.message) : '') + (h.rollbackOf ? ' · 回滚自 ' + esc(h.rollbackOf) : '') + '</div></div>' +
+            '<div class="acts">' + btn + '</div></div>';
+        }).join("");
+        histBox.innerHTML = html;
+        histBox.hidden = false;
       }
     }
     const setChk = function (id, val) {
@@ -3035,6 +3150,14 @@ input[type="checkbox"] {
     const afCfg = cfg.autofill || {};
     setChk("as-af-login", afCfg.autoFillOnLogin !== false);
     setChk("as-af-adopt", afCfg.adoptMatching !== false);
+    const winCfg = cfg.window || {};
+    setChk("as-window-enabled", winCfg.enabled === true);
+    const wsEl = $("as-window-start");
+    if (wsEl && document.activeElement !== wsEl) wsEl.value = winCfg.start || "00:00";
+    const weEl = $("as-window-end");
+    if (weEl && document.activeElement !== weEl) weEl.value = winCfg.end || "23:59";
+    const wgEl = $("as-write-gap");
+    if (wgEl && document.activeElement !== wgEl) wgEl.value = String(Number.isFinite(Number(cfg.writeGapMs)) ? Number(cfg.writeGapMs) : 60);
   }
 
   function renderRobustness(autostart, cli, pinggy) {
@@ -3962,6 +4085,72 @@ input[type="checkbox"] {
     } catch (e) { toast("连接失败：" + String((e && e.message) || e)); }
     finally { asCdSave.disabled = false; }
   };
+  const asDpSave = $("as-dp-save");
+  if (asDpSave) asDpSave.onclick = async function () {
+    const token = (($("as-dp-token") && $("as-dp-token").value) || "").trim();
+    if (!token) { toast("请粘贴 DNSPod API Token（ID,Token）"); return; }
+    asDpSave.disabled = true;
+    toast("正在校验 DNSPod 凭据…");
+    try {
+      const r = await post("/api/accounts/connect/credentials", { provider: "dnspod", token: token });
+      if ($("as-dp-token")) $("as-dp-token").value = "";
+      toast(r.ok ? "DNSPod 已连接（凭据仅保存在本机）" : (r.error || "连接失败"));
+      await refresh();
+    } catch (e) { toast("连接失败：" + String((e && e.message) || e)); }
+    finally { asDpSave.disabled = false; }
+  };
+  const asAliSave = $("as-ali-save");
+  if (asAliSave) asAliSave.onclick = async function () {
+    const accessKeyId = (($("as-ali-id") && $("as-ali-id").value) || "").trim();
+    const accessKeySecret = (($("as-ali-secret") && $("as-ali-secret").value) || "").trim();
+    if (!accessKeyId || !accessKeySecret) { toast("请填写阿里云 AccessKey ID 与 Secret"); return; }
+    asAliSave.disabled = true;
+    toast("正在校验阿里云 DNS 凭据…");
+    try {
+      const r = await post("/api/accounts/connect/credentials", { provider: "aliyun", accessKeyId: accessKeyId, accessKeySecret: accessKeySecret });
+      if ($("as-ali-id")) $("as-ali-id").value = "";
+      if ($("as-ali-secret")) $("as-ali-secret").value = "";
+      toast(r.ok ? "阿里云 DNS 已连接（凭据仅保存在本机）" : (r.error || "连接失败"));
+      await refresh();
+    } catch (e) { toast("连接失败：" + String((e && e.message) || e)); }
+    finally { asAliSave.disabled = false; }
+  };
+  const asDoSave = $("as-do-save");
+  if (asDoSave) asDoSave.onclick = async function () {
+    const token = (($("as-do-token") && $("as-do-token").value) || "").trim();
+    if (!token) { toast("请粘贴 DigitalOcean Personal Access Token"); return; }
+    asDoSave.disabled = true;
+    toast("正在校验 DigitalOcean 凭据…");
+    try {
+      const r = await post("/api/accounts/connect/credentials", { provider: "digitalocean", token: token });
+      if ($("as-do-token")) $("as-do-token").value = "";
+      toast(r.ok ? "DigitalOcean 已连接（凭据仅保存在本机）" : (r.error || "连接失败"));
+      await refresh();
+    } catch (e) { toast("连接失败：" + String((e && e.message) || e)); }
+    finally { asDoSave.disabled = false; }
+  };
+  const asTopology = $("as-topology");
+  if (asTopology) asTopology.onclick = async function () {
+    asTopology.disabled = true;
+    try {
+      const res = await fetch("/api/sync/topology", { headers: { "x-portal-hub": "1" }, cache: "no-store" });
+      const r = await res.json();
+      if (!r.ok) { toast(r.error || "生成拓扑文档失败"); return; }
+      try {
+        const blob = new Blob([r.markdown || ""], { type: "text/markdown;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = r.filename || "portal-hub-topology.md";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      } catch {}
+      toast("已生成拓扑 / 排障文档" + (r.filename ? "：" + r.filename : ""));
+    } catch (e) { toast("生成失败：" + String((e && e.message) || e)); }
+    finally { asTopology.disabled = false; }
+  };
   const asDiscover = $("as-discover");
   if (asDiscover) asDiscover.onclick = async function () {
     asDiscover.disabled = true;
@@ -4001,6 +4190,12 @@ input[type="checkbox"] {
         autoFillOnLogin: !!($("as-af-login") && $("as-af-login").checked),
         adoptMatching: !!($("as-af-adopt") && $("as-af-adopt").checked),
       },
+      window: {
+        enabled: !!($("as-window-enabled") && $("as-window-enabled").checked),
+        start: ($("as-window-start") && $("as-window-start").value) || "00:00",
+        end: ($("as-window-end") && $("as-window-end").value) || "23:59",
+      },
+      writeGapMs: Number(($("as-write-gap") && $("as-write-gap").value) || 60),
     };
     try {
       const r = await post("/api/sync/config", payload);
@@ -4010,6 +4205,15 @@ input[type="checkbox"] {
   };
   const asCard = $("accounts-sync-card");
   if (asCard) {
+    asCard.addEventListener("change", async function (e) {
+      const sel = e.target && e.target.getAttribute ? e.target.getAttribute("data-as-policy-key") : null;
+      if (!sel) return;
+      try {
+        const r = await post("/api/sync/resource", { key: sel, op: "policy", policy: e.target.value });
+        toast(r.message || (r.ok ? "资源同步策略已保存" : (r.error || "保存策略失败")));
+        await refresh();
+      } catch (err) { toast("保存策略失败：" + String((err && err.message) || err)); }
+    });
     asCard.addEventListener("click", async function (e) {
       const target = e.target && e.target.closest ? e.target.closest("button") : null;
       if (!target) return;
@@ -4029,10 +4233,47 @@ input[type="checkbox"] {
           await refresh();
           return;
         }
+        if (target.id === "as-notify-read-all") {
+          const r = await post("/api/sync/notifications/read", { all: true });
+          toast(r.ok ? "全部通知已标为已读" : (r.error || "操作失败"));
+          await refresh();
+          return;
+        }
+        const notifyReadId = target.getAttribute("data-as-notify-read");
+        if (notifyReadId) {
+          const r = await post("/api/sync/notifications/read", { id: notifyReadId });
+          toast(r.ok ? "已标为已读" : (r.error || "操作失败"));
+          await refresh();
+          return;
+        }
+        const rollbackRunId = target.getAttribute("data-as-rollback");
+        if (rollbackRunId) {
+          if (!confirm("回滚将把该次同步写入的 DNS 变更恢复为同步前状态，继续？")) return;
+          target.disabled = true;
+          toast("正在回滚上次同步…");
+          const r = await post("/api/sync/rollback", { runId: rollbackRunId });
+          toast(r.ok ? (r.message || "回滚完成") : (r.error || "回滚失败"));
+          await refresh();
+          return;
+        }
         const disId = target.getAttribute("data-as-acc-disconnect");
         if (disId) {
           if (!confirm("断开账号将删除本机凭据（远端 DNS 记录与台账保留），继续？")) return;
-          const res = await fetch("/api/accounts/" + encodeURIComponent(disId), { method: "DELETE", headers: { "content-type": "application/json", "x-portal-hub": "1" }, body: "{}" });
+          let payload = {};
+          if (confirm("是否同时清理该账号在远端由 Hub 托管的 DNS 记录？（仅列出托管记录，不会触碰未托管记录）")) {
+            const planRes = await fetch("/api/accounts/" + encodeURIComponent(disId), { method: "DELETE", headers: { "content-type": "application/json", "x-portal-hub": "1" }, body: JSON.stringify({ cleanup: true }) });
+            const plan = await planRes.json();
+            if (!plan.ok) { toast(plan.error || "生成清理计划失败"); return; }
+            const items = (plan.cleanup && plan.cleanup.items) || [];
+            if (items.length) {
+              const listText = items.slice(0, 12).map(function (it) { return "· " + (it.name || it.key || ""); }).join("\\n");
+              if (!confirm("将删除以下 Hub 托管记录（未托管记录不受影响）：\\n" + listText + (items.length > 12 ? "\\n… 共 " + items.length + " 项" : "") + "\\n\\n确认断开并清理？")) return;
+              payload = { cleanup: true, cleanupConfirm: true };
+            } else {
+              toast("该账号没有 Hub 托管的远端记录，仅断开账号");
+            }
+          }
+          const res = await fetch("/api/accounts/" + encodeURIComponent(disId), { method: "DELETE", headers: { "content-type": "application/json", "x-portal-hub": "1" }, body: JSON.stringify(payload) });
           const r = await res.json();
           toast(r.ok ? (r.note || "已断开账号") : (r.error || "断开失败"));
           await refresh();
