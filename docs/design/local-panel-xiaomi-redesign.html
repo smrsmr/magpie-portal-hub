@@ -973,6 +973,7 @@ html[data-theme="dark"] .theme-icon-moon { display: none; }
     <nav class="tabs" id="panel-tabs" role="tablist" aria-label="本地面板分区">
       <button class="tab on" type="button" role="tab" aria-selected="true" data-tab="overview"><svg class="icon"><use href="#i-grid"/></svg>概览</button>
       <button class="tab" type="button" role="tab" aria-selected="false" data-tab="sync"><svg class="icon"><use href="#i-sync"/></svg>账号与同步<span class="count">12</span></button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="activity"><svg class="icon"><use href="#i-bell"/></svg>通知与历史<span class="count">2</span></button>
       <button class="tab" type="button" role="tab" aria-selected="false" data-tab="keys"><svg class="icon"><use href="#i-key"/></svg>密钥<span class="count">2</span></button>
       <button class="tab" type="button" role="tab" aria-selected="false" data-tab="models"><svg class="icon"><use href="#i-chip"/></svg>模型<span class="count" id="tab-model-count">5/9</span></button>
       <button class="tab" type="button" role="tab" aria-selected="false" data-tab="lan"><svg class="icon"><use href="#i-wifi"/></svg>局域网</button>
@@ -1316,79 +1317,43 @@ html[data-theme="dark"] .theme-icon-moon { display: none; }
         </div>
       </section>
 
-      <div class="bento-2">
-        <section class="card">
-          <div class="card-head compact">
-            <div class="card-title-wrap">
-              <span class="card-icon orange"><svg class="icon lg"><use href="#i-wand"/></svg></span>
-              <div>
-                <h3 class="card-title">自动填充建议 <span class="pill accent sm">2 项可填充</span></h3>
-                <div class="card-sub">只读发现，确认后写入本机配置并触发同步。</div>
-              </div>
+      <section class="card">
+        <div class="card-head compact">
+          <div class="card-title-wrap">
+            <span class="card-icon orange"><svg class="icon lg"><use href="#i-wand"/></svg></span>
+            <div>
+              <h3 class="card-title">自动填充建议 <span class="pill accent sm">2 项可填充</span></h3>
+              <div class="card-sub">只读发现，确认后写入本机配置并触发同步。</div>
             </div>
           </div>
-          <div class="res-list">
-            <div class="res-item">
-              <div class="res-main">
-                <div class="res-title">永久域名 <span class="pill warn sm">可填充</span></div>
-                <div class="res-detail">本机：<span class="mono">未配置</span> → 发现：<span class="mono">gw.example.com</span></div>
-              </div>
-            </div>
-            <div class="res-item">
-              <div class="res-main">
-                <div class="res-title">优选入口 A 记录 <span class="pill warn sm">与本机不同</span></div>
-                <div class="res-detail">本机：<span class="mono">198.41.192.196</span> → 发现：<span class="mono">198.41.192.209 / 198.41.200.110</span></div>
-              </div>
-            </div>
-            <div class="res-item">
-              <div class="res-main">
-                <div class="res-title">主域名 CNAME <span class="pill ok sm">一致</span></div>
-                <div class="res-detail">本机与远端均为 <span class="mono">portal-hub.cfargotunnel.com</span></div>
-              </div>
+        </div>
+        <div class="res-list">
+          <div class="res-item">
+            <div class="res-main">
+              <div class="res-title">永久域名 <span class="pill warn sm">可填充</span></div>
+              <div class="res-detail">本机：<span class="mono">未配置</span> → 发现：<span class="mono">gw.example.com</span></div>
             </div>
           </div>
-          <div class="row" style="margin-top:12px">
-            <button class="btn primary sm" type="button" data-demo-toast="已填充本机配置并开始同步（演示）"><svg class="icon sm"><use href="#i-check"/></svg>填充本机配置并同步</button>
-            <button class="btn ghost sm" type="button" data-demo-toast="已忽略本次发现建议（演示）">忽略</button>
+          <div class="res-item">
+            <div class="res-main">
+              <div class="res-title">优选入口 A 记录 <span class="pill warn sm">与本机不同</span></div>
+              <div class="res-detail">本机：<span class="mono">198.41.192.196</span> → 发现：<span class="mono">198.41.192.209 / 198.41.200.110</span></div>
+            </div>
           </div>
-        </section>
+          <div class="res-item">
+            <div class="res-main">
+              <div class="res-title">主域名 CNAME <span class="pill ok sm">一致</span></div>
+              <div class="res-detail">本机与远端均为 <span class="mono">portal-hub.cfargotunnel.com</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn primary sm" type="button" data-demo-toast="已填充本机配置并开始同步（演示）"><svg class="icon sm"><use href="#i-check"/></svg>填充本机配置并同步</button>
+          <button class="btn ghost sm" type="button" data-demo-toast="已忽略本次发现建议（演示）">忽略</button>
+        </div>
+      </section>
 
-        <section class="card">
-          <div class="card-head compact">
-            <div class="card-title-wrap">
-              <span class="card-icon blue"><svg class="icon lg"><use href="#i-bell"/></svg></span>
-              <div>
-                <h3 class="card-title">通知中心 <span class="pill accent sm">2 条未读</span></h3>
-                <div class="card-sub">巡检、漂移与证书状态提醒。</div>
-              </div>
-            </div>
-            <button class="btn ghost sm" type="button" id="mark-read-btn" data-demo-toast="已全部标为已读（演示）">全部标为已读</button>
-          </div>
-          <div class="notif-list">
-            <div class="notif-item unread">
-              <div class="notif-main">
-                <div class="notif-title">优选 IP 巡检通过 <span class="pill ok sm">已恢复</span></div>
-                <div class="notif-msg">gw.example.com 的 2 个优选 IP 均可用，平均延迟 152ms。</div>
-              </div>
-              <span class="notif-meta">21:18</span>
-            </div>
-            <div class="notif-item unread">
-              <div class="notif-main">
-                <div class="notif-title">等待证书验证 <span class="pill warn sm">处理中</span></div>
-                <div class="notif-msg">Custom Hostname *.example.com 正在等待 Cloudflare 签发证书。</div>
-              </div>
-              <span class="notif-meta">21:12</span>
-            </div>
-            <div class="notif-item">
-              <div class="notif-main">
-                <div class="notif-title">自动同步完成 <span class="pill ok sm">成功</span></div>
-                <div class="notif-msg">已核对 4 项托管资源，无需写入变更。</div>
-              </div>
-              <span class="notif-meta">21:05</span>
-            </div>
-          </div>
-        </section>
-      </div>
+
 
       <section class="card">
         <div class="card-head">
@@ -1512,37 +1477,78 @@ html[data-theme="dark"] .theme-icon-moon { display: none; }
         </div>
       </section>
 
+
+    </div>
+
+    <!-- ============ 通知与历史 ============ -->
+    <div class="panel" data-panel="activity" role="tabpanel" hidden>
       <section class="card">
         <div class="card-head compact">
           <div class="card-title-wrap">
-            <span class="card-icon blue"><svg class="icon lg"><use href="#i-clock"/></svg></span>
+            <span class="card-icon blue"><svg class="icon lg"><use href="#i-bell"/></svg></span>
             <div>
-              <h3 class="card-title">同步历史</h3>
-              <div class="card-sub">最近 2 次同步记录，可按托管台账完整回滚。</div>
+              <h3 class="card-title">通知中心 <span class="pill accent sm">2 条未读</span></h3>
+              <div class="card-sub">巡检、漂移与证书状态提醒。</div>
             </div>
           </div>
+          <button class="btn ghost sm" type="button" id="mark-read-btn" data-demo-toast="已全部标为已读（演示）">全部标为已读</button>
         </div>
-        <div class="history-list">
-          <div class="res-item">
-            <div class="res-main">
-              <div class="res-title">2026-12-27 21:18:42 <span class="pill ok sm">成功</span><span class="tag">定时巡检</span></div>
-              <div class="res-detail">核对 4 项资源：3 项一致，1 项等待证书验证（Custom Hostname）</div>
+        <div class="notif-list">
+          <div class="notif-item unread">
+            <div class="notif-main">
+              <div class="notif-title">优选 IP 巡检通过 <span class="pill ok sm">已恢复</span></div>
+              <div class="notif-msg">gw.example.com 的 2 个优选 IP 均可用，平均延迟 152ms。</div>
             </div>
-            <div class="res-actions">
-              <span class="tag">已是最新</span>
-            </div>
+            <span class="notif-meta">21:18</span>
           </div>
-          <div class="res-item">
-            <div class="res-main">
-              <div class="res-title">2026-12-27 21:12:08 <span class="pill ok sm">成功</span><span class="tag">本地变更</span></div>
-              <div class="res-detail">更新 example.com 的 A 记录集合：198.41.192.196 / 198.41.200.110（TTL 60）</div>
+          <div class="notif-item unread">
+            <div class="notif-main">
+              <div class="notif-title">等待证书验证 <span class="pill warn sm">处理中</span></div>
+              <div class="notif-msg">Custom Hostname *.example.com 正在等待 Cloudflare 签发证书。</div>
             </div>
-            <div class="res-actions">
-              <button class="btn outline sm" type="button" data-confirm-title="回滚本次同步？" data-confirm-body="将撤销 21:12 对 example.com A 记录的写入，恢复此前优选 IP 集合。" data-confirm-ok="回滚这次同步" data-confirm-danger="true" data-confirm-toast="已回滚 21:12 的同步记录（演示）">回滚</button>
+            <span class="notif-meta">21:12</span>
+          </div>
+          <div class="notif-item">
+            <div class="notif-main">
+              <div class="notif-title">自动同步完成 <span class="pill ok sm">成功</span></div>
+              <div class="notif-msg">已核对 4 项托管资源，无需写入变更。</div>
             </div>
+            <span class="notif-meta">21:05</span>
           </div>
         </div>
       </section>
+
+    <section class="card">
+      <div class="card-head compact">
+        <div class="card-title-wrap">
+          <span class="card-icon blue"><svg class="icon lg"><use href="#i-clock"/></svg></span>
+          <div>
+            <h3 class="card-title">同步历史</h3>
+            <div class="card-sub">最近 2 次同步记录，可按托管台账完整回滚。</div>
+          </div>
+        </div>
+      </div>
+      <div class="history-list">
+        <div class="res-item">
+          <div class="res-main">
+            <div class="res-title">2026-12-27 21:18:42 <span class="pill ok sm">成功</span><span class="tag">定时巡检</span></div>
+            <div class="res-detail">核对 4 项资源：3 项一致，1 项等待证书验证（Custom Hostname）</div>
+          </div>
+          <div class="res-actions">
+            <span class="tag">已是最新</span>
+          </div>
+        </div>
+        <div class="res-item">
+          <div class="res-main">
+            <div class="res-title">2026-12-27 21:12:08 <span class="pill ok sm">成功</span><span class="tag">本地变更</span></div>
+            <div class="res-detail">更新 example.com 的 A 记录集合：198.41.192.196 / 198.41.200.110（TTL 60）</div>
+          </div>
+          <div class="res-actions">
+            <button class="btn outline sm" type="button" data-confirm-title="回滚本次同步？" data-confirm-body="将撤销 21:12 对 example.com A 记录的写入，恢复此前优选 IP 集合。" data-confirm-ok="回滚这次同步" data-confirm-danger="true" data-confirm-toast="已回滚 21:12 的同步记录（演示）">回滚</button>
+          </div>
+        </div>
+      </div>
+    </section>
     </div>
 
     <!-- ============ 固定密钥 ============ -->

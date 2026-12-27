@@ -1498,6 +1498,10 @@ html[data-theme="dark"] .provider-seg button.on { background: #2d2d33; }
 .as-pill.ok { background: var(--green-soft); color: var(--green); }
 .as-pill.warn { background: var(--orange-soft); color: var(--orange-text); }
 .as-pill.danger { background: var(--red-soft); color: var(--red); }
+.as-box-title { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.as-box-title .icon { width: 18px; height: 18px; color: var(--orange-text); }
+.as-empty { padding: 14px; border-radius: 16px; background: var(--fill); border: 1px dashed var(--line-2); color: var(--muted); font-size: 12.5px; line-height: 1.6; text-align: center; }
+.as-box .as-row.unread { border-color: color-mix(in srgb, var(--orange) 32%, var(--line)); }
 
 /* 同步规则 */
 .rule-group { padding: 14px 0; border-top: 1px solid var(--line); }
@@ -1857,6 +1861,7 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
     <nav class="tabs" id="panel-tabs" role="tablist" aria-label="本地面板分区">
       <button class="tab on" type="button" role="tab" aria-selected="true" data-tab="overview"><svg class="icon"><use href="#i-grid"/></svg>概览</button>
       <button class="tab" type="button" role="tab" aria-selected="false" data-tab="sync"><svg class="icon"><use href="#i-sync"/></svg>账号与同步<span class="count" id="tab-sync-count" hidden></span></button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="activity"><svg class="icon"><use href="#i-bell"/></svg>通知与历史<span class="count" id="tab-activity-count" hidden></span></button>
       <button class="tab" type="button" role="tab" aria-selected="false" data-tab="keys"><svg class="icon"><use href="#i-key"/></svg>密钥<span class="count" id="tab-keys-count" hidden></span></button>
       <button class="tab" type="button" role="tab" aria-selected="false" data-tab="models"><svg class="icon"><use href="#i-chip"/></svg>模型<span class="count" id="tab-models-count" hidden></span></button>
       <button class="tab" type="button" role="tab" aria-selected="false" data-tab="lan"><svg class="icon"><use href="#i-wifi"/></svg>局域网</button>
@@ -2127,8 +2132,6 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
 
         <section class="card as-box" id="as-autofill-box" hidden></section>
         <section class="card as-box" id="as-resources" hidden></section>
-        <section class="card as-box" id="as-notifications" hidden></section>
-        <section class="card as-box" id="as-history" hidden></section>
 
         <section class="card">
           <div class="card-head">
@@ -2193,6 +2196,14 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
             </div>
           </div>
         </section>
+      </div>
+    </div>
+
+    <!-- ============ 通知与历史 ============ -->
+    <div class="panel" data-panel="activity" role="tabpanel" hidden>
+      <div id="sync-activity-card">
+        <section class="card as-box" id="as-notifications"><div class="as-empty">加载通知中…</div></section>
+        <section class="card as-box" id="as-history"><div class="as-empty">加载同步历史中…</div></section>
       </div>
     </div>
 
@@ -3374,37 +3385,45 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
         resBox.hidden = false;
       }
     }
+    const nf = sync.notifications || {};
+    const notifItems = Array.isArray(nf.items) ? nf.items : [];
+    const notifUnread = Number(nf.unread) || 0;
+    const tabActivityCount = $("tab-activity-count");
+    if (tabActivityCount) {
+      tabActivityCount.textContent = notifUnread > 0 ? String(notifUnread) : "";
+      tabActivityCount.hidden = !(notifUnread > 0);
+    }
     const notifBox = $("as-notifications");
     if (notifBox) {
-      const nf = sync.notifications || {};
-      const items = Array.isArray(nf.items) ? nf.items : [];
-      const unread = Number(nf.unread) || 0;
-      if (!items.length) {
-        notifBox.hidden = true;
-        notifBox.innerHTML = "";
+      let html = '<h4><span class="as-box-title"><svg class="icon"><use href="#i-bell"/></svg>通知' +
+        (notifItems.length ? ' <span class="as-pill ' + (notifUnread > 0 ? "warn" : "ok") + '">' + (notifUnread > 0 ? notifUnread + " 条未读" : "全部已读") + '</span>' : '') +
+        '</span>' +
+        (notifUnread > 0 ? '<button class="btn act" type="button" id="as-notify-read-all">全部标为已读</button>' : '') + '</h4>';
+      if (!notifItems.length) {
+        html += '<div class="as-empty">暂无通知。账号连接、DNS 同步或优选巡检出现异常时会在这里提醒。</div>';
       } else {
-        let html = '<h4>通知（' + unread + ' 条未读）' +
-          (unread > 0 ? ' <button class="btn act" type="button" id="as-notify-read-all">全部标为已读</button>' : '') + '</h4>';
-        html += items.slice(0, 8).map(function (n) {
+        html += notifItems.slice(0, 8).map(function (n) {
           const lv = n.level === "error" ? "danger" : (n.level === "warn" ? "warn" : "ok");
-          return '<div class="as-row"><div><b>' + esc(n.title || "") + '</b> <span class="as-pill ' + lv + '">' + (n.read ? "已读" : "未读") + '</span>' +
+          return '<div class="as-row' + (n.read ? "" : " unread") + '"><div><b>' + esc(n.title || "") + '</b> <span class="as-pill ' + lv + '">' + (n.read ? "已读" : "未读") + '</span>' +
             '<div class="mono">' + esc(n.message || "") + (n.at ? ' · ' + esc(new Date(n.at).toLocaleString()) : '') + '</div></div>' +
             (n.read ? '' : '<div class="acts"><button class="btn act" type="button" data-as-notify-read="' + esc(n.id) + '">标为已读</button></div>') +
             '</div>';
         }).join("");
-        notifBox.innerHTML = html;
-        notifBox.hidden = false;
       }
+      notifBox.innerHTML = html;
+      notifBox.hidden = false;
     }
     const histBox = $("as-history");
     if (histBox) {
       const list = Array.isArray(sync.history) ? sync.history : [];
-      if (!list.length) {
-        histBox.hidden = true;
-        histBox.innerHTML = "";
+      const shown = list.slice(0, 8);
+      let html = '<h4><span class="as-box-title"><svg class="icon"><use href="#i-clock"/></svg>同步历史' +
+        (list.length ? ' <span class="as-pill">' + (list.length > shown.length ? '最近 ' + shown.length + ' 次 / 共 ' + list.length + ' 次' : '最近 ' + shown.length + ' 次') + '</span>' : '') +
+        '</span></h4>';
+      if (!shown.length) {
+        html += '<div class="as-empty">暂无同步历史。连接 DNS 账号并执行同步后，记录会显示在这里。</div>';
       } else {
-        let html = '<h4>同步历史（最近 ' + list.length + ' 次）</h4>';
-        html += list.slice(0, 8).map(function (h) {
+        html += shown.map(function (h) {
           const st = h.status === "synced" ? "ok" : (h.status === "conflict" || h.status === "waiting" || h.status === "blocked" ? "warn" : "danger");
           let btn = "";
           if (h.rolledBackAt) btn = '<span class="as-pill">已回滚</span>';
@@ -3415,9 +3434,9 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
             '<div class="mono">' + esc(h.trigger || "") + (h.message ? ' · ' + esc(h.message) : '') + (h.rollbackOf ? ' · 回滚自 ' + esc(h.rollbackOf) : '') + '</div></div>' +
             '<div class="acts">' + btn + '</div></div>';
         }).join("");
-        histBox.innerHTML = html;
-        histBox.hidden = false;
       }
+      histBox.innerHTML = html;
+      histBox.hidden = false;
     }
     const setChk = function (id, val) {
       const el = $(id);
@@ -4487,7 +4506,8 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
         await refresh();
       } catch (err) { toast("保存策略失败：" + String((err && err.message) || err)); }
     });
-    asCard.addEventListener("click", async function (e) {
+  }
+  const syncAreaClick = async function (e) {
       const target = e.target && e.target.closest ? e.target.closest("button") : null;
       if (!target) return;
       try {
@@ -4570,8 +4590,10 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
           return;
         }
       } catch (err) { toast("操作失败：" + String((err && err.message) || err)); }
-    });
-  }
+  };
+  if (asCard) asCard.addEventListener("click", syncAreaClick);
+  const syncActivityCard = $("sync-activity-card");
+  if (syncActivityCard) syncActivityCard.addEventListener("click", syncAreaClick);
 
   const cfgExport = $("cfgExport");
   if (cfgExport) cfgExport.onclick = function () { window.location.href = "/api/config/export"; };
