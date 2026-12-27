@@ -19,7 +19,7 @@
 
 > 徽章说明：本项目尚无 CI workflow，因此**不提供构建状态徽章**；npm 徽章取自 registry，License 徽章指向仓库根目录的 `LICENSE`（MIT）。
 
-> **当前版本 3.2.0**：在 v3.0.0 / v3.1.0 基础上，新增 **账号登录、只读自动填充与 DNS / SaaS 持续同步**（Cloudflare OAuth 2.0 + PKCE / API Token、ClouDNS API 凭据；凭据只留本机 `portal-hub-accounts.json`，**不做云端配置备份**；换电脑登录同一账号即可只读发现账号资源并自动填充本机配置；之后本地改动自动同步远端 DNS / SaaS 并巡检修复漂移）。详见 [CHANGELOG.md](CHANGELOG.md) 与设计稿 [docs/design/account-sync.md](docs/design/account-sync.md)。
+> **当前版本 3.5.0**：在 v3.2.0 / v3.3.0 / v3.4.0 基础上，账号连接与同步统一为 **API 令牌**（移除 Cloudflare OAuth 2.0 + PKCE 浏览器授权与回调；Cloudflare 使用最小权限 API Token，DNS 服务商使用 API 令牌 / 凭据；凭据只留本机 `portal-hub-accounts.json`，**不做云端配置备份**；换电脑登录同一账号即可只读发现账号资源并自动填充本机配置；之后本地改动自动同步远端 DNS / SaaS 并巡检修复漂移）。详见 [CHANGELOG.md](CHANGELOG.md) 与设计稿 [docs/design/account-sync.md](docs/design/account-sync.md)。
 
 ## 插件页面截图
 
@@ -56,7 +56,7 @@
 - **双模隧道** — 填永久域名即直接激活（不拉临时隧道）；留空则自动拉起 `cloudflared` 临时隧道并从日志轮询 `trycloudflare.com` 地址。临时隧道以 detached 模式运行，Magpie 热重载/重启不会杀掉它，下一任宿主按命令行收养，**临时地址保持稳定**。
 - **本地 cloudflared 服务管理** — 面板可查看 Windows 服务 `cloudflared` 状态、启动/停止/重启、一键修复/安装（UAC 提权），并在永久域名模式下自动维护隧道连接。
 - **防休眠保活（v3.1.0）** — 服务区一键开启「防休眠保活」：运行期间持有系统唤醒请求（Windows `SetThreadExecutionState` 同时阻止熄屏与 Modern Standby；macOS `caffeinate`；Linux `systemd-inhibit`），并在 Windows 上临时把锁屏隐藏电源项「控制台锁定显示关闭超时」（VIDEOCONLOCK）设为 0（关闭时恢复原值），锁屏后也不会熄屏待机；避免主机休眠/熄屏导致 cloudflared 隧道断连、公网请求返回 Cloudflare 530；宿主退出时自动释放，不残留孤儿进程。
-- **账号登录、自动填充与 DNS 自动同步（v3.2.0）** — 在 Hub 内登录 **Cloudflare**（OAuth 2.0 + PKCE 首选，API Token 备用）与 **ClouDNS**（API 凭据）账号后：只读发现账号下 zone、命名隧道、DNS 记录与 Cloudflare for SaaS 状态，自动填充主域名、隧道绑定、ingress、优选入口与优选 IP（换电脑各自登录同一账号即可恢复，**不保存也不拉取任何云端配置备份**）；本地是唯一事实来源，后续 `preferredIps` / 永久域名 / ingress 变更自动同步远端 DNS / SaaS，托管记录漂移自动修复，优选入口 A 集合严格替换（TTL 60，先加后删 + 回读 + DoH 校验）。**登录凭据只保存在本机 `~/.config/magpie/portal-hub-accounts.json`（0600）**，不进入插件目录、页面快照、配置导出、日志、Magpie 页面请求通道或任何云端；`ph-` 密钥、白名单、别名等纯本机配置始终不同步。
+- **账号连接、自动填充与 DNS 自动同步（v3.2.0 – v3.5.0）** — 在 Hub 内使用 **API 令牌 / API 凭据**连接账号（Cloudflare 使用最小权限 API Token；DNS 服务商支持 ClouDNS、DNSPod、阿里云 DNS、DigitalOcean）；连接后：只读发现账号下 zone、命名隧道、DNS 记录与 Cloudflare for SaaS 状态，自动填充主域名、隧道绑定、ingress、优选入口与优选 IP（换电脑各自连接同一账号即可恢复配置，**不保存也不拉取任何云端配置备份**）；本地是唯一事实来源，后续 `preferredIps` / 永久域名 / ingress 变更自动同步远端 DNS / SaaS，托管记录漂移自动修复，优选入口 A 集合严格替换（TTL 60，先加后删 + 回读 + DoH 校验）。**登录凭据只保存在本机 `~/.config/magpie/portal-hub-accounts.json`（0600）**，不进入插件目录、页面快照、配置导出、日志、Magpie 页面请求通道或任何云端；`ph-` 密钥、白名单、别名等纯本机配置始终不同步。
 - **同步完善与进阶能力（v3.3.0 / v3.4.0）** — 新增 **DNSPod**、**阿里云 DNS**、**DigitalOcean** 适配器（按服务商自动钳制最低 TTL）；支持 **同步历史回滚**（校验托管与状态后撤销新建 / 恢复旧值）；巡检发现更优 IP 时**自动刷新优选 IP 并同步**（默认关闭，15 分钟冷却 + 15% 提升阈值）；**通知中心**（应用内列表 + Magpie 宿主 toast，顶栏铃铛未读角标）；`429 / 5xx` 指数退避重试、证书 `10s → 30s → 1m → 5m` 退避轮询、`propagating` 解析生效宽限期（写入成功但 DoH 未刷新时 90 秒内不重复写）、24h 内反复被改回暂停自动修复、ClouDNS NS 委派检查（未委派时阻塞该 zone A 记录写入）、断开账号托管资源清理计划二次确认；**同步窗口与写入限速**、**按资源粒度同步策略**（自动 / 仅提示 / 暂停自动）、**多账号 / 多 zone 绑定**（面板可勾选追加新账号，设置页展示附加账号与绑定下拉）、**拓扑 / 排障文档自动生成**（`~/.cache/magpie/portal-hub-topology.md`，绝不含凭据）；首次向导支持从 Cloudflare 选择主域名与内联差异清单一键应用。
 - **Magpie 侧栏组件页面** — `magpie.page` 注册 Magpie 内置页面「鹊枢」，无需打开浏览器：小米 HyperOS 风格看板、隧道网络实时波动图表、服务启停、固定密钥、模型白名单、请求日志、局域网共享一页搞定；状态通过 `page/data.js` 快照刷新，操作通过 `magpie.options` 请求交接。
 - **隧道网络实时波动** — 插件每 5 秒探测一次 `<隧道地址>/portal-hub/health`，看板绘制延迟曲线、移动平均、渐变面积与失败点，显示当前 / 平均 / 峰值 / 抖动 / 成功率；支持 60 秒 / 5 分钟 / 15 分钟窗口与悬停提示，手动停止隧道服务后自动暂停采样。
@@ -127,7 +127,7 @@ magpie plugin update
 ## 登录、凭据与模型
 
 - **登录什么**：Portal Hub 连接本机 Magpie 网关 `127.0.0.1:3425`，通过 Cloudflare 隧道或 LAN 对外提供 OpenAI 兼容端点。v3.2.0 起，可在 Hub 的「设置 / 同步」页或本地面板额外登录 **Cloudflare** 与 **ClouDNS** 账号，用于自动填充本机配置与同步远端 DNS / SaaS（不改变 Magpie 本身的一键启用流程）。
-- **怎么登录**：Magpie 供应商卡片点「启用 Portal Hub（一键）」启用插件；Cloudflare 可经浏览器 OAuth 2.0 + PKCE（或本地面板粘贴最小权限 API Token），ClouDNS 在本地面板输入主/子账号 API 凭据。外部客户端使用面板签发的 `ph-…` 固定密钥（`Authorization: Bearer ph-…`、`x-api-key` 等均可）。
+- **怎么登录**：Magpie 供应商卡片点「启用 Portal Hub（一键）」启用插件；账号同步统一使用 API 令牌 —— Cloudflare 在本地面板粘贴最小权限 API Token，ClouDNS / DNSPod / 阿里云 DNS / DigitalOcean 在本地面板填写 API 凭据或 Token（不进行浏览器 OAuth 授权）。外部客户端使用面板签发的 `ph-…` 固定密钥（`Authorization: Bearer ph-…`、`x-api-key` 等均可）。
 - **凭据存哪**：`ph-` 密钥存放在 `~/.cache/magpie/portal-hub-keys.json`（含明文与 sha256，敏感）；Cloudflare / ClouDNS 账号登录凭据**只存在本机** `~/.config/magpie/portal-hub-accounts.json`（权限 `0600`，原子写），不上传任何云端，也不保存在 `portal-hub-config.json`、页面快照、配置导出、日志或 Magpie 页面请求载荷中。**换电脑不会复制凭据**，需各自登录同一账号后只读发现资源自动填充。
 - **有哪些模型**：插件不登记自己的模型目录；通过面板「供应商列表」勾选 Magpie 已有模型，作为白名单对外中转。列表显示完整 `provider/model` ID。
 
@@ -146,7 +146,7 @@ magpie plugin update
 - **沙箱机制**：Magpie 注入 `_magpie/bridge.js`，页面 CSP 不允许访问网络（`connect-src 'none'`），所以不能直接 fetch 面板 API。插件每 5 秒把当前状态写成 `page/data.js`（`globalThis.PORTAL_HUB = {...}`），页面定时重载该快照；点击操作时通过 `magpie.options.set({ ...saved, request: { id, action, at, ... } })` 写入请求，Magpie 重载插件后由 `PortalHubPlugin` 处理并写回执。
 - **界面风格**：采用小米 HyperOS / MIUI 视觉规范——橙色主色与渐变按钮、28px 圆角卡片、Hero 状态概览与边缘连接环（`n/4`）、4 个指标卡、分段胶囊页签与通知横幅；自动跟随 Magpie 的深浅主题 token。
 - **页签**：看板（隧道地址 / 永久域名 / Gradio 模式 / 指标卡 / 网络波动图 / 服务启停 / 摘要 / 同步摘要卡 / 最近请求）、**同步**（状态 Hero 与拓扑、账号与自动填充状态、托管资源与解析同步、规则摘要、同步历史）、服务（cloudflared 状态、启动/停止/重启/修复、自动维护）、密钥（签发 / 查看 / 重命名 / 重新生成 / 删除）、模型（白名单勾选、筛选、强制开关、保存、刷新）、日志（最近 100 条、清空）、局域网（开关、地址/加入链接、掩码密钥、查看/重置）、**设置**（账号与登录、同步规则、自动填充规则；标题栏右上角盾牌图标按钮弹出「本地凭据与同步边界」与「仅留本机（不同步）」弹窗，不在页面平铺这两张卡片）。
-- **账号与自动同步（v3.2.0 / v3.3.0）**：页面里的「登录账号」只触发服务端打开系统浏览器（Cloudflare OAuth）或本地面板（Token / API 凭据），**页面本身不出现密码 / Token 输入框**，`page.mjs` 的同步类动作会拒绝任何凭据字段并丢弃未知字段；快照只包含脱敏账号摘要与同步状态。支持只读发现预览（展示来源证据与逐项选择「采用发现值 / 保留本机」，默认保留本机不同值）、首次冲突确认接管、单资源修复 / 释放 / 按资源策略（自动 / 仅提示 / 暂停自动）、账号重连 / 断开、同步历史回滚、同步通知（顶栏铃铛）、拓扑 / 排障文档弹窗、4 步首次连接向导、同步窗口 / 写入限速 / 多账号与多 Zone 绑定设置。云端与配置导出口径均**不包含登录凭据**，且**不做云端配置备份**。
+- **账号与自动同步（v3.2.0 – v3.5.0）**：页面里的「登录 / 连接账号」只触发服务端打开本机独立面板（API 令牌 / 凭据只在面板输入），**页面本身不出现密码 / Token 输入框**，`page.mjs` 的同步类动作会拒绝任何凭据字段并丢弃未知字段；快照只包含脱敏账号摘要与同步状态。支持只读发现预览（展示来源证据与逐项选择「采用发现值 / 保留本机」，默认保留本机不同值）、首次冲突确认接管、单资源修复 / 释放 / 按资源策略（自动 / 仅提示 / 暂停自动）、账号重连 / 断开、同步历史回滚、同步通知（顶栏铃铛）、拓扑 / 排障文档弹窗、4 步首次连接向导、同步窗口 / 写入限速 / 多账号与多 Zone 绑定设置。云端与配置导出口径均**不包含登录凭据**，且**不做云端配置备份**。
 - **隧道网络实时波动**：后台每 5 秒探测一次 `<隧道地址>/portal-hub/health`（成功以 HTTP 200 判定），记录延迟、状态与时间，保留最近 180 个样本并持久化到 `~/.cache/magpie/portal-hub-net.json`；快照 `net` 字段提供样本、采样间隔、来源、暂停状态与统计（当前 / 平均 / 峰值 / 抖动 / 成功率）。看板图表绘制延迟曲线、移动平均、渐变面积与失败点，支持 60 秒 / 5 分钟 / 15 分钟窗口和悬停提示；手动停止隧道服务后自动暂停采样；探测成功时同步隧道在线状态，避免热重载后的离线误报。
 - **看板服务启停**：`cloudflared 服务` 指标卡内提供「启动 / 停止」按钮，快捷操作区提供通栏服务启停磁贴；沿用确认弹窗与 UAC 提权流程，服务页保留完整的启动 / 停止 / 重启 / 修复磁贴与自动维护开关。
 - **临时明文**：创建/重新生成/查看密钥、重置/查看 LAN 网关密钥的明文只保存在插件进程内存中，合并到快照里最多 60 秒，不写入 `portal-hub-page-state.json`；过期后自动消失。
@@ -158,11 +158,11 @@ magpie plugin update
 
 面板采用 Magpie 风格的配色与排版（960px 宽、1px 细线卡片），支持**浅色 / 深色主题**（右上角太阳 / 月亮按钮切换，选择保存在浏览器本地）。按以下顺序组织模块（v3.2.0 新增「账号与自动同步」卡片）：
 
-> **账号与自动同步（v3.2.0 / v3.3.0，本地面板专用凭据表单）**
-> - Cloudflare 登录支持「使用浏览器登录 Cloudflare（OAuth 2.0 + PKCE）」与最小权限 API Token；DNS 账号支持 ClouDNS（主账号 / 子账号 API 凭据）、DNSPod（API Token `ID,Token`）、阿里云 DNS（RAM AccessKey）与 DigitalOcean（Personal Access Token）。**密码 / Token 表单只在独立面板（或浏览器 OAuth 页面）出现**，保存前先调用服务商 API 校验，凭据仅写入本机 `~/.config/magpie/portal-hub-accounts.json`（0600）。
+> **账号与自动同步（v3.5.0，本地面板专用凭据表单）**
+> - 账号统一使用 **API 令牌 / API 凭据**连接：Cloudflare 使用最小权限 API Token（`/user/tokens/verify` 校验），DNS 账号支持 ClouDNS（主账号 / 子账号 API 凭据）、DNSPod（API Token `ID,Token`）、阿里云 DNS（RAM AccessKey）与 DigitalOcean（Personal Access Token）。**密码 / Token 表单只在独立面板出现**（不提供浏览器 OAuth 授权），保存前先调用服务商 API 校验，凭据仅写入本机 `~/.config/magpie/portal-hub-accounts.json`（0600）。
 > - 登录后自动只读发现账号资源（zone / 隧道 / DNS / SaaS），展示可填充差异与证据（含 ClouDNS NS 委派检查）；点击「填充本机配置并同步」后写入本机并触发对账。
 > - 显示托管资源（含按资源策略下拉）、当前同步计划、通知列表、同步历史（可回滚）、拓扑 / 排障文档导出与规则（总开关、仅提示模式、巡检间隔、同步范围、自动刷新优选 IP、同步窗口、写入限速、自动填充规则）。支持重新校验 / 断开账号（可选托管资源清理计划 + 二次确认）、勾选「连接时追加为新账号」支持多账号与单资源修复 / 释放。
-> - 新增 API：`GET /api/accounts`、`POST /api/accounts/connect/start`、`POST /api/accounts/connect/credentials`、`POST /api/accounts/:id/reconnect`、`DELETE /api/accounts/:id`、`GET /oauth/cloudflare/callback`、`GET /api/sync/state`、`GET /api/sync/history`、`POST /api/sync/{discover,autofill,preview,apply,run,config,resource,rollback}`、`GET /api/sync/notifications`、`POST /api/sync/notifications/read`、`GET /api/sync/topology`。账号/同步接口校验 `Host` 仅回环，写请求要求同源 `Origin` 或 `X-Portal-Hub: 1`，响应 `Cache-Control: no-store`。
+> - 新增 API：`GET /api/accounts`、`POST /api/accounts/connect/credentials`、`POST /api/accounts/:id/reconnect`、`DELETE /api/accounts/:id`、`GET /api/sync/state`、`GET /api/sync/history`、`POST /api/sync/{discover,autofill,preview,apply,run,config,resource,rollback}`、`GET /api/sync/notifications`、`POST /api/sync/notifications/read`、`GET /api/sync/topology`。账号/同步接口校验 `Host` 仅回环，写请求要求同源 `Origin` 或 `X-Portal-Hub: 1`，响应 `Cache-Control: no-store`。
 
 ### ① 隧道
 
@@ -316,8 +316,6 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 | `PORTAL_HUB_SYNC_TICK_MS` | `30000` | 调度器检查巡检间隔的节拍（ms，最小 1000） |
 | `PORTAL_HUB_SYNC_INTERVAL_MS` | （取配置 `intervalSec`） | 强制覆盖定时巡检间隔（测试 / 高级用） |
 | `PORTAL_HUB_SYNC_DEBOUNCE_MS` | `1500` | 本地配置变更后去抖同步延迟（ms，最小 10） |
-| `PORTAL_HUB_CF_OAUTH_CLIENT_ID` | — | Cloudflare OAuth 2.0 + PKCE 公共客户端 ID；未设置时自动回退到本地面板 API Token 登录 |
-| `PORTAL_HUB_CF_OAUTH_AUTHORIZE_URL` / `TOKEN_URL` / `REDIRECT_URI` / `SCOPE` | Cloudflare OAuth 端点 / 回环回调 / `offline_access` | 覆盖 Cloudflare OAuth 端点与回调参数（测试 / 私有客户端） |
 | `PORTAL_HUB_CF_API_BASE` / `PORTAL_HUB_CLOUDNS_API_BASE` | 官方 API 地址 | 覆盖 Cloudflare / ClouDNS API Base（测试 / 代理） |
 | `PORTAL_HUB_DNSPOD_API_BASE` / `PORTAL_HUB_ALIYUN_DNS_API_BASE` / `PORTAL_HUB_DIGITALOCEAN_API_BASE` | 官方 API 地址 | 覆盖 DNSPod / 阿里云 DNS / DigitalOcean DNS API Base（测试 / 代理） |
 | `PORTAL_HUB_SYNC_NOTIFICATIONS` | `~/.cache/magpie/portal-hub-sync-notifications.json` | 同步通知本机存储路径（无凭据） |
@@ -402,7 +400,7 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 - 密钥图标上传、复制当前 LAN 网关密钥需要打开独立面板（页面提供「打开独立面板」按钮）；二维码与接入片段已内置到 Magpie 组件页面。
 - 一键安装支持 Windows（x64）与 Linux（x64 / arm64）；**Windows ARM64 与 macOS 暂不支持一键安装**，请手动安装 cloudflared。
 - **Gradio 实验隧道**：地址随机、约1周失效、依赖 Gradio/HF 公共中继，可能被限流（HTTP 503）；首次使用会尝试从 Gradio CDN 下载 `frpc`（可用 `PORTAL_HUB_FRPC_BIN` 指定已有文件）。
-- **账号自动同步（P0 范围与后续计划）**：Cloudflare OAuth 2.0 + PKCE 需要配置公共客户端 `PORTAL_HUB_CF_OAUTH_CLIENT_ID`（未配置时自动回退到本地面板 API Token 登录）；DNS 服务商 P0 支持 ClouDNS 与同账号 Cloudflare DNS；`/api/sync/rollback`、DNSPod / 阿里云 DNS、桌面通知与云证书轮询退避调度属于 P1，当前未启用；首次遇到未托管同名不同值记录（含同名 CNAME 与 A 冲突）必须勾选确认接管，托管删除同样需确认。
+- **账号自动同步**：同步统一使用 API 令牌（Cloudflare API Token、DNS 服务商 API 凭据 / Token），不提供浏览器 OAuth 授权；DNS 服务商支持 ClouDNS、DNSPod、阿里云 DNS、DigitalOcean 与同账号 Cloudflare DNS；首次遇到未托管同名不同值记录（含同名 CNAME 与 A 冲突）必须勾选确认接管，托管删除同样需确认。
 - **远端写入校验**：优选 A 集合替换采用「先加后删」并在写入后回读 API + 公共 DoH 校验（可用 `PORTAL_HUB_SYNC_DOH=0` 关闭 DoH）；Cloudflare for SaaS 采用两阶段（先写验证 TXT / 临时 CNAME 并等待证书 `active`，active 后删除临时 CNAME 再切 A 记录），证书非 active 期间不会写入 A 记录。
 
 ## 故障排查
@@ -431,7 +429,7 @@ tunnel.mjs     隧道看护：双模启动、进程收养、健康探测、退�
 cfservice.mjs  本地 cloudflared Windows 服务管理：状态、启停、修复、自动维护
 control.mjs    共享控制编排：永久域名 / 隧道模式 / 立即探测 / 账号与同步控制桥
 page.mjs       Magpie 页面控制器：page/data.js 快照 + options 请求处理（含 sync-* 动作校验）
-accounts.mjs   账号中心：本机凭据文件（0600）、脱敏视图、OAuth 2.0 PKCE 会话
+accounts.mjs   账号中心：本机凭据文件（0600）、脱敏视图、账号与同步状态汇总
 providers/     Cloudflare（DNS / Tunnel / SaaS）、ClouDNS、DNSPod、阿里云 DNS、DigitalOcean 适配器及注册表
 discover.mjs   账号资源只读发现与自动填充推导 / 差异 / 选择性写入
 sync.mjs       DNS / SaaS 同步引擎：期望状态、计划、两阶段 SaaS、先加后删 A 集合、回读 + DoH、台账 / 历史 / 回滚、通知、退避、窗口与限速、资源策略
@@ -441,7 +439,7 @@ keys.mjs       固定密钥：签发 / 重新生成 / 掩码 / 校验
 models.mjs     模型扫描（带徽标）+ 白名单校验 + 原生开关叠加 + syncConfig 归一化
 requests.mjs   请求日志 JSONL + Agent 图标 / 重命名
 lan.mjs        局域网共享读写
-panel.mjs      本地 Web 面板（页面 + /api/* 路由 + OAuth 回调）
+panel.mjs      本地 Web 面板（页面 + /api/* 路由）
 page/          Magpie 组件页面（index.html / style.css / requests.js / app.js / icon.svg）
 docs/design/   账号自动同步设计稿与交互界面稿
 assets/        portal-hub.png（图标）、page-*.png（页面截图）、qrcode.js（MIT，二维码生成）
@@ -525,7 +523,7 @@ node --input-type=module -e "import('./index.mjs').then(m => console.log(Object.
 
 It ships a built-in Magpie page **鹊枢** in a Xiaomi HyperOS-inspired style — with a live tunnel latency chart (5-second health probes, 60s / 5m / 15m windows, moving average and failure points), start/stop controls for the local `cloudflared` service on the dashboard, fixed-key management, model allowlist, request logs and LAN sharing — plus a local web panel on `127.0.0.1:3455` (fallback `3456`) for QR codes, key icons and advanced settings.
 
-Since **v3.2.0**, you can also sign in to **Cloudflare** (OAuth 2.0 + PKCE or a least-privilege API token) and **ClouDNS** (API credentials) inside the plugin's Sync / Settings tabs or local panel. Account credentials are stored **only** in local `~/.config/magpie/portal-hub-accounts.json` (0600) — never uploaded, never synced to any cloud config backup. After sign-in, Portal Hub performs read-only discovery of existing Cloudflare zones, tunnels, DNS records and SaaS state to auto-fill local settings (so another computer only needs to sign in to the same accounts), then continuously reconciles local desired state with ClouDNS / Cloudflare DNS / Cloudflare for SaaS (strict A-record set replacement with add-before-delete, readback + DoH verification, drift repair, and explicit first-time confirmation before adopting unmanaged conflicting records). `ph-` keys, model allowlists and aliases stay local-only.
+Since **v3.5.0**, you can also connect **Cloudflare** (a least-privilege API token) and DNS providers (ClouDNS / DNSPod / Aliyun DNS / DigitalOcean API credentials or tokens) inside the plugin's Sync / Settings tabs or local panel. Account credentials are stored **only** in local `~/.config/magpie/portal-hub-accounts.json` (0600) — never uploaded, never synced to any cloud config backup. After connecting, Portal Hub performs read-only discovery of existing Cloudflare zones, tunnels, DNS records and SaaS state to auto-fill local settings (so another computer only needs to connect the same accounts), then continuously reconciles local desired state with ClouDNS / Cloudflare DNS / Cloudflare for SaaS (strict A-record set replacement with add-before-delete, readback + DoH verification, drift repair, and explicit first-time confirmation before adopting unmanaged conflicting records). `ph-` keys, model allowlists and aliases stay local-only.
 
 **Quick start:** install with `magpie plugin add magpie-portal-hub` (or `github:smrsmr/magpie-portal-hub`), enable *鹊枢* in Magpie, open the built-in page or local panel, then use `<tunnel>/v1` plus a `ph-…` key in any OpenAI-compatible client. The key is shown **once** — copy it before closing the dialog.
 

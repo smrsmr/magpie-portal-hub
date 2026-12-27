@@ -567,20 +567,10 @@ export async function connectAccountCredentialsNow(payload = {}, opts = {}) {
   let label = String(payload.label || "").trim();
 
   if (provider === "cloudflare") {
-    if (payload.token) {
-      credentials = { authType: "token", token: String(payload.token).trim() };
-      authType = "token";
-    } else if (payload.accessToken) {
-      credentials = {
-        authType: "oauth",
-        accessToken: String(payload.accessToken).trim(),
-        refreshToken: payload.refreshToken ? String(payload.refreshToken) : "",
-        expiresAt: payload.expiresAt || null,
-      };
-      authType = "oauth";
-    } else {
-      return { ok: false, error: "请提供 Cloudflare API Token" };
-    }
+    const token = String(payload.token || "").trim();
+    if (!token) return { ok: false, error: "请提供 Cloudflare API Token" };
+    credentials = { token };
+    authType = "token";
     if (!label) label = "Cloudflare 账号";
   } else if (provider === "clouddns") {
     if (payload.subAuthId && payload.subAuthPassword) {
@@ -621,7 +611,7 @@ export async function connectAccountCredentialsNow(payload = {}, opts = {}) {
     authType = "api";
     if (!label) label = `${accessKeyId.slice(0, 4)}***`;
   } else {
-    const token = String(payload.token || payload.accessToken || "").trim();
+    const token = String(payload.token || "").trim();
     if (!token) return { ok: false, error: "请提供 DigitalOcean Personal Access Token" };
     credentials = { token };
     authType = "token";
@@ -681,61 +671,6 @@ export async function connectAccountCredentialsNow(payload = {}, opts = {}) {
   }
 
   return { ok: true, account, discovered: discovered ? sanitizeDiscovery(discovered) : null };
-}
-
-export function startAccountConnectNow(provider, mode, opts = {}) {
-  if (provider !== "cloudflare") return { ok: false, needsCredentials: true, provider };
-  if (mode && mode !== "oauth") return { ok: false, needsCredentials: true, provider };
-  const session = accounts.createOAuthSession("cloudflare", {
-    panelPort: opts.panelPort,
-    clientId: opts.clientId,
-    authorizeUrl: opts.authorizeUrl,
-    tokenUrl: opts.tokenUrl,
-    redirectUri: opts.redirectUri,
-  });
-  if (!session.configured) {
-    return { ok: false, needsCredentials: true, configured: false, error: "未配置 Cloudflare OAuth 客户端，请使用 API Token 连接" };
-  }
-  return { ok: true, mode: "oauth", configured: true, authorizeUrl: session.authorizeUrl, state: session.state };
-}
-
-export async function handleOAuthCallbackNow(provider = "cloudflare", params = {}, opts = {}) {
-  const session = accounts.consumeOAuthSession(params.state);
-  if (!session) return { ok: false, error: "OAuth state 无效或已过期" };
-  if (params.error) return { ok: false, error: String(params.error_description || params.error) };
-  if (!params.code) return { ok: false, error: "缺少授权码 code" };
-  const fetchImpl = typeof opts.fetchImpl === "function" ? opts.fetchImpl : globalThis.fetch;
-  if (typeof fetchImpl !== "function") return { ok: false, error: "当前环境不支持 fetch" };
-  const body = new URLSearchParams({
-    grant_type: "authorization_code",
-    code: String(params.code),
-    redirect_uri: session.redirectUri,
-    client_id: session.clientId,
-    code_verifier: session.verifier,
-  });
-  let tokenJson = null;
-  try {
-    const res = await fetchImpl(session.tokenUrl, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-      body: body.toString(),
-    });
-    const text = await res.text();
-    try { tokenJson = text ? JSON.parse(text) : null; } catch {}
-    if (!res.ok || !tokenJson?.access_token) {
-      return { ok: false, error: tokenJson?.error_description || tokenJson?.error || "OAuth 换取 Token 失败" };
-    }
-  } catch (e) {
-    return { ok: false, error: String(e?.message || e) };
-  }
-  const expiresAt = tokenJson.expires_in ? new Date(Date.now() + Number(tokenJson.expires_in) * 1000).toISOString() : null;
-  return connectAccountCredentialsNow({
-    provider: "cloudflare",
-    accessToken: tokenJson.access_token,
-    refreshToken: tokenJson.refresh_token || "",
-    expiresAt,
-    label: "Cloudflare 账号",
-  }, { ...opts, fetchImpl });
 }
 
 export async function reconnectAccountNow(accountId, opts = {}) {

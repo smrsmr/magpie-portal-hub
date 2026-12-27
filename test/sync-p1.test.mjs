@@ -20,7 +20,6 @@ process.env.PORTAL_HUB_SYNC_DOH = "0";
 process.env.PORTAL_HUB_SYNC_FILE = join(tempHome, ".cache", "magpie", "portal-hub-sync.json");
 process.env.PORTAL_HUB_SYNC_HISTORY = join(tempHome, ".cache", "magpie", "portal-hub-sync-history.jsonl");
 process.env.PORTAL_HUB_SYNC_NOTIFICATIONS = join(tempHome, ".cache", "magpie", "portal-hub-sync-notifications.json");
-process.env.PORTAL_HUB_CF_OAUTH_CLIENT_ID = "test-cf-client-id";
 
 mkdirSync(join(tempHome, ".cache", "magpie"), { recursive: true });
 mkdirSync(join(tempHome, ".cloudflared"), { recursive: true });

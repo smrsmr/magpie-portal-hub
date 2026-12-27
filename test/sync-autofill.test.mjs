@@ -19,9 +19,6 @@ process.env.PORTAL_HUB_GATEWAY_PORT = "3425";
 process.env.PORTAL_HUB_SYNC_DOH = "0";
 process.env.PORTAL_HUB_SYNC_FILE = join(tempHome, ".cache", "magpie", "portal-hub-sync.json");
 process.env.PORTAL_HUB_SYNC_HISTORY = join(tempHome, ".cache", "magpie", "portal-hub-sync-history.jsonl");
-process.env.PORTAL_HUB_CF_OAUTH_CLIENT_ID = "test-cf-client-id";
-process.env.PORTAL_HUB_CF_OAUTH_AUTHORIZE_URL = "https://dash.cloudflare.com/oauth2/auth";
-process.env.PORTAL_HUB_CF_OAUTH_TOKEN_URL = "https://dash.cloudflare.com/oauth2/token";
 process.env.PORTAL_HUB_CF_API_BASE = "https://cf.test/api";
 process.env.PORTAL_HUB_CLOUDNS_API_BASE = "https://clouddns.test";
 
@@ -299,86 +296,54 @@ test("accounts store keeps credentials only in local 0600 JSON file and sanitize
   accounts.clearAccounts();
 });
 
-// ---------- 2. Cloudflare OAuth 2.0 + PKCE ----------
+// ---------- 2. Cloudflare API Token 连接 （同步统一使用 API 令牌，无 OAuth 流程） ----------
 
-test("Cloudflare OAuth 2.0 PKCE starts authorization, exchanges code server-side, and is one-time", async () => {
+test("Cloudflare connects with API token only: verifies token, lists zones, stores masked account; no OAuth flow remains", async () => {
   accounts.clearAccounts();
-  const started = control.startAccountConnectNow("cloudflare", "oauth", { panelPort: 3455 });
-  assert.equal(started.ok, true);
-  assert.equal(started.configured, true);
-  const authUrl = new URL(started.authorizeUrl);
-  assert.equal(authUrl.searchParams.get("response_type"), "code");
-  assert.equal(authUrl.searchParams.get("client_id"), "test-cf-client-id");
-  assert.equal(authUrl.searchParams.get("code_challenge_method"), "S256");
-  assert.ok(authUrl.searchParams.get("code_challenge"));
-  assert.equal(authUrl.searchParams.get("state"), started.state);
-  assert.equal(authUrl.searchParams.get("redirect_uri"), "http://127.0.0.1:3455/oauth/cloudflare/callback");
+  assert.equal(typeof control.startAccountConnectNow, "undefined");
+  assert.equal(typeof control.handleOAuthCallbackNow, "undefined");
+  assert.equal(typeof accounts.createOAuthSession, "undefined");
+  assert.equal(typeof accounts.consumeOAuthSession, "undefined");
+  assert.equal(accounts.getAccountsOverview().oauth, undefined);
 
-  const session = accounts.consumeOAuthSession(started.state);
-  assert.ok(session && session.verifier && session.verifier.length >= 40);
-  assert.equal(accounts.consumeOAuthSession(started.state), null, "state is single-use");
-
-  // 重新发起一次用于回调交换
-  const started2 = control.startAccountConnectNow("cloudflare", "oauth", { panelPort: 3455 });
-  let tokenBody = null;
+  const requests = [];
   const fakeFetch = async (url, init = {}) => {
-    const u = String(url);
-    if (u === "https://dash.cloudflare.com/oauth2/token") {
-      tokenBody = new URLSearchParams(String(init.body || ""));
-      return jsonRes(200, { access_token: "oauth-access-token-xyz", refresh_token: "oauth-refresh-xyz", expires_in: 3600 });
+    const u = new URL(String(url));
+    requests.push({ path: u.pathname, method: init.method || "GET", auth: (init.headers || {}).authorization || "" });
+    if (u.pathname.endsWith("/user/tokens/verify")) {
+      return jsonRes(200, { success: true, result: { status: "active" } });
     }
-    if (u.startsWith("https://cf.test/api/zones")) {
-      return jsonRes(200, { success: true, result: [{ id: "z1", name: "tigerflying.top", status: "active" }], result_info: { total_pages: 1 } });
-    }
-    if (u.startsWith("https://cf.test/api/accounts")) {
-      return jsonRes(200, { success: true, result: [{ id: "acc1", name: "Tiger" }] });
-    }
-    if (u.includes("/cfd_tunnel")) {
-      return jsonRes(200, { success: true, result: [{ id: "8f3c2a1b-1111-2222-3333-abcdefabcdef", name: "portal-hub" }] });
-    }
-    if (u.includes("/dns_records")) {
+    if (u.pathname.endsWith("/zones")) {
       return jsonRes(200, {
         success: true,
-        result: [
-          { id: "r1", name: "gw.tigerflying.top", type: "CNAME", content: "8f3c2a1b-1111-2222-3333-abcdefabcdef.cfargotunnel.com", proxied: true },
-        ],
+        result: [{ id: "z1", name: "tigerflying.top", status: "active" }],
         result_info: { total_pages: 1 },
       });
     }
     return jsonRes(404, { success: false, errors: [{ code: 404, message: "not found" }] });
   };
 
-  const cb = await control.handleOAuthCallbackNow("cloudflare", { code: "auth-code-1", state: started2.state }, { fetchImpl: fakeFetch });
-  assert.equal(cb.ok, true);
-  assert.ok(tokenBody);
-  assert.equal(tokenBody.get("grant_type"), "authorization_code");
-  assert.equal(tokenBody.get("code"), "auth-code-1");
-  assert.equal(tokenBody.get("client_id"), "test-cf-client-id");
-  assert.ok(tokenBody.get("code_verifier"));
-  assert.ok(tokenBody.get("redirect_uri").endsWith("/oauth/cloudflare/callback"));
+  const missing = await control.connectAccountCredentialsNow({ provider: "cloudflare" }, { fetchImpl: fakeFetch, autoDiscover: false });
+  assert.equal(missing.ok, false);
+  assert.match(missing.error, /API Token/);
+
+  const res = await control.connectAccountCredentialsNow(
+    { provider: "cloudflare", token: "cf-token-xyz", label: "主账号" },
+    { fetchImpl: fakeFetch, autoDiscover: false }
+  );
+  assert.equal(res.ok, true);
+  assert.ok(requests[0].path.endsWith("/user/tokens/verify"));
+  assert.equal(requests[0].auth, "Bearer cf-token-xyz");
+  assert.ok(requests.some((r) => r.path.endsWith("/zones") && r.auth === "Bearer cf-token-xyz"));
 
   const raw = accounts.getCloudflareAccountRaw();
   assert.ok(raw);
-  assert.equal(raw.authType, "oauth");
-  assert.equal(raw.credentials.accessToken, "oauth-access-token-xyz");
+  assert.equal(raw.authType, "token");
+  assert.equal(raw.credentials.token, "cf-token-xyz");
+  assert.equal(raw.credentials.accessToken, undefined);
   assert.equal(raw.status, "connected");
   assert.ok(raw.zones.some((z) => z.name === "tigerflying.top"));
-  assert.equal(JSON.stringify(accounts.listAccountsPublic()).includes("oauth-access-token-xyz"), false);
-
-  const replay = await control.handleOAuthCallbackNow("cloudflare", { code: "auth-code-1", state: started2.state }, { fetchImpl: fakeFetch });
-  assert.equal(replay.ok, false);
-  assert.match(replay.error, /state/);
-
-  // 未配置 OAuth 客户端时回退标记
-  const oldClientId = process.env.PORTAL_HUB_CF_OAUTH_CLIENT_ID;
-  delete process.env.PORTAL_HUB_CF_OAUTH_CLIENT_ID;
-  try {
-    const noClient = control.startAccountConnectNow("cloudflare", "oauth");
-    assert.equal(noClient.ok, false);
-    assert.equal(noClient.needsCredentials, true);
-  } finally {
-    process.env.PORTAL_HUB_CF_OAUTH_CLIENT_ID = oldClientId;
-  }
+  assert.equal(JSON.stringify(accounts.listAccountsPublic()).includes("cf-token-xyz"), false);
   accounts.clearAccounts();
 });
 
@@ -1080,7 +1045,7 @@ test("page request validation accepts sync actions and rejects credential fields
   }, now);
   assert.equal(withNestedPass.ok, false);
 
-  const badProvider = page.validatePageRequest({ id: "req_sync_bad_0003", action: "sync-connect", at: now, provider: "godaddy", mode: "oauth" }, now);
+  const badProvider = page.validatePageRequest({ id: "req_sync_bad_0003", action: "sync-connect", at: now, provider: "godaddy", mode: "token" }, now);
   assert.equal(badProvider.ok, false);
   const badPlan = page.validatePageRequest({ id: "req_sync_bad_0004", action: "sync-apply", at: now, planId: "hack;rm" }, now);
   assert.equal(badPlan.ok, false);
@@ -1158,6 +1123,18 @@ test("page actions persist sync config, release ledger resource, and never persi
   assert.equal(r4.action, "sync-connect");
   assert.match(r4.message, /面板|凭据/);
   assert.equal(r4.token, undefined);
+
+  // 5) Cloudflare sync-connect 统一为 API Token 引导：只打开本地面板，绝不发起 OAuth
+  const r5 = await page.handlePageRequest({
+    id: "req_sync_conn_002",
+    action: "sync-connect",
+    at: Date.now(),
+    provider: "cloudflare",
+    mode: "token",
+  });
+  assert.equal(r5.action, "sync-connect");
+  assert.match(r5.message, /API Token/);
+  assert.equal(r5.token, undefined);
 });
 
 test("page bundle wires sync & settings tabs, shield modal and new actions; no cloud config sync references", () => {
@@ -1189,6 +1166,12 @@ test("page bundle wires sync & settings tabs, shield modal and new actions; no c
   assert.match(appSrc, /openSyncPlanModal/);
   assert.match(appSrc, /不保存云端配置备份|不保存云端备份/);
   assert.ok(!/configDoc/.test(appSrc), "Magpie page must not reference cloud configDoc");
+  assert.ok(!/OAuth/i.test(appSrc), "Magpie page must not expose OAuth sync login");
+  assert.match(appSrc, /打开本地面板填写 API Token/);
+  const panelSrc = readFileSync(new URL("../panel.mjs", import.meta.url), "utf8");
+  assert.ok(!/OAuth/i.test(panelSrc), "panel must not expose OAuth sync login");
+  assert.ok(!/as-cf-oauth/.test(panelSrc));
+  assert.match(panelSrc, /as-cf-token/);
 
   // 设置页不再单独平铺两张边界卡片，而是由标题栏图标弹窗承载
   const settingsFnIdx = appSrc.indexOf("function renderSettings");

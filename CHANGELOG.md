@@ -1,5 +1,14 @@
 # 更新记录
 
+## 3.5.0 — 2026-12-27
+
+**同步连接简化为 API 令牌（移除 Cloudflare OAuth 2.0 + PKCE）**
+
+- **统一使用 API 令牌**：Cloudflare 连接改为仅使用最小权限 API Token（`/user/tokens/verify` 校验 + Bearer 认证），不再提供浏览器 OAuth 2.0 + PKCE 授权；移除后端 OAuth 会话 / 回调 / token 交换（`accounts.mjs` 的 `createOAuthSession` / `consumeOAuthSession` / `oauthConfig`、`control.mjs` 的 `startAccountConnectNow` / `handleOAuthCallbackNow`、`providers/cloudflare.mjs` 的 OAuth 分支）；`getAccountsOverview()` 不再返回 `oauth` 字段。
+- **移除 OAuth 路由与环境变量**：删除 `POST /api/accounts/connect/start`、`GET /oauth/cloudflare/callback` 与 `PORTAL_HUB_CF_OAUTH_*`；本地面板「账号与自动同步」卡片只保留 Cloudflare API Token 输入框与「连接 Cloudflare」按钮。
+- **页面与文案**：页面「登录 Cloudflare」弹窗与首次连接向导不再出现 OAuth 按钮 / `PORTAL_HUB_CF_OAUTH_CLIENT_ID` 说明，统一为「打开本地面板填写 API Token」；`sync-connect` 动作始终只打开本地面板并提示填写对应 API Token / API 凭据（页面本身仍不收集凭据）；「本地凭据与同步边界」弹窗与「仅留本机」标签更新为 API 令牌说明（不再出现 OAuth 2.0 + PKCE）。
+- **测试与文档**：`test/sync-autofill.test.mjs` 的 OAuth 用例替换为「Cloudflare 仅 API Token 连接」用例（校验 `/user/tokens/verify`、Bearer 头、脱敏存储、OAuth 相关导出已移除），新增页面 / 面板不含 OAuth 登录的静态断言；`npm test` 共 121 项全部通过；版本升至 `3.5.0`。
+
 ## 3.4.0 — 2026-12-27
 
 **同步边界补齐（propagating 宽限期 / NS 委派保护）与多账号 / 向导体验完善**

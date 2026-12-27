@@ -720,8 +720,8 @@
       ul.append(li);
     };
     addItem("登录凭据只保存在本机 ", el("code", null, "~/.config/magpie/portal-hub-accounts.json"), "（权限 0600），不进入插件目录、页面快照、配置导出、日志或任何云端存储。");
-    addItem("换电脑不会复制凭据：另一台电脑各自登录账号，只读发现账号现有资源并自动填充本机配置；不保存也不拉取任何云端配置备份。");
-    addItem("Cloudflare 使用 OAuth 2.0 + PKCE（首选）或最小权限 API Token；DNS 账号（ClouDNS / DNSPod / 阿里云 DNS / DigitalOcean）使用本地面板输入的 API 凭据。");
+    addItem("换电脑不会复制凭据：另一台电脑各自用 API 令牌连接账号，只读发现账号现有资源并自动填充本机配置；不保存也不拉取任何云端配置备份。");
+    addItem("Cloudflare 与 DNS 账号（ClouDNS / DNSPod / 阿里云 DNS / DigitalOcean）均使用本机填写的 API 令牌 / API 凭据连接，不进行浏览器授权。");
     addItem("机器专属项（端口、路径、服务状态、日志、测速样本、ph- 密钥等）不参与同步，始终保留在本机。");
     sec1.append(ul);
     box.append(sec1);
@@ -733,7 +733,7 @@
     sec2.append(el("p", "hint", "以下内容不会上传，也不会同步到其它电脑："));
     const chips = el("div", "sec-chips");
     [
-      "登录凭据 / OAuth token",
+      "登录凭据 / API 令牌",
       "端口与安装路径",
       "cloudflared 路径",
       "服务运行态 / 电源设置",
@@ -751,7 +751,6 @@
 
   function openConnectModal(provider) {
     const s = state.snapshot || {};
-    const accounts = s.accounts || {};
     const locked = requests.status().locked;
     if (provider !== "cloudflare") {
       const prov = DNS_PROVIDER_META[provider] ? provider : "clouddns";
@@ -780,34 +779,27 @@
       });
       return;
     }
-    const oauthConfigured = !!(accounts.oauth && accounts.oauth.cloudflare && accounts.oauth.cloudflare.configured);
-    openSyncModal("登录 Cloudflare 账号", (body) => {
-      body.append(el("p", "modal-lead", "登录 Cloudflare 账号后，将只读读取 zone、命名隧道、DNS 记录与 Cloudflare for SaaS 状态，用于自动填充本机配置并同步主域名 / ingress / 优选入口解析。"));
+    openSyncModal("登录 Cloudflare 账号（API Token）", (body) => {
+      body.append(el("p", "modal-lead", "使用 Cloudflare API Token 连接账号后，将只读读取 zone、命名隧道、DNS 记录与 Cloudflare for SaaS 状态，用于自动填充本机配置并同步主域名 / ingress / 优选入口解析。"));
       const tags = el("div", "cap-row");
       ["Zone:Read", "DNS:Edit", "Cloudflare Tunnel:Edit", "SSL and Certificates:Edit（优选）"].forEach((t) => tags.append(pill(t, "blue")));
       body.append(tags);
       const callout = el("div", "modal-callout");
       callout.append(
-        el("b", null, oauthConfigured ? "Cloudflare OAuth 2.0 + PKCE 已就绪" : "OAuth 客户端未配置时的回退方式"),
-        el("div", "callout-line", oauthConfigured
-          ? "将打开系统浏览器完成授权码 + PKCE 登录，回调本机回环地址并由服务端换取 Token；state 一次性有效（10 分钟）。"
-          : "当前未配置 Cloudflare OAuth 客户端（PORTAL_HUB_CF_OAUTH_CLIENT_ID）；点击浏览器登录会自动回退到本地面板，在面板中粘贴最小权限 API Token 完成登录。")
+        el("b", null, "操作步骤"),
+        el("div", "callout-line", "1. 点击下方按钮打开本机独立面板（仅监听 127.0.0.1）"),
+        el("div", "callout-line", "2. 在「登录 Cloudflare」粘贴最小权限 API Token 并点击「连接 Cloudflare」"),
+        el("div", "callout-line", "3. 返回本页刷新快照，即可看到账号与自动填充建议")
       );
       body.append(callout);
       body.append(el("p", "hint", "凭据只保存在本机配置文件（0600），不上传云端、不保存云端配置备份；网页不会要求输入 Token 或密码。"));
     }, (actions) => {
-      const cancel = btn("取消", "ghost", closeSyncModal);
-      const tokenBtn = btn("使用 API Token（本地面板）", "", async () => {
+      const go = btn("打开本地面板填写 API Token", "primary", async () => {
         closeSyncModal();
         await confirmAndSubmit("sync-connect", { provider: "cloudflare", mode: "token" });
       }, "external");
-      const oauthBtn = btn("使用浏览器登录 Cloudflare（OAuth 2.0）", "primary", async () => {
-        closeSyncModal();
-        await confirmAndSubmit("sync-connect", { provider: "cloudflare", mode: "oauth" });
-      }, "globe");
-      tokenBtn.disabled = locked;
-      oauthBtn.disabled = locked;
-      actions.append(cancel, tokenBtn, oauthBtn);
+      go.disabled = locked;
+      actions.append(btn("取消", "ghost", closeSyncModal), go);
     });
   }
 
@@ -1019,7 +1011,7 @@
       body.append(prog);
 
       body.append(el("p", "modal-lead", "步骤 " + (currentIdx + 1) + " / 4 · " + steps[currentIdx].title + "：" + (
-        currentIdx === 0 ? "登录 Cloudflare 账号（OAuth 2.0 + PKCE 或 API Token），用于只读发现 zone、命名隧道、DNS 记录与 SaaS 状态。"
+        currentIdx === 0 ? "登录 Cloudflare 账号（API Token），用于只读发现 zone、命名隧道、DNS 记录与 SaaS 状态。"
           : currentIdx === 1 ? "从 Cloudflare 账号读取 zone、隧道与已有 CNAME，自动推荐主域名与隧道绑定；也可手动从 zone 列表选择主域名。"
             : currentIdx === 2 ? "登录 DNS 账号（ClouDNS / DNSPod / 阿里云 DNS / DigitalOcean）并只读读取优选入口与 A 记录；若同属 Cloudflare zone 可复用。"
               : "预览本机配置差异与远端 DNS / SaaS 变更；确认后一键开启自动同步并应用变更，首次未托管同名不同值记录需确认接管后才会写入。"
@@ -3593,7 +3585,7 @@
       append(titleRow, providerLabel(provider) + " ", pill(am.label, am.cls, acc && acc.status === "connected"));
       const zones = acc && Array.isArray(acc.zones) && acc.zones.length ? acc.zones.map((z) => z.name).slice(0, 3).join(" / ") : "";
       const subText = acc
-        ? ((acc.authType === "oauth" ? "OAuth 2.0" : acc.authType === "token" ? "API Token" : "API 凭据") + (acc.label ? " · " + acc.label : "") + (zones ? " · " + zones : ""))
+        ? ((acc.authType === "api" ? "API 凭据" : "API Token") + (acc.label ? " · " + acc.label : "") + (zones ? " · " + zones : ""))
         : "尚未登录账号";
       append(main, titleRow, el("div", "row-sub", subText));
       const actionBtn = (!acc || acc.status === "expired")
@@ -3982,8 +3974,8 @@
       badge.append(icon(provider === "cloudflare" ? "cloud" : "globe"));
       cTitle.append(badge);
       const nameWrap = el("div");
-      const authText = acc ? (acc.authType === "oauth" ? "OAuth 2.0" : acc.authType === "token" ? "API Token" : "API 凭据") : "";
-      const defaultAuth = provider === "cloudflare" ? "OAuth 2.0 + PKCE / API Token"
+      const authText = acc ? (acc.authType === "api" ? "API 凭据" : "API Token") : "";
+      const defaultAuth = provider === "cloudflare" ? "API Token"
         : provider === "clouddns" ? "API 凭据（主/子账号）"
           : provider === "dnspod" ? "API Token（ID,Token）"
             : provider === "aliyun" ? "RAM AccessKey"

@@ -11,7 +11,7 @@ export const PROVIDER_META = {
     id: "cloudflare",
     label: "Cloudflare",
     kind: "cloudflare",
-    authLabel: "OAuth 2.0 · PKCE（首选）/ API Token",
+    authLabel: "API Token",
     capabilities: { dns: true, tunnel: true, saas: true, zoneNs: false },
     minTtl: 60,
   },

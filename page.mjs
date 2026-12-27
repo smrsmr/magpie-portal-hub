@@ -26,13 +26,13 @@ import { listKeys, createKey, regenerateKey, renameKey, deleteKey, revealKey, se
 import { recentCalls, clearRequests, isNoiseCall, summarizeCalls } from "./requests.mjs";
 import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret } from "./lan.mjs";
 import { serviceStatus, controlService, repairService, checkAutostart, getAutostartStatus, getNamedTunnelGuide } from "./cfservice.mjs";
-import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck, checkDomainConfig, applyEdgeConfig, applyIngressRules, runNetworkDiagnoseNow, runClientEdgeScanNow, savePreferredIpsNow, checkPreferredIpsNow, benchmarkEntriesNow, getAccountsOverviewNow, startAccountConnectNow, reconnectAccountNow, disconnectAccountNow, discoverAutoFillNow, applyAutoFillNowControl, getSyncStateNow, previewSyncPlanNow, applySyncPlanNow, runSyncNow, saveSyncConfigNow, syncResourceNow, rollbackSyncRunNow, markSyncNotificationsReadNow, getSyncTopologyNow } from "./control.mjs";
+import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck, checkDomainConfig, applyEdgeConfig, applyIngressRules, runNetworkDiagnoseNow, runClientEdgeScanNow, savePreferredIpsNow, checkPreferredIpsNow, benchmarkEntriesNow, getAccountsOverviewNow, reconnectAccountNow, disconnectAccountNow, discoverAutoFillNow, applyAutoFillNowControl, getSyncStateNow, previewSyncPlanNow, applySyncPlanNow, runSyncNow, saveSyncConfigNow, syncResourceNow, rollbackSyncRunNow, markSyncNotificationsReadNow, getSyncTopologyNow } from "./control.mjs";
 import { runEdgeSpeedTest, getEdgeOverview } from "./edge.mjs";
 import { getIngressOverview } from "./ingress.mjs";
 import { getClientEdgeState, getPreferredIpsConfig, getLastBenchmark } from "./client-edge.mjs";
 import { getPinggyStatus, startPinggyTunnel, stopPinggyTunnel } from "./pinggy.mjs";
 import { getAwakeStatus, setKeepAwake } from "./awake.mjs";
-import { openPanelNow, openBrowserUrl, panelState, getCfUpdateState, checkCfUpdate } from "./panel.mjs";
+import { openPanelNow, panelState, getCfUpdateState, checkCfUpdate } from "./panel.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const HOME = process.env.USERPROFILE || os.homedir();
@@ -369,7 +369,7 @@ function cleanConfirmations(v) {
 function cleanPayload(action, request) {
   if (action.startsWith("sync-")) {
     if (hasCredentialField(request)) {
-      return { error: "凭据不能通过页面请求提交，请在本地面板或浏览器 OAuth 页面登录" };
+      return { error: "凭据不能通过页面请求提交，请在本机独立面板中填写 API Token" };
     }
   }
   switch (action) {
@@ -585,10 +585,8 @@ function cleanPayload(action, request) {
     case "sync-connect": {
       const provider = str(request.provider, 20);
       if (!["cloudflare", "clouddns", "dnspod", "aliyun", "digitalocean"].includes(provider)) return { error: "不支持的账号服务商" };
-      const modeRaw = request.mode === undefined
-        ? (provider === "cloudflare" ? "oauth" : "credentials")
-        : str(request.mode, 20);
-      if (!["oauth", "token", "credentials"].includes(modeRaw)) return { error: "不支持的登录方式" };
+      const modeRaw = request.mode === undefined ? "token" : str(request.mode, 20);
+      if (!["token", "credentials"].includes(modeRaw)) return { error: "不支持的登录方式" };
       return { payload: { provider, mode: modeRaw } };
     }
     case "sync-discover":
@@ -1002,30 +1000,8 @@ async function dispatchPageAction({ action, payload }) {
         return { ok: false, message: r.reason === "disabled" ? "自动打开浏览器已被禁用" : (r.reason || "打开独立面板失败") };
       }
       case "sync-connect": {
-        const { provider, mode } = payload;
+        const { provider } = payload;
         const port = panelState.port || Number(process.env.PORTAL_HUB_PANEL_PORT || 3455);
-        if (provider === "cloudflare" && mode !== "token" && mode !== "credentials") {
-          const r = startAccountConnectNow("cloudflare", "oauth", { panelPort: panelState.port || undefined });
-          if (r.ok && r.authorizeUrl) {
-            const opened = openBrowserUrl(r.authorizeUrl);
-            if (opened.ok) {
-              return { ok: true, message: "已打开系统浏览器，请完成 Cloudflare 授权；完成后返回页面并刷新快照" };
-            }
-            const p = openPanelNow();
-            return {
-              ok: false,
-              message: "无法自动打开浏览器（" + (opened.reason || "未知原因") + "）；请在独立面板完成登录"
-                + (p.ok ? "（已打开本地面板）" : "（面板地址 http://127.0.0.1:" + port + "）"),
-            };
-          }
-          const p = openPanelNow();
-          return {
-            ok: p.ok,
-            message: p.ok
-              ? "未配置 Cloudflare OAuth 客户端，已打开独立面板；请在面板中使用 API Token 完成登录（凭据仅保存在本机）"
-              : "未配置 Cloudflare OAuth 客户端，且无法自动打开面板（" + (p.reason || "未知原因") + "）；请手动打开 http://127.0.0.1:" + port + " 登录",
-          };
-        }
         const p = openPanelNow();
         const credName = provider === "cloudflare" ? "Cloudflare API Token"
           : provider === "clouddns" ? "ClouDNS API 凭据"
@@ -1033,7 +1009,7 @@ async function dispatchPageAction({ action, payload }) {
               : provider === "aliyun" ? "阿里云 DNS AccessKey"
                 : "DigitalOcean Personal Access Token";
         if (p.ok) {
-          return { ok: true, message: `已打开独立面板，请在面板「账号与同步」中填写 ${credName} 完成登录（凭据仅保存在本机）` };
+          return { ok: true, message: `已打开独立面板，请在面板「账号与同步」中填写 ${credName} 完成连接（凭据仅保存在本机）` };
         }
         return {
           ok: false,

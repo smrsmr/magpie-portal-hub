@@ -31,8 +31,6 @@ import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode,
 import {
   getAccountsOverviewNow,
   connectAccountCredentialsNow,
-  startAccountConnectNow,
-  handleOAuthCallbackNow,
   reconnectAccountNow,
   disconnectAccountNow,
   discoverAutoFillNow,
@@ -81,7 +79,7 @@ function openBrowser(url) {
   try {
     const target = String(url || "").trim();
     if (!target) return { ok: false, reason: "无效地址" };
-    // Windows 直接调用 shell 协议处理器，避免 cmd /c start 截断 OAuth 查询串中的 & / % 字符
+    // Windows 直接调用 shell 协议处理器，避免 cmd /c start 截断查询串中的 & / % 字符
     const onWin = process.platform === "win32";
     const file = onWin ? "rundll32.exe" : (process.platform === "darwin" ? "open" : "xdg-open");
     const args = onWin ? ["url.dll,FileProtocolHandler", target] : [target];
@@ -103,13 +101,6 @@ function openBrowser(url) {
 export function openPanelNow() {
   if (!panelState.port) return { ok: false, reason: "面板尚未启动" };
   return openBrowser(`http://127.0.0.1:${panelState.port}`);
-}
-
-// 供 OAuth 授权等显式浏览器入口使用（遵循 PORTAL_HUB_NO_OPEN 测试硬开关）
-export function openBrowserUrl(url) {
-  const u = String(url || "").trim();
-  if (!u) return { ok: false, reason: "无效地址" };
-  return openBrowser(u);
 }
 
 // ⚠ 已按用户要求**彻底移除所有「启动/定时自动拉起面板」逻辑**（2026-12-02）：
@@ -884,22 +875,12 @@ async function handleApi(req, res, url) {
   if (method === "GET" && p === "/api/accounts") {
     return json(res, { ok: true, ...getAccountsOverviewNow() });
   }
-  if (method === "POST" && p === "/api/accounts/connect/start") {
-    const body = await readJsonBody(req);
-    const r = startAccountConnectNow(body.provider, body.mode, { panelPort: panelState.port || undefined });
-    return json(res, r);
-  }
   if (method === "POST" && p === "/api/accounts/connect/credentials") {
     const body = await readJsonBody(req);
     const provider = String(body.provider || "");
     const payload = { provider, label: body.label };
     if (provider === "cloudflare") {
       if (body.token) payload.token = body.token;
-      else if (body.accessToken) {
-        payload.accessToken = body.accessToken;
-        payload.refreshToken = body.refreshToken;
-        payload.expiresAt = body.expiresAt;
-      }
     } else if (provider === "clouddns") {
       if (body.subAuthId) {
         payload.subAuthId = body.subAuthId;
@@ -2181,11 +2162,10 @@ input[type="checkbox"] {
       <div id="as-accounts" class="as-accounts"></div>
       <div class="as-connect-grid">
         <div class="field-block">
-          <span class="label">登录 Cloudflare（OAuth 2.0 + PKCE 首选，API Token 备用）</span>
+          <span class="label">登录 Cloudflare（最小权限 API Token）</span>
           <div class="line" style="flex-wrap:wrap;gap:6px">
-            <button class="btn act primary" type="button" id="as-cf-oauth">使用浏览器登录 Cloudflare</button>
-            <input class="input mono" id="as-cf-token" type="password" placeholder="或粘贴最小权限 API Token" aria-label="Cloudflare API Token" style="flex:1;min-width:220px">
-            <button class="btn act" type="button" id="as-cf-save">连接 Cloudflare</button>
+            <input class="input mono" id="as-cf-token" type="password" placeholder="粘贴最小权限 API Token" aria-label="Cloudflare API Token" style="flex:1;min-width:220px">
+            <button class="btn act primary" type="button" id="as-cf-save">连接 Cloudflare</button>
           </div>
           <span class="hint">权限：Zone:Read、DNS:Edit、Cloudflare Tunnel:Edit、SSL and Certificates:Edit（启用优选时）</span>
         </div>
@@ -4041,18 +4021,6 @@ input[type="checkbox"] {
       await refresh();
     };
   }
-  const asCfOauth = $("as-cf-oauth");
-  if (asCfOauth) asCfOauth.onclick = async function () {
-    try {
-      const r = await post("/api/accounts/connect/start", { provider: "cloudflare", mode: "oauth" });
-      if (r && r.ok && r.authorizeUrl) {
-        window.open(r.authorizeUrl, "_blank", "noopener");
-        toast("已打开 Cloudflare 授权页，完成后回到本面板刷新");
-      } else if (r && r.needsCredentials) {
-        toast(r.error || "未配置 OAuth 客户端，请使用 API Token 连接");
-      } else toast((r && r.error) || "启动 OAuth 登录失败");
-    } catch (e) { toast("OAuth 登录失败：" + String((e && e.message) || e)); }
-  };
   const asCfSave = $("as-cf-save");
   if (asCfSave) asCfSave.onclick = async function () {
     const token = (($("as-cf-token") && $("as-cf-token").value) || "").trim();
@@ -4480,20 +4448,6 @@ export function startPanel(client, attempt = 0) {
           const f = join(ROOT, "assets", "qrcode.js");
           res.writeHead(200, { "content-type": "application/javascript" });
           return res.end(existsSync(f) ? readFileSync(f) : "/* qrcode.js 缺失 */");
-        }
-        if (url.pathname === "/oauth/cloudflare/callback") {
-          const params = Object.fromEntries(url.searchParams.entries());
-          const r = await handleOAuthCallbackNow("cloudflare", params);
-          const ok = !!r.ok;
-          const escHtml = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-          res.writeHead(ok ? 200 : 400, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-          return res.end(
-            '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>鹊枢 · Cloudflare 授权</title></head>' +
-            '<body style="font-family:system-ui;padding:32px;line-height:1.6;max-width:640px">' +
-            '<h2>' + (ok ? "Cloudflare 授权完成" : "Cloudflare 授权失败") + '</h2>' +
-            '<p>' + (ok ? "凭据已保存到本机配置文件，可关闭此窗口并返回鹊枢面板。" : escHtml(r.error || "请返回面板重试")) + '</p>' +
-            '</body></html>'
-          );
         }
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
         res.end(pageHtml());

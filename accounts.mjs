@@ -4,12 +4,12 @@
 //   · 所有登录凭据只保存在本机 ~/.config/magpie/portal-hub-accounts.json（权限 0600）
 //   · 绝不写入插件目录、页面快照、配置导出、日志或任何云端存储
 //   · 对外只暴露脱敏后的账号摘要（sanitizeAccount）
-//   · Cloudflare 支持 OAuth 2.0 + PKCE（首选）与 API Token 备用；ClouDNS 使用 API 凭据
+//   · Cloudflare 使用最小权限 API Token；DNS 服务商使用 API 令牌 / API 凭据
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, chmodSync } from "node:fs";
 import { dirname, join } from "node:path";
 import os from "node:os";
-import { randomBytes, createHash } from "node:crypto";
+import { randomBytes } from "node:crypto";
 
 const PROVIDERS = {
   cloudflare: { label: "Cloudflare", kind: "cloudflare" },
@@ -18,8 +18,6 @@ const PROVIDERS = {
   aliyun: { label: "阿里云 DNS", kind: "dns" },
   digitalocean: { label: "DigitalOcean", kind: "dns" },
 };
-
-const OAUTH_TTL_MS = 10 * 60_000;
 
 function homeDir() {
   return process.env.USERPROFILE || process.env.HOME || os.homedir();
@@ -212,75 +210,10 @@ export function clearAccounts() {
   saveAccountsRaw([]);
 }
 
-// ---------- Cloudflare OAuth 2.0 + PKCE 会话（仅内存，一次性有效） ----------
-
-const oauthSessions = new Map();
-
-export function oauthConfig(opts = {}) {
-  const clientId = opts.clientId || process.env.PORTAL_HUB_CF_OAUTH_CLIENT_ID || "";
-  const authorizeUrl = opts.authorizeUrl || process.env.PORTAL_HUB_CF_OAUTH_AUTHORIZE_URL || "https://dash.cloudflare.com/oauth2/auth";
-  const tokenUrl = opts.tokenUrl || process.env.PORTAL_HUB_CF_OAUTH_TOKEN_URL || "https://dash.cloudflare.com/oauth2/token";
-  const panelPort = opts.panelPort || Number(process.env.PORTAL_HUB_PANEL_PORT || 3455);
-  const redirectUri = opts.redirectUri || process.env.PORTAL_HUB_CF_OAUTH_REDIRECT_URI || `http://127.0.0.1:${panelPort}/oauth/cloudflare/callback`;
-  const scope = opts.scope || process.env.PORTAL_HUB_CF_OAUTH_SCOPE || "offline_access";
-  return { clientId, authorizeUrl, tokenUrl, redirectUri, scope, configured: !!clientId };
-}
-
-export function createOAuthSession(provider = "cloudflare", opts = {}) {
-  const cfg = oauthConfig(opts);
-  const state = randomBytes(24).toString("hex");
-  const verifier = randomBytes(48).toString("base64url");
-  const challenge = createHash("sha256").update(verifier).digest("base64url");
-  const now = Date.now();
-  const session = {
-    provider,
-    state,
-    verifier,
-    challenge,
-    clientId: cfg.clientId,
-    redirectUri: cfg.redirectUri,
-    tokenUrl: cfg.tokenUrl,
-    scope: cfg.scope,
-    createdAt: now,
-    expiresAt: now + OAUTH_TTL_MS,
-  };
-  oauthSessions.set(state, session);
-  let authorizeUrl = "";
-  if (cfg.configured) {
-    const u = new URL(cfg.authorizeUrl);
-    u.searchParams.set("response_type", "code");
-    u.searchParams.set("client_id", cfg.clientId);
-    u.searchParams.set("redirect_uri", cfg.redirectUri);
-    u.searchParams.set("scope", cfg.scope);
-    u.searchParams.set("state", state);
-    u.searchParams.set("code_challenge", challenge);
-    u.searchParams.set("code_challenge_method", "S256");
-    authorizeUrl = u.toString();
-  }
-  return { ...session, authorizeUrl, configured: cfg.configured };
-}
-
-export function consumeOAuthSession(state, now = Date.now()) {
-  const key = String(state || "");
-  if (!key) return null;
-  const s = oauthSessions.get(key);
-  if (!s) return null;
-  oauthSessions.delete(key);
-  if (!s.expiresAt || s.expiresAt <= now) return null;
-  return s;
-}
-
-export function pruneOAuthSessions(now = Date.now()) {
-  for (const [k, s] of oauthSessions) {
-    if (!s || !s.expiresAt || s.expiresAt <= now) oauthSessions.delete(k);
-  }
-}
-
 // ---------- 概览 ----------
 
 export function getAccountsOverview() {
   const accounts = listAccountsPublic();
-  const oauth = oauthConfig();
   const isConnected = (provider) => accounts.some((a) => a.provider === provider && a.status === "connected");
   return {
     accounts,
@@ -292,7 +225,6 @@ export function getAccountsOverview() {
       digitalocean: isConnected("digitalocean"),
       dns: accounts.some((a) => a.provider !== "cloudflare" && a.status === "connected"),
     },
-    oauth: { cloudflare: { configured: oauth.configured } },
     storage: {
       file: "~/.config/magpie/portal-hub-accounts.json",
       localOnly: true,

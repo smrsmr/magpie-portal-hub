@@ -1,7 +1,7 @@
 // magpie-portal-hub — Cloudflare API 适配器（DNS / Tunnel / Cloudflare for SaaS）
 //
 // 凭据只由调用方传入（来自本机 accounts 文件），不落盘、不打日志。
-// 支持 OAuth 2.0 Bearer Token 与最小权限 API Token。
+// 使用最小权限 API Token（Bearer）。
 
 const DEFAULT_BASE = "https://api.cloudflare.com/client/v4";
 
@@ -65,14 +65,13 @@ async function apiJson(urlStr, opts = {}, fetchImpl = null) {
 }
 
 export function buildCloudflareAuthHeaders(creds = {}) {
-  const token = creds.accessToken || creds.token || "";
+  const token = creds.token || "";
   return token ? { authorization: `Bearer ${token}` } : {};
 }
 
 export function createCloudflareApi(creds = {}, opts = {}) {
   const fetchImpl = opts.fetchImpl || null;
   const base = cfApiBase(opts);
-  const authType = creds.authType || (creds.accessToken ? "oauth" : "token");
   const headers = () => ({ ...buildCloudflareAuthHeaders(creds), ...(opts.headers || {}) });
 
   async function req(method, path, body) {
@@ -103,13 +102,8 @@ export function createCloudflareApi(creds = {}, opts = {}) {
 
   return {
     provider: "cloudflare",
-    authType,
+    authType: "token",
     verifyToken: async () => {
-      if (authType === "oauth") {
-        // OAuth token 不走 /user/tokens/verify；用 /zones 探测有效性并返回可用性
-        const r = await req("GET", "/zones?per_page=1");
-        return { ...r, label: r.ok ? "Cloudflare 账号" : undefined };
-      }
       const r = await req("GET", "/user/tokens/verify");
       if (r.ok) {
         const status = r.result?.status;

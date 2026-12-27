@@ -2,6 +2,8 @@
 
 > 版本：v0.3（2026-12-27） · 状态：设计已确认（已吸收评审意见）
 > 配套界面稿：[account-sync-mockup.html](./account-sync-mockup.html)（浏览器直接打开；浅色 / 深色与 5 种场景可切换）
+>
+> **实现变更（v3.5.0，2026-12-27）**：账号连接简化并统一为 **API 令牌** —— Cloudflare 仅使用最小权限 API Token（`/user/tokens/verify` 校验），DNS 服务商使用 API 凭据 / Token；移除 Cloudflare OAuth 2.0 + PKCE 授权、回调端点与相关环境变量（下文涉及 OAuth 首选登录的历史设计描述以本条为准）。
 
 ## 0. 评审结论（已确认）
 
