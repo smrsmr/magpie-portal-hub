@@ -665,6 +665,61 @@ html[data-theme="dark"] .provider-seg button.on { background: #2d2d33; }
 .pre-box { margin: 12px 0 0; padding: 12px 14px; border-radius: 14px; background: var(--fill); border: 1px solid var(--line); font-family: var(--mono); font-size: 12px; line-height: 1.65; color: var(--fg-2); white-space: pre-wrap; word-break: break-word; overflow-x: auto; }
 .inline-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
+/* ---------- 客户端入口优选 · 结果可视化面板 ---------- */
+#ce-result { margin-top: 14px; }
+#ce-result:empty { display: none; }
+.ce-visual { display: flex; flex-direction: column; gap: 12px; }
+.ce-empty { padding: 16px; border-radius: 16px; background: var(--fill); border: 1px dashed var(--line-2); color: var(--muted); font-size: 12.5px; text-align: center; line-height: 1.6; }
+.ce-alert { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 16px; background: var(--orange-soft); border: 1px solid color-mix(in srgb, var(--orange) 28%, var(--line)); color: var(--orange-text); font-size: 12.5px; line-height: 1.6; }
+.ce-alert.danger { background: var(--red-soft); border-color: color-mix(in srgb, var(--red) 30%, var(--line)); color: var(--red); }
+.ce-alert > .icon { margin-top: 2px; flex: none; }
+.ce-alert b { display: block; font-size: 13px; font-weight: 700; color: inherit; margin-bottom: 2px; }
+.ce-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.ce-kpi { padding: 12px 14px; border-radius: 16px; background: var(--fill); border: 1px solid var(--line); min-width: 0; }
+.ce-kpi span { display: block; font-size: 12px; color: var(--muted); }
+.ce-kpi b { display: block; margin-top: 3px; font-size: 20px; line-height: 1.2; font-weight: 760; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ce-kpi b small { margin-left: 3px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.ce-kpi em { display: block; margin-top: 2px; font-style: normal; font-size: 12px; color: var(--muted); font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ce-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; align-items: start; }
+.ce-panel { padding: 14px; border-radius: 20px; background: var(--fill); border: 1px solid var(--line); min-width: 0; }
+.ce-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.ce-panel-title { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 680; color: var(--fg); }
+.ce-panel-title .icon { width: 15px; height: 15px; color: var(--orange-text); }
+.ce-panel-note { font-size: 12px; color: var(--muted); }
+.ce-ip-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ce-grid.single .ce-ip-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ce-ip-card { appearance: none; -webkit-appearance: none; display: flex; flex-direction: column; gap: 7px; min-width: 0; padding: 11px 12px; border-radius: 15px; border: 1px solid var(--line); background: var(--card); color: var(--fg); font: inherit; text-align: left; cursor: pointer; transition: transform 160ms var(--ease), border-color 160ms ease, box-shadow 160ms ease; }
+.ce-ip-card:hover { transform: translateY(-1px); border-color: var(--orange); box-shadow: var(--shadow-soft); }
+.ce-ip-card:active { transform: scale(0.98); }
+.ce-ip-card.top1 { border-color: color-mix(in srgb, var(--orange) 38%, var(--line)); background: linear-gradient(155deg, var(--orange-soft), var(--card) 68%); }
+.ce-ip-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ce-rank { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: var(--fill-2); color: var(--fg-2); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.ce-ip-card.top1 .ce-rank { background: var(--orange); color: #ffffff; }
+.ce-ip-ms { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ce-ip-ms b { font-size: 16px; font-weight: 760; letter-spacing: -0.02em; color: var(--fg); }
+.ce-ip-card.top1 .ce-ip-ms b { color: var(--orange-text); }
+.ce-ip-addr { font-family: var(--mono); font-size: 13px; font-weight: 620; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ce-ip-bar { display: block; height: 6px; border-radius: 999px; background: var(--fill-2); overflow: hidden; }
+.ce-ip-bar i { display: block; height: 100%; border-radius: 999px; background: var(--orange); opacity: 0.8; }
+.ce-ip-card.top1 .ce-ip-bar i { background: linear-gradient(90deg, var(--orange-hi), var(--orange)); opacity: 1; }
+.ce-bench-list { display: flex; flex-direction: column; gap: 8px; }
+.ce-bench-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 10px; align-items: center; padding: 11px 12px; border-radius: 15px; border: 1px solid var(--line); background: var(--card); min-width: 0; }
+.ce-bench-row.best { border-color: color-mix(in srgb, var(--green) 36%, var(--line)); background: color-mix(in srgb, var(--green-soft) 55%, var(--card)); }
+.ce-bench-top { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.ce-bench-name { font-size: 12.5px; font-weight: 650; color: var(--fg); line-height: 1.45; word-break: break-word; min-width: 0; }
+.ce-bench-val { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ce-bench-val b { margin-right: 2px; font-size: 18px; font-weight: 760; letter-spacing: -0.02em; color: var(--fg); }
+.ce-bench-row.best .ce-bench-val b { color: var(--green); }
+.ce-bench-bar { height: 8px; border-radius: 999px; background: var(--fill-2); overflow: hidden; }
+.ce-bench-bar i { display: block; height: 100%; border-radius: 999px; background: var(--muted); opacity: 0.5; }
+.ce-bench-row.fast .ce-bench-bar i { background: var(--green); opacity: 0.72; }
+.ce-bench-row.best .ce-bench-bar i { background: var(--green); opacity: 0.95; }
+.ce-bench-row.slow .ce-bench-bar i { background: var(--red); opacity: 0.68; }
+.ce-bench-row > .pill { justify-self: end; }
+.ce-hosts { padding: 14px; border-radius: 20px; background: var(--fill); border: 1px solid var(--line); min-width: 0; }
+.ce-hosts-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.ce-hosts .pre-box { margin: 0; background: var(--card); max-height: 168px; overflow: auto; }
+
 /* ---------- 弹窗 / Toast ---------- */
 .modal-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 20px; background: rgba(12, 12, 16, 0.42); backdrop-filter: blur(14px); animation: fadeIn 180ms ease; }
 .modal { width: min(480px, 100%); padding: 26px; border-radius: 28px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow-float); animation: pop 220ms var(--ease); }
@@ -754,6 +809,17 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
 .theme-icon-sun { display: none; }
 html[data-theme="dark"] .theme-icon-sun { display: block; }
 html[data-theme="dark"] .theme-icon-moon { display: none; }
+
+@media (max-width: 560px) {
+  .ce-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ce-panel, .ce-hosts { padding: 12px; }
+  .ce-grid.single .ce-ip-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 420px) {
+  .ce-rank-sub { display: none; }
+  .ce-ip-card { padding: 10px; }
+  .ce-ip-addr { font-size: 12px; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
@@ -881,28 +947,19 @@ html[data-theme="dark"] .theme-icon-moon { display: none; }
       </div>
       <div class="hero-urls">
         <div class="endpoint-block">
-          <div class="endpoint-label">隧道地址</div>
-          <div class="endpoint-line">
-            <div class="endpoint">
-              <svg class="icon"><use href="#i-link"/></svg>
-              <span class="endpoint-tag">优选入口</span>
-              <span class="endpoint-url">https://gw.example.com</span>
-            </div>
-            <button class="btn tonal sm" type="button" data-copy="https://gw.example.com" data-copy-toast="已复制隧道地址"><svg class="icon"><use href="#i-copy"/></svg>复制地址</button>
-            <button class="btn primary" type="button" id="probe-btn"><svg class="icon" id="probe-icon"><use href="#i-probe"/></svg><span id="probe-label">立即探测</span></button>
-          </div>
-        </div>
-        <div class="endpoint-block">
-          <div class="endpoint-label">调用地址（OpenAI 兼容）</div>
-          <div class="endpoint-line">
-            <div class="endpoint">
+          <div class="endpoint-label"><span id="hero-endpoint-label">优选入口地址（OpenAI 兼容）</span></div>
+          <div class="endpoint-line line">
+            <div class="endpoint" id="hero-endpoint-box" title="优选入口 api.cf.tigerflying.top（主隧道 https://gw.example.com 同样可用）">
               <svg class="icon"><use href="#i-zap"/></svg>
-              <span class="endpoint-url">https://gw.example.com/v1</span>
+              <span class="endpoint-tag" id="hero-entry-tag">优选入口</span>
+              <span class="endpoint-url" id="t-base">https://api.cf.tigerflying.top/v1</span>
             </div>
-            <button class="btn outline sm" type="button" data-copy="https://gw.example.com/v1" data-copy-toast="已复制调用地址"><svg class="icon"><use href="#i-copy"/></svg>复制地址</button>
-            <button class="btn ghost sm" type="button" data-demo-toast="已刷新调用地址（演示）"><svg class="icon"><use href="#i-restart"/></svg>刷新地址</button>
+            <button class="btn tonal sm" type="button" data-copy="https://api.cf.tigerflying.top/v1" data-copy-toast="已复制调用地址"><svg class="icon sm"><use href="#i-copy"/></svg>复制地址</button>
+            <button class="btn primary sm" type="button" id="probe-btn"><svg class="icon sm" id="probe-icon"><use href="#i-probe"/></svg><span id="probe-label">立即探测</span></button>
+            <button class="btn ghost sm" type="button" data-demo-toast="已刷新调用地址（演示）"><svg class="icon sm"><use href="#i-restart"/></svg>刷新地址</button>
           </div>
         </div>
+      </div>
       </div>
     </div>
     <div class="qr-card" aria-label="扫码接入">
@@ -2001,8 +2058,46 @@ api.example.com=http://127.0.0.1:3486
             </div>
           </div>
           <div class="row" style="margin-top:12px">
-            <button class="btn outline sm" type="button" data-demo-toast="入口对比完成：优选入口 148ms（快 3%）（演示）"><svg class="icon sm"><use href="#i-zap"/></svg>多入口对比测速</button>
-            <span class="hint">入口对比：主域名 152ms · 优选入口 148ms（快 3%）· LAN 9ms · 本地反代 4ms</span>
+            <button class="btn outline sm" type="button" data-demo-toast="入口对比完成：优选入口 148ms（快 2.6%）（演示）"><svg class="icon sm"><use href="#i-zap"/></svg>多入口对比测速</button>
+          </div>
+          <div id="ce-result">
+            <div class="ce-visual">
+              <div class="ce-kpis">
+                <div class="ce-kpi"><span>最快延迟</span><b>143<small>ms</small></b><em>198.41.192.209</em></div>
+                <div class="ce-kpi"><span>可用节点</span><b>20<small>/ 508</small></b><em>已测可用 / 共测</em></div>
+                <div class="ce-kpi"><span>P50 延迟</span><b>152<small>ms</small></b><em>中位响应</em></div>
+                <div class="ce-kpi"><span>P95 延迟</span><b>188<small>ms</small></b><em>长尾响应</em></div>
+              </div>
+              <div class="ce-grid">
+                <div class="ce-panel">
+                  <div class="ce-panel-head"><span class="ce-panel-title"><svg class="icon"><use href="#i-globe"/></svg>Top IP 候选</span><span class="ce-panel-note">按延迟排序 · 点击复制</span></div>
+                  <div class="ce-ip-grid">
+                    <button type="button" class="ce-ip-card top1" data-copy="198.41.192.209" data-copy-toast="已复制 IP 198.41.192.209" title="点击复制 IP 198.41.192.209"><span class="ce-ip-top"><span class="ce-rank">#1<span class="ce-rank-sub"> 首选</span></span><span class="ce-ip-ms"><b>143</b> ms</span></span><span class="ce-ip-addr">198.41.192.209</span><span class="ce-ip-bar"><i style="width:100%"></i></span></button>
+                    <button type="button" class="ce-ip-card" data-copy="198.41.200.144" data-copy-toast="已复制 IP 198.41.200.144" title="点击复制 IP 198.41.200.144"><span class="ce-ip-top"><span class="ce-rank">#2</span><span class="ce-ip-ms"><b>144</b> ms</span></span><span class="ce-ip-addr">198.41.200.144</span><span class="ce-ip-bar"><i style="width:99%"></i></span></button>
+                    <button type="button" class="ce-ip-card" data-copy="198.41.192.203" data-copy-toast="已复制 IP 198.41.192.203" title="点击复制 IP 198.41.192.203"><span class="ce-ip-top"><span class="ce-rank">#3</span><span class="ce-ip-ms"><b>146</b> ms</span></span><span class="ce-ip-addr">198.41.192.203</span><span class="ce-ip-bar"><i style="width:98%"></i></span></button>
+                    <button type="button" class="ce-ip-card" data-copy="198.41.200.24" data-copy-toast="已复制 IP 198.41.200.24" title="点击复制 IP 198.41.200.24"><span class="ce-ip-top"><span class="ce-rank">#4</span><span class="ce-ip-ms"><b>148</b> ms</span></span><span class="ce-ip-addr">198.41.200.24</span><span class="ce-ip-bar"><i style="width:97%"></i></span></button>
+                    <button type="button" class="ce-ip-card" data-copy="198.41.192.45" data-copy-toast="已复制 IP 198.41.192.45" title="点击复制 IP 198.41.192.45"><span class="ce-ip-top"><span class="ce-rank">#5</span><span class="ce-ip-ms"><b>151</b> ms</span></span><span class="ce-ip-addr">198.41.192.45</span><span class="ce-ip-bar"><i style="width:95%"></i></span></button>
+                    <button type="button" class="ce-ip-card" data-copy="198.41.200.7" data-copy-toast="已复制 IP 198.41.200.7" title="点击复制 IP 198.41.200.7"><span class="ce-ip-top"><span class="ce-rank">#6</span><span class="ce-ip-ms"><b>153</b> ms</span></span><span class="ce-ip-addr">198.41.200.7</span><span class="ce-ip-bar"><i style="width:93%"></i></span></button>
+                  </div>
+                </div>
+                <div class="ce-panel">
+                  <div class="ce-panel-head"><span class="ce-panel-title"><svg class="icon"><use href="#i-activity"/></svg>多入口对比测速</span><span class="ce-panel-note">最快 本地反代 · 4ms</span></div>
+                  <div class="ce-bench-list">
+                    <div class="ce-bench-row baseline"><div class="ce-bench-top"><span class="ce-bench-name">主域名</span><span class="ce-bench-val"><b>152</b> ms</span></div><div class="ce-bench-bar"><i style="width:100%"></i></div><span class="pill sm">基线</span></div>
+                    <div class="ce-bench-row fast"><div class="ce-bench-top"><span class="ce-bench-name">优选入口 gw.example.com</span><span class="ce-bench-val"><b>148</b> ms</span></div><div class="ce-bench-bar"><i style="width:97%"></i></div><span class="pill ok sm">快 2.6%</span></div>
+                    <div class="ce-bench-row fast"><div class="ce-bench-top"><span class="ce-bench-name">LAN 局域网</span><span class="ce-bench-val"><b>9</b> ms</span></div><div class="ce-bench-bar"><i style="width:6%"></i></div><span class="pill ok sm">快 94.1%</span></div>
+                    <div class="ce-bench-row best"><div class="ce-bench-top"><span class="ce-bench-name">本地反代 <span class="tag ok">最快</span></span><span class="ce-bench-val"><b>4</b> ms</span></div><div class="ce-bench-bar"><i style="width:6%"></i></div><span class="pill ok sm">快 97.4%</span></div>
+                  </div>
+                </div>
+              </div>
+              <div class="ce-hosts">
+                <div class="ce-hosts-head"><span class="ce-panel-title"><svg class="icon"><use href="#i-file"/></svg>hosts 片段 <span class="pill ok sm">已生成</span></span><button class="btn outline xs" type="button" data-copy="# &gt;&gt;&gt; portal-hub client-edge gw.example.com &gt;&gt;&gt;&#10;198.41.192.209 gw.example.com&#10;198.41.200.144 gw.example.com&#10;# &lt;&lt;&lt; portal-hub client-edge gw.example.com &lt;&lt;&lt;" data-copy-toast="已复制 hosts 片段"><svg class="icon sm"><use href="#i-copy"/></svg>复制 hosts</button></div>
+                <pre class="pre-box"># &gt;&gt;&gt; portal-hub client-edge gw.example.com &gt;&gt;&gt;
+198.41.192.209 gw.example.com
+198.41.200.144 gw.example.com
+# &lt;&lt;&lt; portal-hub client-edge gw.example.com &lt;&lt;&lt;</pre>
+              </div>
+            </div>
           </div>
         </section>
 

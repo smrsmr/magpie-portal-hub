@@ -1623,6 +1623,61 @@ html[data-theme="dark"] .segmented button.on { background: #2d2d33; }
 .adv-stack .card { margin-bottom: 0; }
 .pre-box { margin: 12px 0 0; padding: 12px 14px; border-radius: 14px; background: var(--fill); border: 1px solid var(--line); font-family: var(--mono); font-size: 12px; line-height: 1.65; color: var(--fg-2); white-space: pre-wrap; word-break: break-word; overflow-x: auto; }
 
+/* ---------- 客户端入口优选 · 结果可视化面板 ---------- */
+#ce-result { margin-top: 14px; }
+#ce-result:empty { display: none; }
+.ce-visual { display: flex; flex-direction: column; gap: 12px; }
+.ce-empty { padding: 16px; border-radius: 16px; background: var(--fill); border: 1px dashed var(--line-2); color: var(--muted); font-size: 12.5px; text-align: center; line-height: 1.6; }
+.ce-alert { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 16px; background: var(--orange-soft); border: 1px solid color-mix(in srgb, var(--orange) 28%, var(--line)); color: var(--orange-text); font-size: 12.5px; line-height: 1.6; }
+.ce-alert.danger { background: var(--red-soft); border-color: color-mix(in srgb, var(--red) 30%, var(--line)); color: var(--red); }
+.ce-alert > .icon { margin-top: 2px; flex: none; }
+.ce-alert b { display: block; font-size: 13px; font-weight: 700; color: inherit; margin-bottom: 2px; }
+.ce-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.ce-kpi { padding: 12px 14px; border-radius: 16px; background: var(--fill); border: 1px solid var(--line); min-width: 0; }
+.ce-kpi span { display: block; font-size: 12px; color: var(--muted); }
+.ce-kpi b { display: block; margin-top: 3px; font-size: 20px; line-height: 1.2; font-weight: 760; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ce-kpi b small { margin-left: 3px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.ce-kpi em { display: block; margin-top: 2px; font-style: normal; font-size: 12px; color: var(--muted); font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ce-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; align-items: start; }
+.ce-panel { padding: 14px; border-radius: 20px; background: var(--fill); border: 1px solid var(--line); min-width: 0; }
+.ce-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.ce-panel-title { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 680; color: var(--fg); }
+.ce-panel-title .icon { width: 15px; height: 15px; color: var(--orange-text); }
+.ce-panel-note { font-size: 12px; color: var(--muted); }
+.ce-ip-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ce-grid.single .ce-ip-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ce-ip-card { appearance: none; -webkit-appearance: none; display: flex; flex-direction: column; gap: 7px; min-width: 0; padding: 11px 12px; border-radius: 15px; border: 1px solid var(--line); background: var(--card); color: var(--fg); font: inherit; text-align: left; cursor: pointer; transition: transform 160ms var(--ease), border-color 160ms ease, box-shadow 160ms ease; }
+.ce-ip-card:hover { transform: translateY(-1px); border-color: var(--orange); box-shadow: var(--shadow-soft); }
+.ce-ip-card:active { transform: scale(0.98); }
+.ce-ip-card.top1 { border-color: color-mix(in srgb, var(--orange) 38%, var(--line)); background: linear-gradient(155deg, var(--orange-soft), var(--card) 68%); }
+.ce-ip-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ce-rank { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: var(--fill-2); color: var(--fg-2); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.ce-ip-card.top1 .ce-rank { background: var(--orange); color: #ffffff; }
+.ce-ip-ms { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ce-ip-ms b { font-size: 16px; font-weight: 760; letter-spacing: -0.02em; color: var(--fg); }
+.ce-ip-card.top1 .ce-ip-ms b { color: var(--orange-text); }
+.ce-ip-addr { font-family: var(--mono); font-size: 13px; font-weight: 620; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ce-ip-bar { display: block; height: 6px; border-radius: 999px; background: var(--fill-2); overflow: hidden; }
+.ce-ip-bar i { display: block; height: 100%; border-radius: 999px; background: var(--orange); opacity: 0.8; }
+.ce-ip-card.top1 .ce-ip-bar i { background: linear-gradient(90deg, var(--orange-hi), var(--orange)); opacity: 1; }
+.ce-bench-list { display: flex; flex-direction: column; gap: 8px; }
+.ce-bench-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 10px; align-items: center; padding: 11px 12px; border-radius: 15px; border: 1px solid var(--line); background: var(--card); min-width: 0; }
+.ce-bench-row.best { border-color: color-mix(in srgb, var(--green) 36%, var(--line)); background: color-mix(in srgb, var(--green-soft) 55%, var(--card)); }
+.ce-bench-top { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.ce-bench-name { font-size: 12.5px; font-weight: 650; color: var(--fg); line-height: 1.45; word-break: break-word; min-width: 0; }
+.ce-bench-val { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ce-bench-val b { margin-right: 2px; font-size: 18px; font-weight: 760; letter-spacing: -0.02em; color: var(--fg); }
+.ce-bench-row.best .ce-bench-val b { color: var(--green); }
+.ce-bench-bar { height: 8px; border-radius: 999px; background: var(--fill-2); overflow: hidden; }
+.ce-bench-bar i { display: block; height: 100%; border-radius: 999px; background: var(--muted); opacity: 0.5; }
+.ce-bench-row.fast .ce-bench-bar i { background: var(--green); opacity: 0.72; }
+.ce-bench-row.best .ce-bench-bar i { background: var(--green); opacity: 0.95; }
+.ce-bench-row.slow .ce-bench-bar i { background: var(--red); opacity: 0.68; }
+.ce-bench-row > .pill { justify-self: end; }
+.ce-hosts { padding: 14px; border-radius: 20px; background: var(--fill); border: 1px solid var(--line); min-width: 0; }
+.ce-hosts-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.ce-hosts .pre-box { margin: 0; background: var(--card); max-height: 168px; overflow: auto; }
+
 /* ---------- 弹窗 / Toast ---------- */
 .modal-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 20px; background: rgba(12, 12, 16, 0.42); backdrop-filter: blur(14px); animation: fadeIn 180ms ease; }
 .modal { width: min(520px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; padding: 26px; border-radius: 28px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow-float); animation: pop 220ms var(--ease); }
@@ -1694,6 +1749,16 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
   .mgrid { grid-template-columns: 1fr; }
   .top-actions { width: 100%; }
   .top-actions .btn:not(.icon) { flex: 1; }
+}
+@media (max-width: 560px) {
+  .ce-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ce-panel, .ce-hosts { padding: 12px; }
+  .ce-grid.single .ce-ip-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 420px) {
+  .ce-rank-sub { display: none; }
+  .ce-ip-card { padding: 10px; }
+  .ce-ip-addr { font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
@@ -1767,24 +1832,15 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
       <div class="hero-meta" id="t-meta">…</div>
       <div class="hero-urls">
         <div class="endpoint-block">
-          <div class="endpoint-label">隧道地址</div>
+          <div class="endpoint-label"><span id="hero-endpoint-label">调用地址（OpenAI 兼容）</span></div>
           <div class="endpoint-line line">
-            <div class="endpoint">
-              <svg class="icon"><use href="#i-link"/></svg>
-              <span class="endpoint-url" id="t-url">…</span>
-            </div>
-            <button class="btn tonal sm" type="button" data-copy data-copy-target="t-url"><svg class="icon sm"><use href="#i-copy"/></svg>复制地址</button>
-            <button class="btn primary" type="button" id="t-probe"><svg class="icon"><use href="#i-probe"/></svg>立即探测</button>
-          </div>
-        </div>
-        <div class="endpoint-block">
-          <div class="endpoint-label">调用地址（OpenAI 兼容）</div>
-          <div class="endpoint-line line">
-            <div class="endpoint">
+            <div class="endpoint" id="hero-endpoint-box">
               <svg class="icon"><use href="#i-zap"/></svg>
+              <span class="endpoint-tag" id="hero-entry-tag" hidden>优选入口</span>
               <span class="endpoint-url" id="t-base">…</span>
             </div>
-            <button class="btn outline sm" type="button" data-copy data-copy-target="t-base"><svg class="icon sm"><use href="#i-copy"/></svg>复制地址</button>
+            <button class="btn tonal sm" type="button" data-copy data-copy-target="t-base" title="复制调用地址"><svg class="icon sm"><use href="#i-copy"/></svg>复制地址</button>
+            <button class="btn primary sm" type="button" id="t-probe"><svg class="icon sm"><use href="#i-probe"/></svg>立即探测</button>
             <button class="btn ghost sm" type="button" data-refresh="probe"><svg class="icon sm"><use href="#i-reload"/></svg>刷新地址</button>
           </div>
         </div>
@@ -2470,7 +2526,7 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
             <button class="btn ghost sm" type="button" id="ce-check">巡检优选</button>
             <button class="btn ghost sm" type="button" id="ce-bench"><svg class="icon sm"><use href="#i-zap"/></svg>多入口对比测速</button>
           </div>
-          <div class="hint" id="ce-result" style="margin-top:10px"></div>
+          <div id="ce-result"></div>
         </section>
 
         <section class="card" id="autostart-block">
@@ -3079,14 +3135,110 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
       } else st.textContent = "尚未扫描客户端入口优选 IP";
     }
     if (res) {
-      const parts = [];
-      if ((pref.alerts || []).length) parts.push("告警：" + pref.alerts.map(function (a) { return a.message; }).join("；"));
-      if ((scan.results || []).length) parts.push("Top IP：" + scan.results.slice(0, 6).map(function (r) { return r.ip + "(" + r.ms + "ms)"; }).join(", "));
-      if (scan.hostsSnippet) parts.push("hosts 片段已生成");
-      if (bench && Array.isArray(bench.entries)) {
-        parts.push("入口对比：" + bench.entries.map(function (e) { return e.label + "=" + (e.ok ? (e.avgMs + "ms") : "失败") + (e.vsBaselinePct != null && e.vsBaselinePct !== 0 ? "(" + (e.vsBaselinePct > 0 ? "快" : "慢") + Math.abs(e.vsBaselinePct) + "%)" : ""); }).join(" · "));
+      const alerts = Array.isArray(pref.alerts) ? pref.alerts : [];
+      const results = Array.isArray(scan.results) ? scan.results : [];
+      const entries = (bench && Array.isArray(bench.entries)) ? bench.entries : [];
+      const blocks = [];
+
+      if (alerts.length) {
+        const danger = alerts.some(function (a) { return a && (a.level === "error" || a.level === "danger"); });
+        const alertLines = alerts.map(function (a) { return '<div>' + esc((a && a.message) || "优选 IP 巡检告警") + '</div>'; }).join("");
+        blocks.push('<div class="ce-alert' + (danger ? " danger" : "") + '"><svg class="icon"><use href="#i-alert"/></svg><div><b>巡检告警</b>' + alertLines + '</div></div>');
       }
-      res.textContent = parts.join(" | ");
+
+      let kpiHtml = "";
+      let scanPanelHtml = "";
+      let benchHtml = "";
+
+      if (entries.length) {
+        const okEntries = entries.filter(function (e) { return e && e.ok && e.avgMs != null; });
+        const maxAvg = okEntries.reduce(function (m, e) { return Math.max(m, Number(e.avgMs) || 0); }, 0) || 1;
+        const fastestEntry = okEntries.slice().sort(function (a, b) { return Number(a.avgMs) - Number(b.avgMs); })[0] || null;
+        const fastestId = bench && bench.fastestId ? bench.fastestId : (fastestEntry && fastestEntry.id);
+        const fastestMs = fastestEntry ? Number(fastestEntry.avgMs) : null;
+        const rows = entries.map(function (e) {
+          const ok = !!(e && e.ok && e.avgMs != null);
+          const ms = ok ? Number(e.avgMs) : null;
+          const isBest = ok && ((fastestId && e.id === fastestId) || (fastestMs != null && ms === fastestMs));
+          const pct = e ? e.vsBaselinePct : null;
+          const isBaseline = pct === 0 || !!(bench && bench.baselineId && e && e.id === bench.baselineId);
+          let cls = "ce-bench-row";
+          if (isBest) cls += " best";
+          else if (isBaseline) cls += " baseline";
+          else if (ok) cls += (pct != null && pct < 0 ? " slow" : " fast");
+          const width = ok ? Math.max(6, Math.min(100, Math.round((ms / maxAvg) * 100))) : 0;
+          let badge = '<span class="pill sm">—</span>';
+          if (!ok) badge = '<span class="pill danger sm">失败</span>';
+          else if (isBaseline && !isBest) badge = '<span class="pill sm">基线</span>';
+          else if (pct != null && pct !== 0) badge = '<span class="pill ' + (pct > 0 ? "ok" : "danger") + ' sm">' + (pct > 0 ? "快 " : "慢 ") + esc(Math.abs(pct)) + '%</span>';
+          else if (isBest) badge = '<span class="pill ok sm">最快</span>';
+          const nameTag = isBest ? ' <span class="tag ok">最快</span>' : "";
+          const valueHtml = ok ? ('<b>' + esc(Math.round(ms)) + '</b> ms') : ('<b>—</b> ' + esc((e && e.error) || "失败"));
+          return '<div class="' + cls + '">' +
+            '<div class="ce-bench-top"><span class="ce-bench-name">' + esc((e && (e.label || e.id)) || "入口") + nameTag + '</span>' +
+            '<span class="ce-bench-val">' + valueHtml + '</span></div>' +
+            '<div class="ce-bench-bar"><i style="width:' + width + '%"></i></div>' + badge + '</div>';
+        }).join("");
+        const note = fastestEntry ? ("最快 " + (fastestEntry.label || fastestEntry.id || "入口") + " · " + Math.round(Number(fastestEntry.avgMs)) + "ms") : "数值越小越快";
+        benchHtml = '<div class="ce-panel">' +
+          '<div class="ce-panel-head"><span class="ce-panel-title"><svg class="icon"><use href="#i-activity"/></svg>多入口对比测速</span><span class="ce-panel-note">' + esc(note) + '</span></div>' +
+          '<div class="ce-bench-list">' + rows + '</div></div>';
+      }
+
+      if (results.length) {
+        const valid = results.filter(function (r) { return r && Number.isFinite(Number(r.ms)); });
+        const sorted = valid.slice().sort(function (a, b) { return Number(a.ms) - Number(b.ms); });
+        const top = sorted.slice(0, 6);
+        if (top.length) {
+          const fastest = top[0];
+          const kpis = [];
+          kpis.push('<div class="ce-kpi"><span>最快延迟</span><b>' + esc(fastest.ms) + '<small>ms</small></b><em>' + esc(fastest.ip || "—") + '</em></div>');
+          if (scan.total != null || scan.availableCount != null) {
+            const avail = scan.availableCount != null ? scan.availableCount : results.length;
+            const total = scan.total != null ? scan.total : "—";
+            kpis.push('<div class="ce-kpi"><span>可用节点</span><b>' + esc(avail) + '<small>/ ' + esc(total) + '</small></b><em>已测可用 / 共测</em></div>');
+          }
+          if (scan.p50 != null) kpis.push('<div class="ce-kpi"><span>P50 延迟</span><b>' + esc(scan.p50) + '<small>ms</small></b><em>中位响应</em></div>');
+          if (scan.p95 != null) kpis.push('<div class="ce-kpi"><span>P95 延迟</span><b>' + esc(scan.p95) + '<small>ms</small></b><em>长尾响应</em></div>');
+          const cards = top.map(function (r, i) {
+            const ms = Number(r.ms) || 0;
+            const width = Math.max(18, Math.min(100, Math.round((Number(fastest.ms) / (ms || 1)) * 100)));
+            return '<button type="button" class="ce-ip-card' + (i === 0 ? " top1" : "") + '" data-ce-copy="' + esc(r.ip || "") + '" title="点击复制 IP ' + esc(r.ip || "") + '">' +
+              '<span class="ce-ip-top"><span class="ce-rank">#' + (i + 1) + (i === 0 ? '<span class="ce-rank-sub"> 首选</span>' : '') + '</span><span class="ce-ip-ms"><b>' + esc(r.ms) + '</b> ms</span></span>' +
+              '<span class="ce-ip-addr">' + esc(r.ip || "—") + '</span>' +
+              '<span class="ce-ip-bar"><i style="width:' + width + '%"></i></span></button>';
+          }).join("");
+          kpiHtml = '<div class="ce-kpis">' + kpis.join("") + '</div>';
+          scanPanelHtml = '<div class="ce-panel">' +
+            '<div class="ce-panel-head"><span class="ce-panel-title"><svg class="icon"><use href="#i-globe"/></svg>Top IP 候选</span><span class="ce-panel-note">按延迟排序 · 点击复制</span></div>' +
+            '<div class="ce-ip-grid">' + cards + '</div></div>';
+        }
+      }
+
+      if (kpiHtml) blocks.push(kpiHtml);
+      if (scanPanelHtml || benchHtml) {
+        const gridCls = "ce-grid" + (scanPanelHtml && benchHtml ? "" : " single");
+        blocks.push('<div class="' + gridCls + '">' + scanPanelHtml + benchHtml + '</div>');
+      }
+
+      if (scan.hostsSnippet) {
+        blocks.push('<div class="ce-hosts">' +
+          '<div class="ce-hosts-head"><span class="ce-panel-title"><svg class="icon"><use href="#i-file"/></svg>hosts 片段 <span class="pill ok sm">已生成</span></span>' +
+          '<button class="btn outline xs" type="button" data-ce-copy-snippet><svg class="icon sm"><use href="#i-copy"/></svg>复制 hosts</button></div>' +
+          '<pre class="pre-box">' + esc(scan.hostsSnippet) + '</pre></div>');
+      }
+
+      if (!blocks.length) {
+        res.innerHTML = '<div class="ce-empty">扫描优选 IP 或运行多入口对比测速后，这里会展示 Top IP 候选、延迟对比与 hosts 片段。</div>';
+      } else {
+        res.innerHTML = '<div class="ce-visual">' + blocks.join("") + '</div>';
+        Array.prototype.forEach.call(res.querySelectorAll("[data-ce-copy]"), function (b) {
+          b.onclick = function () { copyText(b.getAttribute("data-ce-copy")); };
+        });
+        Array.prototype.forEach.call(res.querySelectorAll("[data-ce-copy-snippet]"), function (b) {
+          b.onclick = function () { copyText(scan.hostsSnippet || ""); };
+        });
+      }
     }
     const shortCe = $("short-ce-status");
     if (shortCe) {
@@ -3418,8 +3570,21 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
     const tileProxySub = $("tile-proxy-sub");
     if (tileProxySub) tileProxySub.textContent = "端口 " + s.proxy.port + " · 鉴权与模型白名单已就绪";
 
-    $("t-url").textContent = activeUrl || (isGradio ? "Gradio 隧道连接中…" : "尚未获得地址（等待 cloudflared 输出 / 或配置永久域名）");
-    $("t-base").textContent = activeUrl ? activeUrl + "/v1" : "…";
+    const prefInfo = (s.clientEdge && s.clientEdge.preferred) || {};
+    let prefEntryHost = String(prefInfo.host || "").trim().toLowerCase();
+    if (prefEntryHost.indexOf("://") >= 0) prefEntryHost = prefEntryHost.split("://").pop();
+    prefEntryHost = prefEntryHost.split("/")[0];
+    if (isGradio) prefEntryHost = "";
+    let callBase = prefEntryHost ? ("https://" + prefEntryHost) : (activeUrl || "");
+    while (callBase.length > 1 && callBase.slice(-1) === "/") callBase = callBase.slice(0, -1);
+    const callUrl = callBase ? callBase + "/v1" : "";
+    $("t-base").textContent = callUrl || (isGradio ? "Gradio 隧道连接中…" : "尚未获得地址（等待 cloudflared 输出 / 或配置永久域名）");
+    const heroEndpointBox = $("hero-endpoint-box");
+    if (heroEndpointBox) heroEndpointBox.title = prefEntryHost ? ("优选入口 " + prefEntryHost + (activeUrl ? "（主隧道 " + activeUrl + " 同样可用）" : "")) : (activeUrl || "");
+    const heroEndpointLabel = $("hero-endpoint-label");
+    if (heroEndpointLabel) heroEndpointLabel.textContent = prefEntryHost ? "优选入口地址（OpenAI 兼容）" : "调用地址（OpenAI 兼容）";
+    const heroEntryTag = $("hero-entry-tag");
+    if (heroEntryTag) heroEntryTag.hidden = !prefEntryHost;
 
     const permanent = !!(s.tunnel.permanent || s.config.permanentDomain);
     const modeTag = $("tunnelModeTag");
@@ -3487,10 +3652,10 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
     renderAccountsSync(s);
     renderRobustness(s.autostart, s.tunnelCli, s.pinggy);
     renderConcurrency(s.concurrency);
-    if (activeUrl) qr($("t-qr"), activeUrl + "/v1");
+    if (callUrl) qr($("t-qr"), callUrl);
     else $("t-qr").innerHTML = "";
     const qrWrap = $("t-qr-wrap");
-    if (qrWrap) qrWrap.style.display = activeUrl ? "" : "none";
+    if (qrWrap) qrWrap.style.display = callUrl ? "" : "none";
 
     const L = s.lan;
     $("lan-url").textContent = L.lanUrl;

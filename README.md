@@ -72,10 +72,10 @@
 - **访问控制** — 可选来源 IP / CIDR 白名单（IPv4 / IPv6）与 CORS 开关（默认关闭）；真实客户端 IP 优先取 `cf-connecting-ip` / `x-forwarded-for`。
 - **域名体检与告警** — 检查 `~/.cloudflared/config.yml` 的 tunnel / credentials / hostname / ingress 端口并给出修复指引；低频检测 cloudflared 新版本，看板横幅汇总探测失败、高频 429/502、失效模型、过期密钥与新版本提醒。
 - **多入口 Ingress 与网络诊断（v2.2.0）** — 支持在主域名之外管理多条 ingress 规则（备用域名、本地端口分流、通配符与 404 兜底），保存时自动 patch `config.yml` 并同步/重启服务；体检全部入口 DNS 与端口，安全拦截直指网关 3425 的规则；诊断 `HTTP_PROXY`/`NO_PROXY` 覆盖并生成 Clash TUN 直连规则；分层归因 Portal Hub / Magpie 网关 401、CF 530/1033/522/1000 与代理超时。
-- **客户端入口优选与多入口测速（v2.3.0）** — 扫描 Cloudflare 公开网段 443 端口 TLS+TTFB，输出 Top IP、P50/P95、hosts 片段与 DNS A 记录；保存优选 IP 基线并后台巡检漂移告警；横向对比主域名 / 优选入口 / LAN / 本地反代的平均延迟与提速百分比。
+- **客户端入口优选与多入口测速（v2.3.0）** — 扫描 Cloudflare 公开网段 443 端口 TLS+TTFB，输出 Top IP、P50/P95、hosts 片段与 DNS A 记录；保存优选 IP 基线并后台巡检漂移告警；横向对比主域名 / 优选入口 / LAN / 本地反代的平均延迟与提速百分比；面板以延迟 KPI、Top IP 卡片、条形对比与可复制 hosts 片段直观展示结果。
 - **精细化密钥策略与自启健壮性（v3.0.0）** — 单密钥新增 `allowedPaths` / `allowedHosts` / `allowedIps` 策略；新增开机自启体检（cloudflared 自动启动 + Magpie 登录自启提示）；提供绕开 Zero Trust 绑卡的 Named Tunnel CLI 引导；支持一键启停 Pinggy 免安装 60 分钟临时验证隧道。
 - **配置迁移** — 面板支持脱敏配置导出（不含明文密钥 / hash）与导入，并可管理 Agent 分类 / 图标（写入前备份 `agents-state.json`）。
-- **二维码** — 面板为隧道调用地址生成二维码，手机扫码即填。
+- **二维码** — 面板为调用地址（优先使用已保存的优选入口，未配置时回退主隧道地址）生成二维码，手机扫码即填。
 - **降级优于崩溃** — 反代 / 隧道 / 面板 / 健康探测四个子系统各自独立 try/catch，任一失败只关掉该子系统并标记 `degraded`，不影响其余功能，也不影响 Magpie 宿主。
 
 ## 架构

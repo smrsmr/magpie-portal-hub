@@ -258,4 +258,10 @@ test("panel inline scripts compile without syntax errors", async () => {
   assert.match(html, /--orange: #ff6900/);
   assert.match(html, /--r-xl: 28px/);
   assert.doesNotMatch(html, /id="edge-block"/);
+  // 客户端入口优选可视化结果面板 & Hero 展示单一优选调用地址
+  assert.match(html, /ce-visual/);
+  assert.match(html, /ce-bench-row/);
+  assert.match(html, /hosts 片段/);
+  assert.match(html, /id="hero-entry-tag"/);
+  assert.match(html, /id="hero-endpoint-label"/);
 });
