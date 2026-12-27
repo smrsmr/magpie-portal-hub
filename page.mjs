@@ -19,15 +19,19 @@ import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 
 import { loadConfig, saveConfig, scanModels, findStaleModels, pruneAllowedModels } from "./models.mjs";
-import { tunnelState, saveTunnelState, log } from "./tunnel.mjs";
+import { tunnelState, saveTunnelState, log, PROXY_PORT } from "./tunnel.mjs";
 import { getProxyStatus, startLanProxy, stopLanProxy, getConcurrencyStatus } from "./proxy.mjs";
 import { gradioStatus } from "./gradio.mjs";
 import { listKeys, createKey, regenerateKey, renameKey, deleteKey, revealKey, setKeyPolicy } from "./keys.mjs";
 import { recentCalls, clearRequests, isNoiseCall, summarizeCalls } from "./requests.mjs";
 import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret } from "./lan.mjs";
-import { serviceStatus, controlService, repairService } from "./cfservice.mjs";
-import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck, checkDomainConfig, applyEdgeConfig } from "./control.mjs";
+import { serviceStatus, controlService, repairService, checkAutostart, getAutostartStatus, getNamedTunnelGuide } from "./cfservice.mjs";
+import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck, checkDomainConfig, applyEdgeConfig, applyIngressRules, runNetworkDiagnoseNow, runClientEdgeScanNow, savePreferredIpsNow, checkPreferredIpsNow, benchmarkEntriesNow } from "./control.mjs";
 import { runEdgeSpeedTest, getEdgeOverview } from "./edge.mjs";
+import { getIngressOverview } from "./ingress.mjs";
+import { getClientEdgeState, getPreferredIpsConfig, getLastBenchmark } from "./client-edge.mjs";
+import { getSaasConfigOverview, saveSaasConfigPatch, orchestrateSaasSetup, syncPreferredIpsToCloudDns, createCloudDnsApi, loadSaasSecrets } from "./saas.mjs";
+import { getPinggyStatus, startPinggyTunnel, stopPinggyTunnel } from "./pinggy.mjs";
 import { openPanelNow, getCfUpdateState, checkCfUpdate } from "./panel.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -74,6 +78,18 @@ const ACTION_LIST = [
   "domain-check",
   "edge-speedtest",
   "edge-config",
+  "ingress-apply",
+  "diagnose",
+  "client-edge-scan",
+  "client-edge-preferred",
+  "client-edge-check",
+  "benchmark",
+  "saas-config",
+  "saas-orchestrate",
+  "saas-sync-ips",
+  "pinggy-start",
+  "pinggy-stop",
+  "autostart-check",
   "lan-proxy",
   "logs-clear",
   "lan-enable",
@@ -406,6 +422,21 @@ function cleanPayload(action, request) {
         }
         payload.allowedModels = list;
       }
+      for (const field of ["allowedPaths", "allowedHosts", "allowedIps"]) {
+        if (request[field] !== undefined) {
+          if (!Array.isArray(request[field]) || request[field].length > 50) {
+            return { error: `${field} 格式无效` };
+          }
+          const arr = [];
+          for (const item of request[field]) {
+            const v = str(item, 200);
+            if (!v) return { error: `${field} 包含无效条目` };
+            const norm = field === "allowedHosts" ? v.toLowerCase() : v;
+            if (!arr.includes(norm)) arr.push(norm);
+          }
+          payload[field] = arr;
+        }
+      }
       for (const field of ["rpmLimit", "dailyLimit"]) {
         if (request[field] !== undefined) {
           const n = Number(request[field]);
@@ -451,6 +482,83 @@ function cleanPayload(action, request) {
       const r1 = str(request.region1Ip, 64) || "";
       const r2 = str(request.region2Ip, 64) || "";
       return { payload: { protocol, ipVersion, region1Ip: r1, region2Ip: r2 } };
+    }
+    case "ingress-apply": {
+      if (!Array.isArray(request.rules)) return { error: "ingress 规则格式无效" };
+      if (request.rules.length > 50) return { error: "ingress 规则数量超过上限" };
+      const rules = [];
+      for (const item of request.rules) {
+        if (!item || typeof item !== "object") return { error: "ingress 规则条目无效" };
+        const hostname = str(item.hostname, 253);
+        const service = str(item.service, 300);
+        if (!hostname || !service) return { error: "每条 ingress 规则必须包含 hostname 与 service" };
+        const rule = { hostname, service };
+        if (item.path !== undefined) rule.path = str(item.path, 200) || "";
+        if (item.note !== undefined) rule.note = str(item.note, 80) || "";
+        rules.push(rule);
+      }
+      return { payload: { rules } };
+    }
+    case "client-edge-scan": {
+      const host = str(request.host, 253);
+      if (!host) return { error: "目标域名无效" };
+      const payload = { host, deep: request.deep === true };
+      if (request.timeoutMs !== undefined) {
+        const n = Number(request.timeoutMs);
+        if (!Number.isFinite(n) || n < 300 || n > 10000) return { error: "超时参数无效" };
+        payload.timeoutMs = Math.floor(n);
+      }
+      if (request.limit !== undefined) {
+        const n = Number(request.limit);
+        if (!Number.isFinite(n) || n < 1 || n > 100) return { error: "数量参数无效" };
+        payload.limit = Math.floor(n);
+      }
+      return { payload };
+    }
+    case "client-edge-preferred": {
+      const host = str(request.host, 253);
+      if (!host) return { error: "目标域名无效" };
+      if (!Array.isArray(request.ips)) return { error: "IP 列表格式无效" };
+      if (request.ips.length > 10) return { error: "优选 IP 数量超过上限" };
+      const ips = request.ips.map((x) => str(x, 64)).filter(Boolean);
+      return { payload: { host, ips } };
+    }
+    case "client-edge-check": {
+      const payload = {};
+      if (request.host !== undefined) {
+        const host = str(request.host, 253);
+        if (!host) return { error: "目标域名无效" };
+        payload.host = host;
+      }
+      return { payload };
+    }
+    case "benchmark": {
+      const payload = {};
+      if (request.rounds !== undefined) {
+        const n = Number(request.rounds);
+        if (!Number.isFinite(n) || n < 1 || n > 10) return { error: "轮数参数无效" };
+        payload.rounds = Math.floor(n);
+      }
+      return { payload };
+    }
+    case "saas-config": {
+      const payload = {};
+      for (const f of ["cfZone", "fallbackOrigin", "customHostname", "clouddnsZone"]) {
+        if (request[f] !== undefined) payload[f] = str(request[f], 253) || "";
+      }
+      return { payload };
+    }
+    case "saas-orchestrate": {
+      const payload = {};
+      for (const f of ["cfZone", "fallbackOrigin", "customHostname", "clouddnsZone"]) {
+        if (request[f] !== undefined) payload[f] = str(request[f], 253) || "";
+      }
+      if (request.cfToken !== undefined) payload.cfToken = str(request.cfToken, 512) || "";
+      if (request.clouddnsAuthId !== undefined) payload.clouddnsAuthId = str(request.clouddnsAuthId, 128) || "";
+      if (request.clouddnsAuthPassword !== undefined) payload.clouddnsAuthPassword = str(request.clouddnsAuthPassword, 256) || "";
+      if (request.clouddnsSubAuthId !== undefined) payload.clouddnsSubAuthId = str(request.clouddnsSubAuthId, 128) || "";
+      if (request.clouddnsSubAuthPassword !== undefined) payload.clouddnsSubAuthPassword = str(request.clouddnsSubAuthPassword, 256) || "";
+      return { payload };
     }
     default:
       return { payload: {} };
@@ -618,6 +726,78 @@ async function dispatchPageAction({ action, payload }) {
         const r = await applyEdgeConfig(payload);
         return { ok: r.ok !== false && !r.canceled, message: r.note || (r.canceled ? "已取消管理员授权" : "边缘优选已更新") };
       }
+      case "ingress-apply": {
+        const r = await applyIngressRules(payload.rules);
+        return { ok: r.ok !== false && !r.canceled, message: r.note || (r.canceled ? "已取消管理员授权" : "多入口 ingress 已更新") };
+      }
+      case "diagnose": {
+        const r = runNetworkDiagnoseNow();
+        return { ok: true, message: r.summary };
+      }
+      case "client-edge-scan": {
+        const r = await runClientEdgeScanNow(payload);
+        if (!r.ok) return { ok: false, message: r.error || "扫描失败" };
+        const best = r.results[0];
+        return {
+          ok: true,
+          message: best
+            ? `客户端优选扫描完成：最快 ${best.ip} ${best.ms}ms（可用 ${r.availableCount}/${r.total}）`
+            : `扫描完成：没有可用 IP（共测 ${r.total} 个）`,
+        };
+      }
+      case "client-edge-preferred": {
+        const r = savePreferredIpsNow(payload);
+        return { ok: true, message: r.note || "已保存优选 IP" };
+      }
+      case "client-edge-check": {
+        const r = await checkPreferredIpsNow(payload);
+        if (!r.ok && r.error) return { ok: false, message: r.error };
+        return { ok: true, message: r.note || (r.ok ? "巡检通过" : "巡检发现异常") };
+      }
+      case "benchmark": {
+        const r = await benchmarkEntriesNow(payload);
+        if (!r.ok) return { ok: false, message: r.error || "对比测速失败" };
+        const fastest = (r.entries || []).find((e) => e.id === r.fastestId);
+        return { ok: true, message: fastest ? `对比完成：最快 ${fastest.label}（${fastest.avgMs}ms）` : "对比测速完成" };
+      }
+      case "saas-config": {
+        const r = saveSaasConfigPatch(payload);
+        return { ok: true, message: `SaaS 配置已保存（${r.config?.customHostname || r.config?.cfZone || "已更新"}）` };
+      }
+      case "saas-orchestrate": {
+        const r = await orchestrateSaasSetup(payload);
+        if (!r.ok) return { ok: false, message: r.error || r.advice || `编排未完成（${r.status || "failed"}）` };
+        return { ok: true, message: `SaaS 编排完成：${r.customHostname}（${r.status}）` };
+      }
+      case "saas-sync-ips": {
+        const cfg = loadConfig();
+        const sec = loadSaasSecrets();
+        const api = createCloudDnsApi({
+          authId: sec.clouddnsAuthId || "",
+          authPassword: sec.clouddnsAuthPassword || "",
+          subAuthId: sec.clouddnsSubAuthId || "",
+          subAuthPassword: sec.clouddnsSubAuthPassword || "",
+        });
+        const r = await syncPreferredIpsToCloudDns({
+          clouddnsApi: api,
+          zone: cfg.saasConfig?.clouddnsZone || "",
+          host: cfg.saasConfig?.customHostname || cfg.preferredIps?.host || "",
+          ips: cfg.preferredIps?.ips || [],
+        });
+        return { ok: !!r.ok, message: r.note || r.error || "同步完成" };
+      }
+      case "pinggy-start": {
+        const r = await startPinggyTunnel({ targetHost: payload.targetHost, targetPort: payload.targetPort });
+        return r.ok ? { ok: true, message: `Pinggy 临时隧道已启动：${r.url || "等待分配"}` } : { ok: false, message: r.error || "启动失败" };
+      }
+      case "pinggy-stop": {
+        const r = stopPinggyTunnel();
+        return { ok: true, message: r.stopped ? "Pinggy 临时隧道已停止" : "Pinggy 未运行" };
+      }
+      case "autostart-check": {
+        const r = await checkAutostart({ proxyStatus: getProxyStatus() });
+        return { ok: true, message: r.note };
+      }
       case "lan-proxy": {
         const cfg = loadConfig();
         cfg.lanProxy = payload.on;
@@ -777,6 +957,7 @@ export function buildPageSnapshot() {
       corsEnabled: cfg.corsEnabled === true,
       serviceAutoMaintain: cfg.serviceAutoMaintain !== false,
       serviceDesired: cfg.serviceDesired === "stopped" ? "stopped" : "running",
+      ingressRules: cfg.ingressRules || [],
     },
     tunnel: {
       url: tunnelState.url || null,
@@ -790,6 +971,15 @@ export function buildPageSnapshot() {
     },
     service: serviceStatus(),
     edge: getEdgeOverview(),
+    ingress: getIngressOverview({ permanentDomain: cfg.permanentDomain || tunnelState.permanent || "", proxyPort: PROXY_PORT, keys }),
+    diagnose: runNetworkDiagnoseNow(),
+    clientEdge: getClientEdgeState(),
+    preferredIps: getPreferredIpsConfig(),
+    benchmark: getLastBenchmark(),
+    saas: getSaasConfigOverview(),
+    autostart: getAutostartStatus(),
+    tunnelCli: getNamedTunnelGuide(),
+    pinggy: getPinggyStatus(),
     proxy: getProxyStatus(),
     gradio: gradioStatus(),
     cfUpdate: getCfUpdateState(),

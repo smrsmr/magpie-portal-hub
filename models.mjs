@@ -64,6 +64,80 @@ export function normalizeEdgeConfig(raw) {
   };
 }
 
+export function normalizeIngressRulesConfig(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const hostname = String(item.hostname || "").trim().toLowerCase();
+    const service = String(item.service || "").trim();
+    if (!hostname && !service) continue;
+    const rule = { hostname, service };
+    if (item.path && typeof item.path === "string" && item.path.trim()) rule.path = item.path.trim();
+    if (item.note && typeof item.note === "string" && item.note.trim()) rule.note = item.note.trim().slice(0, 80);
+    out.push(rule);
+    if (out.length >= 50) break;
+  }
+  return out;
+}
+
+export function normalizePreferredIps(raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const host = String(r.host || "").trim().toLowerCase().replace(/^https?:\/\//, "").split("/")[0];
+  const ips = (Array.isArray(r.ips) ? r.ips : [])
+    .map((x) => String(x || "").trim())
+    .filter((x) => isIP(x) === 4)
+    .filter((x, i, arr) => arr.indexOf(x) === i)
+    .slice(0, 10);
+  const baselineMs = Number.isFinite(Number(r.baselineMs)) && Number(r.baselineMs) > 0 ? Math.round(Number(r.baselineMs)) : 0;
+  const alerts = Array.isArray(r.alerts)
+    ? r.alerts.filter((a) => a && typeof a === "object").map((a) => ({
+      level: a.level === "danger" ? "danger" : "warn",
+      code: String(a.code || "preferred_ip_alert"),
+      ip: a.ip ? String(a.ip) : null,
+      ms: Number.isFinite(Number(a.ms)) ? Number(a.ms) : null,
+      message: String(a.message || "").slice(0, 240),
+    })).slice(0, 10)
+    : [];
+  return {
+    host,
+    ips,
+    baselineMs,
+    updatedAt: typeof r.updatedAt === "string" ? r.updatedAt : null,
+    lastCheckAt: typeof r.lastCheckAt === "string" ? r.lastCheckAt : null,
+    lastCheckOk: typeof r.lastCheckOk === "boolean" ? r.lastCheckOk : null,
+    alerts,
+  };
+}
+
+export function normalizeSaasConfig(raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const cleanHost = (v) => String(v || "").trim().toLowerCase().replace(/^https?:\/\//, "").split("/")[0];
+  const ips = (Array.isArray(r.preferredIps) ? r.preferredIps : [])
+    .map((x) => String(x || "").trim())
+    .filter((x) => isIP(x) === 4)
+    .filter((x, i, arr) => arr.indexOf(x) === i)
+    .slice(0, 5);
+  const lo = r.lastOrchestration && typeof r.lastOrchestration === "object"
+    ? {
+      status: String(r.lastOrchestration.status || ""),
+      ok: !!r.lastOrchestration.ok,
+      at: typeof r.lastOrchestration.at === "string" ? r.lastOrchestration.at : null,
+      customHostname: cleanHost(r.lastOrchestration.customHostname),
+      fallbackOrigin: cleanHost(r.lastOrchestration.fallbackOrigin),
+      clouddnsZone: cleanHost(r.lastOrchestration.clouddnsZone),
+    }
+    : null;
+  return {
+    cfZone: cleanHost(r.cfZone),
+    fallbackOrigin: cleanHost(r.fallbackOrigin),
+    customHostname: cleanHost(r.customHostname),
+    clouddnsZone: cleanHost(r.clouddnsZone),
+    preferredIps: ips,
+    lastOrchestration: lo,
+  };
+}
+
 export function loadConfig() {
   const c = readJson(CONFIG_FILE) || {};
   const aliases = {};
@@ -96,6 +170,12 @@ export function loadConfig() {
     corsEnabled: c.corsEnabled === true,
     // 边缘 IP 优选（hosts 固定 region1/region2 + cloudflared 协议/IP 版本）
     edgeConfig: normalizeEdgeConfig(c.edgeConfig),
+    // 多入口 ingress 额外规则（主域名之外的 SaaS 自定义主机名 / 备用域名 / 本地端口分流）
+    ingressRules: normalizeIngressRulesConfig(c.ingressRules),
+    // 客户端入口侧优选 IP 与漂移巡检状态
+    preferredIps: normalizePreferredIps(c.preferredIps),
+    // Cloudflare for SaaS + ClouDNS 编排配置（不含密钥）
+    saasConfig: normalizeSaasConfig(c.saasConfig),
   };
 }
 

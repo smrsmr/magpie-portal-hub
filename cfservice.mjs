@@ -12,13 +12,14 @@
 //   · 所有异步/回调内部 try/catch，绝不向 Magpie 宿主抛异常
 
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, rmSync, readdirSync } from "node:fs";
 import { join, dirname, isAbsolute, resolve } from "node:path";
 import os from "node:os";
 
-import { cfBin, log, tunnelState } from "./tunnel.mjs";
+import { cfBin, log, tunnelState, PROXY_PORT } from "./tunnel.mjs";
 import { loadConfig } from "./models.mjs";
 import { getHostsPath } from "./edge.mjs";
+import { parseTunnelConfigFull } from "./ingress.mjs";
 
 const HOME = process.env.USERPROFILE || os.homedir();
 const MAGPIE_CACHE = join(HOME, ".cache", "magpie");
@@ -88,34 +89,29 @@ export function readUserTunnelConfig(path = USER_CF_CONFIG) {
     service: null,
     protocol: null,
     edgeIpVersion: null,
+    ingress: [],
+    hostnames: [],
   };
   try {
     if (!existsSync(path)) return base;
     const text = readFileSync(path, "utf8");
-    const strip = (s) => String(s || "").trim().replace(/^["']|["']$/g, "");
-    const tunnelMatch = text.match(/^\s*tunnel:\s*(.+?)\s*$/m);
-    const credMatch = text.match(/^\s*credentials-file:\s*(.+?)\s*$/m);
-    const hostMatch = text.match(/^\s*-\s*hostname:\s*(.+?)\s*$/m)
-      || text.match(/^\s*hostname:\s*(.+?)\s*$/m);
-    const svcMatch = text.match(/^\s*service:\s*(https?:\/\/\S+)\s*$/m);
-    const protoMatch = text.match(/^protocol:\s*(.+?)\s*$/m);
-    const verMatch = text.match(/^edge-ip-version:\s*(.+?)\s*$/m);
-
-    const tunnel = tunnelMatch ? strip(tunnelMatch[1]) : null;
-    let credentialsFile = credMatch ? strip(credMatch[1]) : null;
+    const parsed = parseTunnelConfigFull(text);
+    let credentialsFile = parsed.credentialsFile || null;
     if (credentialsFile && !isAbsolute(credentialsFile)) {
       credentialsFile = resolve(dirname(path), credentialsFile);
     }
     return {
       exists: true,
       path,
-      tunnel: tunnel || null,
+      tunnel: parsed.tunnel || null,
       credentialsFile: credentialsFile || null,
       credentialsExists: credentialsFile ? existsSync(credentialsFile) : false,
-      hostname: hostMatch ? strip(hostMatch[1]) : null,
-      service: svcMatch ? strip(svcMatch[1]) : null,
-      protocol: protoMatch ? strip(protoMatch[1]) : null,
-      edgeIpVersion: verMatch ? strip(verMatch[1]) : null,
+      hostname: parsed.hostname || null,
+      service: parsed.service || null,
+      protocol: parsed.protocol || null,
+      edgeIpVersion: parsed.edgeIpVersion || null,
+      ingress: parsed.ingress || [],
+      hostnames: parsed.hostnames || [],
     };
   } catch (e) {
     return { ...base, error: String(e?.message || e).slice(0, 200) };
@@ -1051,4 +1047,193 @@ async function maintainOnce() {
   } catch (e) {
     try { log(`[service] maintainOnce 异常: ${e?.message}`); } catch {}
   }
+}
+
+// ---------- 开机自启体检与 Named Tunnel CLI 引导（v3.0.0） ----------
+
+const autostartState = {
+  checkedAt: null,
+  serviceAuto: false,
+  magpieAuto: null,
+  platform: process.platform,
+  warnings: [],
+  note: "尚未检查",
+  ok: true,
+};
+
+export function getAutostartStatus() {
+  return {
+    ...autostartState,
+    warnings: Array.isArray(autostartState.warnings) ? autostartState.warnings.map((w) => ({ ...w })) : [],
+  };
+}
+
+function readMagpieSettingsFile() {
+  try {
+    return JSON.parse(readFileSync(join(HOME, ".config", "magpie", "settings.json"), "utf8"));
+  } catch { return null; }
+}
+
+// 检查 cloudflared 服务自动启动 + Magpie 登录自启 + 代理重试状态
+export async function checkAutostart(opts = {}) {
+  const platform = opts.platform || process.platform;
+  if (!opts.service) {
+    await refreshServiceStatus({ force: true }).catch(() => {});
+  }
+  const svc = opts.service || serviceStatus();
+  const proxy = opts.proxyStatus || null;
+  const warnings = [];
+
+  const serviceAuto = !!(svc.supported && svc.installed && svc.startType === "auto");
+  if (!svc.supported) {
+    warnings.push({ level: "info", code: "service_unsupported", message: "当前平台不支持自动管理 cloudflared 系统服务" });
+  } else if (!svc.installed) {
+    warnings.push({ level: "warn", code: "service_not_installed", message: "未检测到 cloudflared 系统服务，开机不会自动拉起隧道" });
+  } else if (svc.startType !== "auto") {
+    warnings.push({ level: "warn", code: "service_not_auto", message: `cloudflared 服务启动类型为 ${svc.startType || "未知"}，建议在“修复服务”中设为自动启动` });
+  }
+
+  let magpieAuto = null;
+  if (platform === "win32") {
+    try {
+      const r = await (typeof opts.runCmd === "function" ? opts.runCmd : run)(
+        "reg.exe", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"], 6000
+      );
+      const txt = `${r.stdout || ""}\n${r.stderr || ""}`;
+      magpieAuto = r.ok && /magpie/i.test(txt);
+    } catch {
+      magpieAuto = false;
+    }
+  } else if (platform === "linux") {
+    const exists = typeof opts.existsFn === "function" ? opts.existsFn : existsSync;
+    magpieAuto = exists(join(HOME, ".config", "systemd", "user", "magpie.service"))
+      || exists(join(HOME, ".config", "autostart", "magpie.desktop"));
+  } else if (platform === "darwin") {
+    try {
+      const dir = join(HOME, "Library", "LaunchAgents");
+      const files = typeof opts.listDir === "function" ? opts.listDir(dir) : (existsSync(dir) ? readdirSync(dir) : []);
+      magpieAuto = files.some((f) => /magpie/i.test(String(f)));
+    } catch {
+      magpieAuto = false;
+    }
+  }
+
+  const settings = opts.settings !== undefined ? opts.settings : readMagpieSettingsFile();
+  if (magpieAuto === false && settings && settings.autostart === true) magpieAuto = true;
+  if (magpieAuto === false) {
+    warnings.push({ level: "warn", code: "magpie_not_autostart", message: "未检测到 Magpie 登录自启，重启电脑后需手动启动 Magpie 才能恢复 3486/3425 服务" });
+  }
+
+  if (platform === "win32") {
+    warnings.push({
+      level: "info",
+      code: "magpie_login_only",
+      message: "Magpie 是登录自启（托盘），不是系统服务；若重启后停留在锁屏未登录 Windows，cloudflared 隧道虽连着但 Portal Hub 3486 会返回 502。",
+    });
+  }
+
+  if (proxy && proxy.retrying) {
+    warnings.push({
+      level: "warn",
+      code: "proxy_port_retrying",
+      message: `本地反代端口 ${proxy.port || ""} 暂被占用，已重试 ${proxy.attempt || 0} 次（${proxy.error || "等待释放"}）`,
+    });
+  }
+
+  const ok = warnings.every((w) => w.level !== "warn");
+  Object.assign(autostartState, {
+    checkedAt: Date.now(),
+    serviceAuto,
+    magpieAuto,
+    platform,
+    warnings,
+    ok,
+    note: ok
+      ? "开机自启体检通过（cloudflared 自动启动与 Magpie 自启均就绪）"
+      : `自启体检发现 ${warnings.filter((w) => w.level === "warn").length} 项提示：${warnings.filter((w) => w.level === "warn").map((w) => w.message).join("；")}`,
+  });
+  return getAutostartStatus();
+}
+
+// Named Tunnel 命令行创建引导（绕开 Zero Trust Dashboard 绑卡限制）
+export function getNamedTunnelGuide(opts = {}) {
+  const cfDir = opts.cfDir || USER_CF_DIR;
+  const exists = typeof opts.existsFn === "function" ? opts.existsFn : existsSync;
+  const listDir = typeof opts.listDir === "function" ? opts.listDir : (d) => (existsSync(d) ? readdirSync(d) : []);
+  const certPath = join(cfDir, "cert.pem");
+  const certExists = exists(certPath);
+  const files = listDir(cfDir);
+  const credentialFiles = files.filter((f) => /\.json$/i.test(String(f)));
+  const cfg = opts.config || readUserTunnelConfig();
+  const tunnelName = opts.tunnelName || resolveTunnelName(cfg, serviceState.imagePath) || "portal-hub";
+  let hostname = opts.hostname || cfg.hostname || "";
+  if (!hostname) {
+    try {
+      const appCfg = loadConfig();
+      hostname = String(appCfg.permanentDomain || "").replace(/^https?:\/\//, "").split("/")[0];
+    } catch {}
+  }
+  if (!hostname) hostname = "gw.example.com";
+  const bin = process.platform === "win32" ? "cloudflared.exe" : "cloudflared";
+  const configTemplate = [
+    `tunnel: ${tunnelName}`,
+    `credentials-file: ${join(cfDir, "<tunnel-id>.json")}`,
+    "protocol: http2",
+    "ingress:",
+    `  - hostname: ${hostname}`,
+    `    service: http://127.0.0.1:${PROXY_PORT}`,
+    "  - service: http_status:404",
+  ].join("\n");
+
+  const steps = [
+    {
+      id: "login",
+      title: "1. 命令行登录授权（免 Zero Trust 绑卡）",
+      command: `${bin} tunnel login`,
+      note: certExists ? "已检测到 cert.pem，可跳过此步" : "在弹出页面登录 Cloudflare 并选择对应域名授权，生成 ~/.cloudflared/cert.pem",
+      done: certExists,
+    },
+    {
+      id: "create",
+      title: "2. 创建命名隧道",
+      command: `${bin} tunnel create ${tunnelName}`,
+      note: credentialFiles.length ? `已检测到凭据文件：${credentialFiles.join(", ")}` : "生成隧道 ID 与 <tunnel-id>.json 凭据文件",
+      done: credentialFiles.length > 0,
+    },
+    {
+      id: "route",
+      title: "3. 绑定 DNS 路由",
+      command: `${bin} tunnel route dns ${tunnelName} ${hostname}`,
+      note: "自动创建 CNAME 指向 <tunnel-id>.cfargotunnel.com",
+      done: !!(cfg.exists && cfg.hostname),
+    },
+    {
+      id: "config",
+      title: "4. 写入 ~/.cloudflared/config.yml",
+      command: `# 写入 ${cfg.path || join(cfDir, "config.yml")}\n${configTemplate}`,
+      note: `入口 service 必须指向 Portal Hub 反代端口 ${PROXY_PORT}，不要填网关端口 3425`,
+      done: !!(cfg.exists && cfg.service && String(cfg.service).includes(`:${PROXY_PORT}`)),
+    },
+    {
+      id: "run",
+      title: "5. 启动隧道（或安装为系统服务）",
+      command: `${bin} tunnel run ${tunnelName}`,
+      note: "长期运行可在面板点击“修复服务”同步到 SYSTEM 并设为开机自启",
+      done: !!(serviceState.installed && serviceState.state === "running"),
+    },
+  ];
+
+  return {
+    certPath,
+    certExists,
+    credentialFiles,
+    tunnelName,
+    hostname,
+    configPath: cfg.path || join(cfDir, "config.yml"),
+    configTemplate,
+    steps,
+    note: certExists
+      ? "已具备命令行授权证书，可直接执行创建与路由命令"
+      : "可通过 cloudflared tunnel login 命令行授权，无需在 Zero Trust Dashboard 绑卡",
+  };
 }

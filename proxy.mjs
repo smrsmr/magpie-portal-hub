@@ -15,7 +15,7 @@
 
 import { createServer, request as httpRequest, Agent } from "node:http";
 import { PROXY_PORT, log } from "./tunnel.mjs";
-import { validateKeyDetailed } from "./keys.mjs";
+import { validateKeyDetailed, isHostAllowedForKey, isPathAllowedForKey } from "./keys.mjs";
 import { loadConfig, isModelAllowedForKey, resolveModelAlias, filterGatewayModels } from "./models.mjs";
 import { recordCall } from "./requests.mjs";
 
@@ -632,6 +632,23 @@ async function handleRequest(req, res) {
       return;
     }
     const keyInfo = auth.key;
+    // ①b 单密钥入口维度策略：Host / 路径 / 来源 IP（留空不限制）
+    const reqHost = req.headers.host || req.headers["x-forwarded-host"] || req.headers["cf-forwarded-host"] || "";
+    if (Array.isArray(keyInfo.allowedHosts) && keyInfo.allowedHosts.length && !isHostAllowedForKey(reqHost, keyInfo)) {
+      recordCall({ keyId: keyInfo.id, keyName: keyInfo.name, model: "", status: 403, ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname });
+      sendJson(res, 403, { error: { message: `密钥「${keyInfo.name}」不允许从当前入口域名访问（${reqHost || "未知"}）`, type: "host_not_allowed" } });
+      return;
+    }
+    if (Array.isArray(keyInfo.allowedPaths) && keyInfo.allowedPaths.length && !isPathAllowedForKey(url.pathname, keyInfo)) {
+      recordCall({ keyId: keyInfo.id, keyName: keyInfo.name, model: "", status: 403, ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname });
+      sendJson(res, 403, { error: { message: `密钥「${keyInfo.name}」不允许访问路径 ${url.pathname}`, type: "path_not_allowed" } });
+      return;
+    }
+    if (Array.isArray(keyInfo.allowedIps) && keyInfo.allowedIps.length && !isIpAllowed(ip, keyInfo.allowedIps)) {
+      recordCall({ keyId: keyInfo.id, keyName: keyInfo.name, model: "", status: 403, ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname });
+      sendJson(res, 403, { error: { message: `密钥「${keyInfo.name}」不允许从当前来源 IP（${ip || "未知"}）访问`, type: "ip_not_allowed" } });
+      return;
+    }
     const activeSlot = beginActive({
       keyId: keyInfo.id,
       keyName: keyInfo.name,

@@ -1,5 +1,43 @@
 # 更新记录
 
+## 3.0.0 — 2026-12-27
+
+**精细化密钥策略（路径/Host/IP）与自启健壮性**
+
+- **单密钥入口维度策略**：`keys.mjs` 新增 `allowedPaths`（如 `/v1/*`）、`allowedHosts`（支持 `*.example.com` / `.example.com`）、`allowedIps`（IP/CIDR）字段，`proxy.mjs` 在鉴权后立即校验并分别返回 `403 host_not_allowed` / `path_not_allowed` / `ip_not_allowed`；面板与 Magpie 页面策略弹窗及配置导入导出同步支持。
+- **开机自启体检**：`cfservice.mjs` 新增 `checkAutostart()` / `getAutostartStatus()`，检查 `cloudflared` 服务自动启动、Magpie 登录自启（Windows 注册表 Run / Linux systemd & autostart / macOS LaunchAgents）、代理端口重试状态，并提示“Magpie 为登录自启，未登录 Windows 时隧道会返回 502”。
+- **Named Tunnel CLI 引导**：新增 `getNamedTunnelGuide()`，检查 `~/.cloudflared/cert.pem` 与凭据文件并输出绕开 Zero Trust 绑卡的 5 步命令行引导与 `config.yml` 模板。
+- **Pinggy 免安装临时验证隧道**：新增 `pinggy.mjs`，通过系统 `ssh -R0:127.0.0.1:3486 a.pinggy.io` 启停 60 分钟临时验证隧道并展示剩余分钟数；面板与 Magpie 页面均提供控制入口，看板异常横幅汇总代理重试、优选漂移、ingress 危险配置与自启告警。
+- 新增 `test/policies-autostart.test.mjs`，全量 82 项测试通过；版本升至 `3.0.0`。
+
+## 2.4.0 — 2026-12-27
+
+**国内优选全链路编排（Cloudflare for SaaS + ClouDNS）与拓扑文档生成**
+
+- 新增 `saas.mjs`：集成 Cloudflare API（Token 校验、zone 查询、Fallback Origin 设置并拦截 `100::` Worker 占位地址、Custom Hostname 创建/轮询、CF 错误码 1456/1404/10000/1406 中文指引）与 ClouDNS API（建 zone、NS 查询、记录增删）。
+- **两阶段自动编排**：自动识别 ClouDNS 免费版根域 CNAME 限制并建议 `api.<zone>` → 写入验证 TXT 与临时 CNAME → 轮询 SaaS SSL 证书 `active` → 自动切换为优选 IP A 记录，并生成外部 DNS（如 DNSPod）NS 委派清单；支持 `syncPreferredIpsToCloudDns()` 一键同步优选 A 记录。
+- 凭据安全：CF Token 与 ClouDNS 密码独立保存到 `~/.cache/magpie/portal-hub-saas-secrets.json`，不写入 `portal-hub-config.json`、快照或导出。
+- **接入拓扑与排障文档生成**：新增 `generateTopologyDoc()`（HTML / Markdown）与接口 `GET /api/doc/topology`，自动根据当前配置生成整条链路图、入口表、ingress 规则与故障排查表。
+- 面板与 Magpie 页面新增「Cloudflare for SaaS 与 ClouDNS 编排」卡片；新增 `test/saas-orchestrate.test.mjs`；版本升至 `2.4.0`。
+
+## 2.3.0 — 2026-12-27
+
+**客户端入口侧优选 IP 扫描、漂移巡检与多入口对比测速**
+
+- 新增 `client-edge.mjs`：对 Cloudflare 公开 IPv4 网段按 `/24` 抽样并发测 TLS + TTFB（443 端口，直连不走代理），按延迟排序输出 Top N、可用数、P50/P95，并生成 hosts 托管片段与 DNS A 记录清单；结果落盘 `portal-hub-client-edge-test.json`。
+- **优选 IP 配置与漂移巡检**：保存优选 IP 与延迟基线，`checkPreferredIps()` 检测不可达或延迟劣化告警并并入网络诊断与看板异常横幅；支持后台定时巡检 `startPreferredIpWatch()`。
+- **多入口对比测速**：`benchmarkEntries()` 对主域名、额外 ingress 入口、优选入口、LAN 反代、本地反代横向测速，输出平均/中位数/最快及相对基线提速百分比。
+- 面板与 Magpie 页面新增「客户端入口优选与多入口测速」卡片与 API；新增 `test/client-edge.test.mjs`；版本升至 `2.3.0`。
+
+## 2.2.0 — 2026-12-27
+
+**多入口 Ingress 管理与网络诊断**
+
+- 新增 `ingress.mjs`：解析并管理 `~/.cloudflared/config.yml` 完整 ingress 规则（SaaS 自定义主机名 / 备用域名 / 本地端口分流 / 通配符 / 404 兜底），支持一键保存并同步/重启 cloudflared 服务；安全防呆拦截直接指向网关端口 3425 绕过鉴权的规则。
+- 升级 `checkDomainConfig()` 为多入口体检：遍历全部 ingress 域名校验端口、DNS 解析与兜底规则；`cfservice.mjs` 的 `readUserTunnelConfig()` 同步返回完整 `ingress` 与 `hostnames`。
+- 新增 `diagnose.mjs`：诊断 `HTTP_PROXY`/`NO_PROXY` 覆盖缺失并生成补全建议与 Clash/mihomo TUN 直连规则片段；新增分层错误归因 `classifyError()`，区分 Portal Hub 401、Magpie 网关 401、CF 530/1033/522/1000/1014 与代理超时。
+- 面板与 Magpie 页面新增「多入口 Ingress 管理」与「网络与安全诊断」卡片与 API；新增 `test/ingress-diagnose.test.mjs`；版本升至 `2.2.0`。
+
 ## 2.1.0 — 2026-12-23
 
 **新增 Cloudflare 隧道边缘 IP 优选（测速 + 可配置更换）**

@@ -51,6 +51,19 @@ function secretHash(s) {
   return createHash("sha256").update(s).digest("hex");
 }
 
+function normalizeStringList(list, max = 50, lower = false) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const item of list) {
+    let s = String(item || "").trim();
+    if (lower) s = s.toLowerCase();
+    if (!s) continue;
+    if (!out.includes(s)) out.push(s);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
 function normalizeKey(k) {
   if (!k || typeof k !== "object") return k;
   return {
@@ -60,9 +73,72 @@ function normalizeKey(k) {
     allowedModels: Array.isArray(k.allowedModels)
       ? k.allowedModels.map((x) => String(x).trim()).filter(Boolean)
       : [],
+    allowedPaths: normalizeStringList(k.allowedPaths, 50, false),
+    allowedHosts: normalizeStringList(k.allowedHosts, 50, true),
+    allowedIps: normalizeStringList(k.allowedIps, 50, false),
     rpmLimit: Number.isFinite(Number(k.rpmLimit)) && Number(k.rpmLimit) > 0 ? Math.floor(Number(k.rpmLimit)) : 0,
     dailyLimit: Number.isFinite(Number(k.dailyLimit)) && Number(k.dailyLimit) > 0 ? Math.floor(Number(k.dailyLimit)) : 0,
   };
+}
+
+// 规范化请求 Host（去协议/端口/路径，转小写）
+export function normalizeRequestHost(raw) {
+  let s = String(raw || "").trim().toLowerCase();
+  if (!s) return "";
+  s = s.split(",")[0].trim();
+  s = s.replace(/^https?:\/\//, "").split("/")[0];
+  if (s.startsWith("[")) {
+    const end = s.indexOf("]");
+    if (end > 0) s = s.slice(1, end);
+  } else {
+    const colon = s.indexOf(":");
+    if (colon >= 0) s = s.slice(0, colon);
+  }
+  return s;
+}
+
+// 单密钥 Host 限制：支持精确域名、*.example.com 与 .example.com（含根域）
+export function isHostAllowedForKey(hostRaw, keyInfo) {
+  const patterns = Array.isArray(keyInfo?.allowedHosts) ? keyInfo.allowedHosts : [];
+  if (!patterns.length) return true;
+  const host = normalizeRequestHost(hostRaw);
+  if (!host) return false;
+  for (const rawPat of patterns) {
+    const pat = normalizeRequestHost(rawPat);
+    if (!pat) continue;
+    if (pat === "*") return true;
+    if (pat === host) return true;
+    if (pat.startsWith("*.")) {
+      const suffix = pat.slice(1); // .example.com
+      if (host.endsWith(suffix) && host.length > suffix.length) return true;
+    } else if (pat.startsWith(".")) {
+      if (host === pat.slice(1) || host.endsWith(pat)) return true;
+    }
+  }
+  return false;
+}
+
+// 单密钥路径限制：支持精确路径、/v1/* 前缀通配与 *
+export function isPathAllowedForKey(pathnameRaw, keyInfo) {
+  const patterns = Array.isArray(keyInfo?.allowedPaths) ? keyInfo.allowedPaths : [];
+  if (!patterns.length) return true;
+  let path = String(pathnameRaw || "/").split("?")[0];
+  if (!path.startsWith("/")) path = "/" + path;
+  for (const rawPat of patterns) {
+    let pat = String(rawPat || "").trim();
+    if (!pat) continue;
+    if (!pat.startsWith("/")) pat = "/" + pat;
+    if (pat === "*" || pat === "/*") return true;
+    if (pat === path) return true;
+    if (pat.endsWith("/*")) {
+      const prefix = pat.slice(0, -2); // /v1
+      if (prefix === "" || path === prefix || path.startsWith(prefix + "/")) return true;
+    } else if (pat.endsWith("*")) {
+      const prefix = pat.slice(0, -1);
+      if (path.startsWith(prefix)) return true;
+    }
+  }
+  return false;
 }
 
 export function loadKeys() {
@@ -130,6 +206,9 @@ export function listKeys() {
     enabled: k.enabled !== false,
     expiresAt: k.expiresAt || null,
     allowedModels: Array.isArray(k.allowedModels) ? k.allowedModels : [],
+    allowedPaths: Array.isArray(k.allowedPaths) ? k.allowedPaths : [],
+    allowedHosts: Array.isArray(k.allowedHosts) ? k.allowedHosts : [],
+    allowedIps: Array.isArray(k.allowedIps) ? k.allowedIps : [],
     rpmLimit: Number(k.rpmLimit) > 0 ? Math.floor(Number(k.rpmLimit)) : 0,
     dailyLimit: Number(k.dailyLimit) > 0 ? Math.floor(Number(k.dailyLimit)) : 0,
   }));
@@ -156,6 +235,9 @@ export function createKey(name) {
     enabled: true,
     expiresAt: null,
     allowedModels: [],
+    allowedPaths: [],
+    allowedHosts: [],
+    allowedIps: [],
     rpmLimit: 0,
     dailyLimit: 0,
   };
@@ -255,6 +337,21 @@ export function setKeyPolicy(id, patch = {}) {
     }
     k.allowedModels = list;
   }
+  if (patch.allowedPaths !== undefined) {
+    if (!Array.isArray(patch.allowedPaths)) return { ok: false, error: "路径列表格式无效" };
+    if (patch.allowedPaths.length > 50) return { ok: false, error: "单密钥路径数量超过上限" };
+    k.allowedPaths = normalizeStringList(patch.allowedPaths, 50, false);
+  }
+  if (patch.allowedHosts !== undefined) {
+    if (!Array.isArray(patch.allowedHosts)) return { ok: false, error: "Host 列表格式无效" };
+    if (patch.allowedHosts.length > 50) return { ok: false, error: "单密钥 Host 数量超过上限" };
+    k.allowedHosts = normalizeStringList(patch.allowedHosts, 50, true);
+  }
+  if (patch.allowedIps !== undefined) {
+    if (!Array.isArray(patch.allowedIps)) return { ok: false, error: "IP 列表格式无效" };
+    if (patch.allowedIps.length > 50) return { ok: false, error: "单密钥 IP 数量超过上限" };
+    k.allowedIps = normalizeStringList(patch.allowedIps, 50, false);
+  }
   if (patch.rpmLimit !== undefined) {
     const n = Number(patch.rpmLimit);
     if (!Number.isFinite(n) || n < 0) return { ok: false, error: "RPM 限制无效" };
@@ -289,6 +386,9 @@ export function validateKeyDetailed(provided) {
     enabled: k.enabled !== false,
     expiresAt: k.expiresAt || null,
     allowedModels: Array.isArray(k.allowedModels) ? k.allowedModels : [],
+    allowedPaths: Array.isArray(k.allowedPaths) ? k.allowedPaths : [],
+    allowedHosts: Array.isArray(k.allowedHosts) ? k.allowedHosts : [],
+    allowedIps: Array.isArray(k.allowedIps) ? k.allowedIps : [],
     rpmLimit: k.rpmLimit || 0,
     dailyLimit: k.dailyLimit || 0,
   };

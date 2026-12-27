@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>鹊枢</title>
   <script src="_magpie/bridge.js"></script>
-  <link rel="stylesheet" href="style.css?v=2.0.2.1">
-  <script src="qrcode.js?v=2.0.2" defer></script>
-  <script src="requests.js?v=2.0.2" defer></script>
-  <script src="signal-river.js?v=2.0.2" defer></script>
-  <script src="app.js?v=2.0.2.1" defer></script>
+  <link rel="stylesheet" href="style.css?v=3.0.0">
+  <script src="qrcode.js?v=3.0.0" defer></script>
+  <script src="requests.js?v=3.0.0" defer></script>
+  <script src="signal-river.js?v=3.0.0" defer></script>
+  <script src="app.js?v=3.0.0" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -163,6 +163,9 @@
     <label class="ph-check-label" style="display:flex;align-items:center;gap:6px;margin:10px 0 6px;font-size:13px"><input type="checkbox" id="ph-policy-enabled"> 启用此密钥</label>
     <input class="input" id="ph-policy-expires" type="text" placeholder="过期时间（可选，如 2026-12-31T23:59）" style="width:100%;margin-bottom:6px">
     <textarea class="input" id="ph-policy-models" rows="3" placeholder="允许的模型（每行或逗号分隔，留空继承全局）" style="width:100%;margin-bottom:6px;resize:vertical"></textarea>
+    <textarea class="input" id="ph-policy-paths" rows="2" placeholder="允许的路径（如 /v1/*，每行一条，留空不限）" style="width:100%;margin-bottom:6px;resize:vertical"></textarea>
+    <textarea class="input" id="ph-policy-hosts" rows="2" placeholder="允许的入口 Host（如 *.example.com，每行一条，留空不限）" style="width:100%;margin-bottom:6px;resize:vertical"></textarea>
+    <textarea class="input" id="ph-policy-ips" rows="2" placeholder="允许的来源 IP/CIDR（每行一条，留空不限）" style="width:100%;margin-bottom:6px;resize:vertical"></textarea>
     <div class="row" style="gap:8px">
       <input class="input" id="ph-policy-rpm" type="number" min="0" placeholder="每分钟上限（0 不限）">
       <input class="input" id="ph-policy-daily" type="number" min="0" placeholder="每日上限（0 不限）">

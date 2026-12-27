@@ -3,12 +3,18 @@
 // 把「永久域名 / 隧道模式 / 立即探测」等跨模块操作集中在这里，
 // 保证 panel.mjs 的 HTTP API 与 page.mjs 的 Magpie 请求处理行为一致。
 
-import { loadConfig, saveConfig, normalizeEdgeConfig } from "./models.mjs";
+import { loadConfig, saveConfig, normalizeEdgeConfig, normalizeIngressRulesConfig } from "./models.mjs";
 import { tunnelState, saveTunnelState, stopTunnel, startTunnel, rawProbe, log, PROXY_PORT } from "./tunnel.mjs";
 import { stopGradioTunnel, startGradioTunnel, startGradioProbe, gradioStatus } from "./gradio.mjs";
 import { tryStartServiceNoElevate, tryStopServiceNoElevate, serviceStatus, readUserTunnelConfig, repairService, controlService } from "./cfservice.mjs";
 import { patchUserTunnelConfig, applyHostsBlock, getHostsPath } from "./edge.mjs";
 import { listKeys, getKeySecret } from "./keys.mjs";
+import { buildEffectiveIngressRules, applyIngressToConfigFile, checkIngressSecurity, normalizeHostname, parseServiceEndpoint, getIngressOverview } from "./ingress.mjs";
+import { runNetworkDiagnose } from "./diagnose.mjs";
+import { getProxyStatus } from "./proxy.mjs";
+import { recentCalls } from "./requests.mjs";
+import { getLanStatus } from "./lan.mjs";
+import { runClientEdgeScan, savePreferredIpsConfig, checkPreferredIps, benchmarkEntries, getPreferredIpsConfig } from "./client-edge.mjs";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { lookup } from "node:dns/promises";
@@ -143,6 +149,146 @@ export async function applyEdgeConfig(patch = {}) {
   };
 }
 
+// 保存并应用多入口 ingress 规则：更新 ~/.cloudflared/config.yml，并尝试同步/重启 cloudflared 服务
+export async function applyIngressRules(extraRules = []) {
+  const cfg = loadConfig();
+  cfg.ingressRules = normalizeIngressRulesConfig(extraRules);
+  saveConfig(cfg);
+
+  const effective = buildEffectiveIngressRules({
+    permanentDomain: cfg.permanentDomain || tunnelState.permanent || "",
+    extraRules: cfg.ingressRules,
+    proxyPort: PROXY_PORT,
+  });
+  const patchRes = applyIngressToConfigFile(effective);
+  const security = checkIngressSecurity({
+    ingress: effective,
+    proxyPort: PROXY_PORT,
+    gatewayPort: Number(process.env.PORTAL_HUB_GATEWAY_PORT || 3425),
+    permanentDomain: cfg.permanentDomain || tunnelState.permanent || "",
+    keys: listKeys(),
+  });
+
+  if (process.platform !== "win32") {
+    const svcRes = await controlService("restart", { elevate: true }).catch(() => ({ ok: false, error: "重启服务失败" }));
+    const parts = ["多入口 ingress 已保存"];
+    if (!patchRes.ok) parts.push(`config.yml 未更新（${patchRes.error}）`);
+    if (!svcRes.ok) parts.push(`服务重启失败（${svcRes.error || "未知"}）`);
+    return { ok: true, ingressRules: cfg.ingressRules, effectiveIngress: effective, security, note: parts.join("；"), service: serviceStatus() };
+  }
+
+  const svcRes = await repairService().catch((e) => ({ ok: false, error: String(e?.message || e) }));
+  let note;
+  if (!patchRes.ok) note = `配置已保存，但 config.yml 更新失败：${patchRes.error}`;
+  else if (svcRes.ok) note = `多入口 ingress 已应用（${effective.length} 条规则），cloudflared 服务已同步并重启`;
+  else if (svcRes.canceled) note = "已取消管理员授权，配置已保存但尚未同步到服务";
+  else note = `配置已保存，但同步服务失败：${svcRes.error || "请点击“修复服务”重试"}`;
+  return {
+    ok: !!svcRes.ok && patchRes.ok,
+    canceled: !!svcRes.canceled,
+    ingressRules: cfg.ingressRules,
+    effectiveIngress: effective,
+    security,
+    note,
+    service: serviceStatus(),
+    error: patchRes.ok ? (svcRes.ok ? undefined : (svcRes.error || undefined)) : patchRes.error,
+  };
+}
+
+// 综合网络与安全诊断
+export function runNetworkDiagnoseNow() {
+  const cfg = loadConfig();
+  const tc = readUserTunnelConfig();
+  const keys = listKeys();
+  const svc = serviceStatus();
+  const proxyStatus = getProxyStatus();
+  let recent = [];
+  try { recent = recentCalls(200, 512 * 1024).filter((r) => (Number(r.status) || 0) >= 400).slice(0, 50); } catch {}
+  const diag = runNetworkDiagnose({
+    env: process.env,
+    permanentDomain: cfg.permanentDomain || tunnelState.permanent || "",
+    ingress: tc.ingress || [],
+    proxyPort: PROXY_PORT,
+    gatewayPort: Number(process.env.PORTAL_HUB_GATEWAY_PORT || 3425),
+    keys,
+    proxyStatus,
+    service: svc,
+    recentRequests: recent,
+  });
+  // 合并优选 IP 漂移告警
+  const prefAlerts = Array.isArray(cfg.preferredIps?.alerts) ? cfg.preferredIps.alerts : [];
+  if (prefAlerts.length) {
+    diag.warnings = [...(diag.warnings || []), ...prefAlerts];
+    diag.ok = diag.warnings.every((w) => w.level !== "danger");
+    diag.summary = `发现 ${diag.warnings.length} 项诊断提示：${diag.warnings.map((w) => w.message).join("；")}`;
+  }
+  return diag;
+}
+
+// ---------- 客户端入口优选与多入口对比测速（v2.3.0） ----------
+
+export async function runClientEdgeScanNow(opts = {}) {
+  return runClientEdgeScan(opts);
+}
+
+export function savePreferredIpsNow(opts = {}) {
+  const pref = savePreferredIpsConfig(opts);
+  return { ok: true, preferredIps: pref, note: `已保存优选 IP（${pref.host || "未填域名"}：${pref.ips.length} 个）` };
+}
+
+export async function checkPreferredIpsNow(opts = {}) {
+  const r = await checkPreferredIps(opts);
+  if (!r.ok && r.error) return r;
+  return {
+    ...r,
+    note: r.ok
+      ? `优选 IP 巡检通过（${r.okCount}/${r.ips.length} 可用）`
+      : `优选 IP 发现 ${r.alerts.length} 项告警：${r.alerts.map((a) => a.message).join("；")}`,
+  };
+}
+
+// 自动收集当前可对比的入口（主域名、额外 ingress 域名、优选入口、LAN 反代、本地反代）
+export function collectBenchmarkEntries(extra = []) {
+  const cfg = loadConfig();
+  const entries = [];
+  const push = (id, label, url, pinIp) => {
+    if (!url) return;
+    const clean = String(url).replace(/\/+$/, "");
+    if (entries.some((e) => e.id === id || (e.url === clean && !pinIp && !e.pinIp))) return;
+    entries.push({ id, label, url: clean, ...(pinIp ? { pinIp } : {}) });
+  };
+  if (cfg.permanentDomain) push("primary", "主域名", cfg.permanentDomain);
+  for (const r of cfg.ingressRules || []) {
+    if (r.hostname && !r.hostname.includes("*") && /^https?:\/\//i.test(r.service || "")) {
+      // 仅把指向本反代端口的额外域名纳入对比
+      try {
+        const u = new URL(r.service);
+        if (Number(u.port) === PROXY_PORT) push(`ingress:${r.hostname}`, `入口 ${r.hostname}`, `https://${r.hostname}`);
+      } catch {}
+    }
+  }
+  const pref = getPreferredIpsConfig();
+  if (pref.host && pref.ips && pref.ips.length) {
+    push("preferred", `优选入口 ${pref.host}`, `https://${pref.host}`, pref.ips[0]);
+  }
+  const lan = getLanStatus();
+  if (lan && lan.lanProxyEnabled && lan.lanProxyUrl) {
+    push("lan", "LAN 反代", lan.lanProxyUrl.replace(/\/v1$/, ""));
+  }
+  push("local", "本地反代", `http://127.0.0.1:${PROXY_PORT}`);
+  for (const item of Array.isArray(extra) ? extra : []) {
+    if (item && item.url) entries.push(item);
+  }
+  return entries;
+}
+
+export async function benchmarkEntriesNow(opts = {}) {
+  const entries = Array.isArray(opts.entries) && opts.entries.length
+    ? opts.entries
+    : collectBenchmarkEntries();
+  return benchmarkEntries(entries, { rounds: opts.rounds, timeoutMs: opts.timeoutMs, probe: opts.probe });
+}
+
 // ---------- 端到端自检 ----------
 
 function requestJson(urlStr, opts = {}) {
@@ -258,12 +404,13 @@ export async function runSelfCheck(opts = {}) {
   };
 }
 
-// 永久域名配置体检：检查 config.yml 语法字段、ingress 指向反代端口、DNS 解析与隧道连接数
-export async function checkDomainConfig() {
+// 永久域名配置体检：检查 config.yml 语法字段、全部 ingress 规则指向反代端口、多域名 DNS 解析、安全防呆与隧道连接数
+export async function checkDomainConfig(opts = {}) {
   const cfg = loadConfig();
   const domain = String(cfg.permanentDomain || tunnelState.permanent || "").trim().replace(/\/+$/, "");
   const tc = readUserTunnelConfig();
   const issues = [];
+  const ingress = Array.isArray(tc.ingress) ? tc.ingress : [];
   if (!domain) issues.push("尚未配置永久域名");
   if (!tc.exists) {
     issues.push(`未找到 cloudflared 配置文件：${tc.path}`);
@@ -289,23 +436,61 @@ export async function checkDomainConfig() {
         issues.push(`ingress service ${tc.service} 未指向反代端口 ${PROXY_PORT}`);
       }
     }
+    // 校验其余多入口 ingress 规则（SaaS 自定义主机名 / 额外域名 / 本地端口分流）
+    if (ingress.length > 1) {
+      for (const r of ingress.slice(1)) {
+        if (!r.hostname) continue;
+        if (!r.service) {
+          issues.push(`ingress ${r.hostname} 缺少 service 配置`);
+          continue;
+        }
+        const ep = parseServiceEndpoint(r.service);
+        if (ep.kind === "invalid") {
+          issues.push(`ingress ${r.hostname} 的 service 格式无效：${r.service}`);
+        } else if (ep.kind === "url" && !ep.isLocal) {
+          issues.push(`ingress ${r.hostname} 的 service ${r.service} 未指向本机`);
+        }
+      }
+    }
   }
-  let dns = { ok: false, addresses: [], error: "" };
-  if (domain) {
-    const host = domain.replace(/^https?:\/\//, "").split("/")[0];
+
+  // 主域名 + 多入口 DNS 解析检查
+  const dnsHosts = [];
+  if (domain) dnsHosts.push(domain.replace(/^https?:\/\//, "").split("/")[0]);
+  for (const r of ingress) {
+    if (r.hostname && !r.hostname.includes("*") && !dnsHosts.includes(r.hostname)) dnsHosts.push(r.hostname);
+  }
+  const lookupFn = typeof opts.lookup === "function" ? opts.lookup : lookup;
+  const dnsLookup = async (host) => {
     try {
       let timer = null;
       const timeout = new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error("DNS 查询超时")), 2000);
         try { if (timer.unref) timer.unref(); } catch {}
       });
-      const res = await Promise.race([lookup(host, { all: true }), timeout]);
+      const res = await Promise.race([lookupFn(host, { all: true }), timeout]);
       clearTimeout(timer);
-      dns = { ok: true, addresses: res.map((x) => x.address), error: "" };
+      return { ok: true, addresses: res.map((x) => x.address), error: "" };
     } catch (e) {
-      dns = { ok: false, addresses: [], error: String(e?.message || e).slice(0, 200) };
+      return { ok: false, addresses: [], error: String(e?.message || e).slice(0, 200) };
     }
+  };
+  let dns = { ok: false, addresses: [], error: "" };
+  const ingressChecks = [];
+  for (const host of dnsHosts) {
+    const res = await dnsLookup(host);
+    if (!dns.ok && host === dnsHosts[0]) dns = res;
+    ingressChecks.push({ hostname: host, dns: res });
   }
+
+  const security = checkIngressSecurity({
+    ingress,
+    proxyPort: PROXY_PORT,
+    gatewayPort: Number(process.env.PORTAL_HUB_GATEWAY_PORT || 3425),
+    permanentDomain: domain,
+    keys: listKeys(),
+  });
+
   const svc = serviceStatus();
   const ok = issues.length === 0;
   return {
@@ -313,10 +498,12 @@ export async function checkDomainConfig() {
     domain: domain || null,
     issues,
     dns,
+    ingressChecks,
+    security,
     service: { installed: svc.installed, state: svc.state, connections: svc.connections },
     config: tc,
     summary: ok
-      ? `永久域名配置检查通过（${domain}，隧道连接 ${svc.connections ?? "未知"}）`
+      ? `永久域名配置检查通过（${domain || "无主域名"}，共 ${Math.max(1, ingress.filter((r) => r.hostname).length)} 个入口，隧道连接 ${svc.connections ?? "未知"}）`
       : `发现 ${issues.length} 个问题：${issues.join("；")}`,
   };
 }

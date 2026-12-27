@@ -26,9 +26,13 @@ import { loadConfig, saveConfig, scanModels, ctxLabel, findStaleModels, pruneAll
 import { listKeys, createKey, regenerateKey, renameKey, deleteKey, setKeyIcon, revealKey, setKeyPolicy } from "./keys.mjs";
 import { recentCalls, clearRequests, installIcon, setAgentIcon, renameAgent, filterCalls, summarizeCalls, toCsv } from "./requests.mjs";
 import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret, detectLanIp } from "./lan.mjs";
-import { serviceStatus, refreshServiceStatus, controlService, repairService } from "./cfservice.mjs";
-import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck, checkDomainConfig, applyEdgeConfig } from "./control.mjs";
+import { serviceStatus, refreshServiceStatus, controlService, repairService, checkAutostart, getAutostartStatus, getNamedTunnelGuide } from "./cfservice.mjs";
+import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck, checkDomainConfig, applyEdgeConfig, applyIngressRules, runNetworkDiagnoseNow, runClientEdgeScanNow, savePreferredIpsNow, checkPreferredIpsNow, benchmarkEntriesNow } from "./control.mjs";
 import { runEdgeSpeedTest, getEdgeOverview } from "./edge.mjs";
+import { getIngressOverview } from "./ingress.mjs";
+import { getClientEdgeState, getPreferredIpsConfig, getLastBenchmark } from "./client-edge.mjs";
+import { getSaasConfigOverview, saveSaasConfigPatch, orchestrateSaasSetup, syncPreferredIpsToCloudDns, createCloudDnsApi, generateTopologyDoc, loadSaasSecrets } from "./saas.mjs";
+import { getPinggyStatus, startPinggyTunnel, stopPinggyTunnel } from "./pinggy.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const ICON_SRC = join(ROOT, "assets", "portal-hub.png");
@@ -79,6 +83,10 @@ export function openPanelNow() {
 
 export function panelUrl() {
   return panelState.port ? `http://127.0.0.1:${panelState.port}` : null;
+}
+
+export function getPanelHtml() {
+  return pageHtml();
 }
 
 // ---------- cloudflared 一键安装 ----------
@@ -357,10 +365,17 @@ async function handleApi(req, res, url) {
       install: cfSnapshot(),
       gradio: gradioStatus(),
       lan: getLanStatus(),
-      config: { permanentDomain: cfg.permanentDomain, enforceWhitelist: cfg.enforceWhitelist, tunnelMode: cfg.tunnelMode, modelAliases: cfg.modelAliases || {}, lanProxy: cfg.lanProxy === true, ipAllowlist: cfg.ipAllowlist || [], corsEnabled: cfg.corsEnabled === true, edgeConfig: cfg.edgeConfig },
+      config: { permanentDomain: cfg.permanentDomain, enforceWhitelist: cfg.enforceWhitelist, tunnelMode: cfg.tunnelMode, modelAliases: cfg.modelAliases || {}, lanProxy: cfg.lanProxy === true, ipAllowlist: cfg.ipAllowlist || [], corsEnabled: cfg.corsEnabled === true, edgeConfig: cfg.edgeConfig, ingressRules: cfg.ingressRules || [] },
       keys: listKeys(),
       concurrency: getConcurrencyStatus(),
       edge: getEdgeOverview(),
+      ingress: getIngressOverview({ permanentDomain: cfg.permanentDomain || tunnelState.permanent || "", proxyPort: PROXY_PORT, keys: listKeys() }),
+      diagnose: runNetworkDiagnoseNow(),
+      clientEdge: { scan: getClientEdgeState(), preferred: getPreferredIpsConfig(), benchmark: getLastBenchmark() },
+      saas: getSaasConfigOverview(),
+      autostart: getAutostartStatus(),
+      tunnelCli: getNamedTunnelGuide(),
+      pinggy: getPinggyStatus(),
     });
   }
 
@@ -505,7 +520,7 @@ async function handleApi(req, res, url) {
   if (method === "POST" && p === "/api/keys/policy") {
     const body = await readJsonBody(req);
     const patch = {};
-    for (const k of ["enabled", "expiresAt", "allowedModels", "rpmLimit", "dailyLimit"]) {
+    for (const k of ["enabled", "expiresAt", "allowedModels", "allowedPaths", "allowedHosts", "allowedIps", "rpmLimit", "dailyLimit"]) {
       if (body[k] !== undefined) patch[k] = body[k];
     }
     return json(res, setKeyPolicy(body.id, patch));
@@ -578,10 +593,14 @@ async function handleApi(req, res, url) {
         lanProxy: cfg.lanProxy === true,
         ipAllowlist: cfg.ipAllowlist || [],
         corsEnabled: cfg.corsEnabled === true,
+        ingressRules: cfg.ingressRules || [],
+        preferredIps: cfg.preferredIps || {},
+        saasConfig: cfg.saasConfig || {},
       },
       keys: listKeys().map((k) => ({
         name: k.name, enabled: k.enabled, expiresAt: k.expiresAt,
-        allowedModels: k.allowedModels, rpmLimit: k.rpmLimit, dailyLimit: k.dailyLimit,
+        allowedModels: k.allowedModels, allowedPaths: k.allowedPaths, allowedHosts: k.allowedHosts, allowedIps: k.allowedIps,
+        rpmLimit: k.rpmLimit, dailyLimit: k.dailyLimit,
       })),
     };
     const body = JSON.stringify(data, null, 2);
@@ -606,6 +625,9 @@ async function handleApi(req, res, url) {
     if (typeof src.lanProxy === "boolean") cfg.lanProxy = src.lanProxy;
     if (Array.isArray(src.ipAllowlist)) cfg.ipAllowlist = src.ipAllowlist.map((x) => String(x || "").trim()).filter(Boolean).slice(0, 100);
     if (typeof src.corsEnabled === "boolean") cfg.corsEnabled = src.corsEnabled;
+    if (Array.isArray(src.ingressRules)) cfg.ingressRules = src.ingressRules;
+    if (src.preferredIps && typeof src.preferredIps === "object") cfg.preferredIps = { ...cfg.preferredIps, ...src.preferredIps };
+    if (src.saasConfig && typeof src.saasConfig === "object") cfg.saasConfig = { ...cfg.saasConfig, ...src.saasConfig };
     saveConfig(cfg);
     return json(res, { ok: true, config: cfg });
   }
@@ -688,6 +710,123 @@ async function handleApi(req, res, url) {
       region2Ip: body && body.region2Ip,
     });
     return json(res, r);
+  }
+
+  // 多入口 ingress 管理（v2.2.0）
+  if (method === "GET" && p === "/api/ingress") {
+    const cfg = loadConfig();
+    return json(res, {
+      ok: true,
+      ...getIngressOverview({ permanentDomain: cfg.permanentDomain || tunnelState.permanent || "", proxyPort: PROXY_PORT, keys: listKeys() }),
+      extraRules: cfg.ingressRules || [],
+    });
+  }
+  if (method === "POST" && p === "/api/ingress/apply") {
+    const body = await readJsonBody(req);
+    const rules = Array.isArray(body.rules) ? body.rules : (Array.isArray(body.extraRules) ? body.extraRules : []);
+    const r = await applyIngressRules(rules);
+    return json(res, r);
+  }
+
+  // 网络与安全诊断（v2.2.0）
+  if (method === "GET" && p === "/api/diagnose") {
+    return json(res, { ok: true, ...runNetworkDiagnoseNow() });
+  }
+
+  // 客户端入口优选 IP 扫描、多入口对比与优选巡检（v2.3.0）
+  if (method === "GET" && p === "/api/client-edge") {
+    return json(res, { ok: true, scan: getClientEdgeState(), preferred: getPreferredIpsConfig(), benchmark: getLastBenchmark() });
+  }
+  if (method === "POST" && p === "/api/client-edge/scan") {
+    const body = await readJsonBody(req);
+    const r = await runClientEdgeScanNow({
+      host: body && body.host,
+      deep: body && body.deep === true,
+      timeoutMs: Number(body && body.timeoutMs) || 1500,
+      concurrency: Number(body && body.concurrency) || 64,
+      limit: Number(body && body.limit) || 20,
+    });
+    return json(res, r);
+  }
+  if (method === "POST" && p === "/api/client-edge/preferred") {
+    const body = await readJsonBody(req);
+    return json(res, savePreferredIpsNow({
+      host: body && body.host,
+      ips: Array.isArray(body && body.ips) ? body.ips : [],
+      baselineMs: body && body.baselineMs,
+    }));
+  }
+  if (method === "POST" && p === "/api/client-edge/check") {
+    const body = await readJsonBody(req);
+    return json(res, await checkPreferredIpsNow({ host: body && body.host }));
+  }
+  if (method === "POST" && p === "/api/benchmark") {
+    const body = await readJsonBody(req);
+    const r = await benchmarkEntriesNow({
+      entries: Array.isArray(body && body.entries) ? body.entries : undefined,
+      rounds: Number(body && body.rounds) || 3,
+      timeoutMs: Number(body && body.timeoutMs) || 6000,
+    });
+    return json(res, r);
+  }
+
+  // Cloudflare for SaaS + ClouDNS 编排与拓扑文档（v2.4.0）
+  if (method === "GET" && p === "/api/saas/config") {
+    return json(res, { ok: true, ...getSaasConfigOverview() });
+  }
+  if (method === "POST" && p === "/api/saas/config") {
+    const body = await readJsonBody(req);
+    const cfgPatch = body && body.config && typeof body.config === "object" ? body.config : body;
+    const secPatch = body && body.secrets && typeof body.secrets === "object" ? body.secrets : null;
+    return json(res, { ok: true, ...saveSaasConfigPatch(cfgPatch, secPatch) });
+  }
+  if (method === "POST" && p === "/api/saas/orchestrate") {
+    const body = await readJsonBody(req);
+    const r = await orchestrateSaasSetup(body || {});
+    return json(res, r);
+  }
+  if (method === "POST" && p === "/api/saas/sync-ips") {
+    const body = await readJsonBody(req);
+    const sec = loadSaasSecrets();
+    const creds = {
+      authId: (body && body.clouddnsAuthId) || sec.clouddnsAuthId || "",
+      authPassword: (body && body.clouddnsAuthPassword) || sec.clouddnsAuthPassword || "",
+      subAuthId: (body && body.clouddnsSubAuthId) || sec.clouddnsSubAuthId || "",
+      subAuthPassword: (body && body.clouddnsSubAuthPassword) || sec.clouddnsSubAuthPassword || "",
+    };
+    const api = createCloudDnsApi(creds);
+    const cfg = loadConfig();
+    const zone = (body && (body.clouddnsZone || body.zone)) || cfg.saasConfig?.clouddnsZone || "";
+    const host = (body && (body.customHostname || body.host)) || cfg.saasConfig?.customHostname || cfg.preferredIps?.host || "";
+    const ips = Array.isArray(body && body.ips) && body.ips.length ? body.ips : (cfg.preferredIps?.ips || []);
+    return json(res, await syncPreferredIpsToCloudDns({ clouddnsApi: api, zone, host, ips }));
+  }
+  if (method === "GET" && p === "/api/doc/topology") {
+    const fmt = url.searchParams.get("format") || "html";
+    const doc = generateTopologyDoc({ format: fmt });
+    if (url.searchParams.get("json") === "1") return json(res, { ok: true, ...doc });
+    res.writeHead(200, { "content-type": (doc.format === "md" ? "text/markdown" : "text/html") + "; charset=utf-8" });
+    res.end(doc.content);
+    return;
+  }
+
+  // 开机自启体检、Named Tunnel CLI 引导与 Pinggy 临时隧道（v3.0.0）
+  if (method === "GET" && p === "/api/autostart") {
+    const r = await checkAutostart({ proxyStatus: getProxyStatus() });
+    return json(res, { ok: true, ...r });
+  }
+  if (method === "GET" && p === "/api/tunnel/cli-guide") {
+    return json(res, { ok: true, ...getNamedTunnelGuide() });
+  }
+  if (method === "GET" && p === "/api/tunnel/pinggy") {
+    return json(res, { ok: true, ...getPinggyStatus() });
+  }
+  if (method === "POST" && p === "/api/tunnel/pinggy/start") {
+    const body = await readJsonBody(req);
+    return json(res, await startPinggyTunnel({ targetHost: body && body.targetHost, targetPort: body && body.targetPort }));
+  }
+  if (method === "POST" && p === "/api/tunnel/pinggy/stop") {
+    return json(res, stopPinggyTunnel());
   }
 
   res.writeHead(404, { "content-type": "application/json" });
@@ -1757,6 +1896,103 @@ input[type="checkbox"] {
             <div class="hint" id="edge-result">尚未测速（扫描 198.41.192.0/24 与 198.41.200.0/24 的 7844 端口）</div>
           </div>
 
+          <div class="field-block" id="ingress-block">
+            <span class="label">多入口 Ingress 管理（主域名之外的 SaaS 自定义主机名 / 备用域名 / 本地端口分流）</span>
+            <div class="line">
+              <span class="hint" id="ingress-status">读取中…</span>
+              <div class="acts">
+                <button class="btn act" type="button" id="ing-apply">保存并同步</button>
+              </div>
+            </div>
+            <textarea class="input" id="ing-rules" rows="3" style="width:100%;margin-top:6px;font-family:var(--code-font);font-size:12px" placeholder="每行一条：hostname=service 或 hostname|service（例如 api.cf.example.com=http://127.0.0.1:3486）"></textarea>
+            <div class="hint" id="ing-security" style="margin-top:4px"></div>
+          </div>
+
+          <div class="field-block" id="diagnose-block">
+            <span class="label">网络与安全诊断（代理环境 / Clash 规则 / 多入口体检 / 错误归因）</span>
+            <div class="line">
+              <span class="hint" id="diag-summary">点击运行诊断</span>
+              <div class="acts">
+                <button class="btn act" type="button" id="diag-run">运行诊断</button>
+              </div>
+            </div>
+            <div class="hint" id="diag-detail" style="margin-top:4px"></div>
+          </div>
+
+          <div class="field-block" id="client-edge-block">
+            <span class="label">客户端入口优选与多入口测速（443 端口 TLS/TTFB 扫描 + 多入口对比）</span>
+            <div class="line">
+              <input type="text" id="ce-host" placeholder="目标域名（如 api.cf.example.com）" aria-label="客户端优选域名">
+              <div class="acts">
+                <button class="btn act" type="button" id="ce-scan">扫描优选 IP</button>
+                <button class="btn act" type="button" id="ce-save">保存优选 IP</button>
+                <button class="btn act" type="button" id="ce-check">巡检优选</button>
+              </div>
+            </div>
+            <div class="line" style="margin-top:6px">
+              <input type="text" id="ce-ips" placeholder="优选 IP（逗号分隔，留空使用扫描前3名）" aria-label="优选 IP 列表">
+              <div class="acts">
+                <button class="btn act" type="button" id="ce-bench">多入口对比测速</button>
+              </div>
+            </div>
+            <div class="hint" id="ce-status" style="margin-top:4px">尚未扫描客户端入口优选 IP</div>
+            <div class="hint" id="ce-result" style="margin-top:4px"></div>
+          </div>
+
+          <div class="field-block" id="saas-block">
+            <span class="label">Cloudflare for SaaS + ClouDNS 两阶段编排（国内优选全链路）</span>
+            <div class="line" style="margin-top:6px">
+              <input type="text" id="saas-cfzone" placeholder="CF 托管域名（如 example.com）" aria-label="CF zone">
+              <input type="text" id="saas-fallback" placeholder="Fallback Origin（如 gw.example.com）" aria-label="Fallback Origin">
+            </div>
+            <div class="line" style="margin-top:6px">
+              <input type="text" id="saas-host" placeholder="自定义主机名（如 api.cf.example.com）" aria-label="自定义主机名">
+              <input type="text" id="saas-cdz" placeholder="ClouDNS 子域 zone（如 cf.example.com）" aria-label="ClouDNS zone">
+            </div>
+            <div class="line" style="margin-top:6px">
+              <input type="password" id="saas-cftoken" placeholder="Cloudflare API Token（留空则用已保存凭据）" aria-label="CF Token">
+              <select class="input" id="saas-cdtype" aria-label="ClouDNS 凭据类型">
+                <option value="main">ClouDNS 主账号 (auth-id)</option>
+                <option value="sub">ClouDNS 子用户 (sub-auth-id)</option>
+              </select>
+              <input type="password" id="saas-cdauth" placeholder="ClouDNS auth-id / sub-auth-id" aria-label="ClouDNS Auth ID">
+              <input type="password" id="saas-cdpass" placeholder="ClouDNS API 密码" aria-label="ClouDNS 密码">
+            </div>
+            <div class="line" style="margin-top:6px">
+              <span class="hint" id="saas-status">读取中…</span>
+              <div class="acts">
+                <button class="btn act" type="button" id="saas-save">保存配置</button>
+                <button class="btn act" type="button" id="saas-run">执行两阶段编排</button>
+                <button class="btn act" type="button" id="saas-sync">同步优选 A 记录</button>
+                <button class="btn act" type="button" id="saas-doc">拓扑文档</button>
+              </div>
+            </div>
+            <div class="hint" id="saas-result" style="margin-top:4px"></div>
+          </div>
+
+          <div class="field-block" id="autostart-block">
+            <span class="label">开机自启体检与 Named Tunnel CLI 引导</span>
+            <div class="line">
+              <span class="hint" id="autostart-status">尚未体检</span>
+              <div class="acts">
+                <button class="btn act" type="button" id="autostart-run">自启体检</button>
+                <button class="btn act" type="button" id="cli-guide-btn">查看 CLI 步骤</button>
+              </div>
+            </div>
+            <pre id="cli-guide-box" style="display:none;white-space:pre-wrap;font-size:11px;background:var(--pill);padding:8px;border-radius:8px;margin-top:6px"></pre>
+          </div>
+
+          <div class="field-block" id="pinggy-block">
+            <span class="label">Pinggy 免安装临时验证隧道（SSH 60 分钟临时地址，指向反代 3486）</span>
+            <div class="line">
+              <span class="hint" id="pinggy-status">未启动</span>
+              <div class="acts">
+                <button class="btn act" type="button" id="pinggy-start">启动临时隧道</button>
+                <button class="btn act" type="button" id="pinggy-stop">停止</button>
+              </div>
+            </div>
+          </div>
+
           <div class="field-block">
             <span class="label">实验隧道</span>
             <div class="line">
@@ -2033,6 +2269,9 @@ input[type="checkbox"] {
     <label class="row" style="gap:6px;margin-bottom:6px"><input type="checkbox" id="pol-enabled"> 启用此密钥</label>
     <div class="field-block" style="margin-bottom:6px"><span class="label">过期时间（可选，ISO 时间）</span><input class="input" id="pol-expires" type="text" placeholder="2026-12-31T23:59:00+08:00"></div>
     <div class="field-block" style="margin-bottom:6px"><span class="label">允许的模型（每行或逗号分隔，留空继承全局）</span><textarea id="pol-models" rows="3" style="width:100%;font-family:monospace;font-size:12px"></textarea></div>
+    <div class="field-block" style="margin-bottom:6px"><span class="label">允许的路径（如 /v1/*，每行一条，留空不限）</span><textarea id="pol-paths" rows="2" style="width:100%;font-family:monospace;font-size:12px"></textarea></div>
+    <div class="field-block" style="margin-bottom:6px"><span class="label">允许的入口 Host（如 *.example.com，每行一条，留空不限）</span><textarea id="pol-hosts" rows="2" style="width:100%;font-family:monospace;font-size:12px"></textarea></div>
+    <div class="field-block" style="margin-bottom:6px"><span class="label">允许的来源 IP/CIDR（每行一条，留空不限）</span><textarea id="pol-ips" rows="2" style="width:100%;font-family:monospace;font-size:12px"></textarea></div>
     <div class="row" style="gap:8px;margin-bottom:8px">
       <div class="field-block" style="flex:1"><span class="label">每分钟上限（RPM）</span><input class="input" id="pol-rpm" type="number" min="0" value="0"></div>
       <div class="field-block" style="flex:1"><span class="label">每日调用上限</span><input class="input" id="pol-daily" type="number" min="0" value="0"></div>
@@ -2405,6 +2644,127 @@ input[type="checkbox"] {
     resBox.innerHTML = html;
   }
 
+  function renderIngress(ing, extraRules) {
+    ing = ing || {};
+    const st = $("ingress-status");
+    const ta = $("ing-rules");
+    const sec = $("ing-security");
+    const rules = Array.isArray(extraRules) ? extraRules : [];
+    if (ta && document.activeElement !== ta) {
+      ta.value = rules.map(function (r) { return (r.hostname || "") + "=" + (r.service || "http://127.0.0.1:" + (ing.proxyPort || 3486)); }).join("\\n");
+    }
+    const list = Array.isArray(ing.ingress) ? ing.ingress : [];
+    if (st) {
+      st.textContent = ing.exists
+        ? ("config.yml 共 " + list.length + " 条 ingress · 主机 " + (ing.hostnames || []).length + " 个")
+        : ("未找到 config.yml：" + (ing.configPath || "—"));
+    }
+    if (sec) {
+      const w = (ing.security && Array.isArray(ing.security.warnings)) ? ing.security.warnings : [];
+      sec.textContent = w.length ? w.map(function (x) { return "⚠ " + x.message; }).join(" ") : (list.length ? "安全校验通过：无直接暴露网关或缺失兜底规则。" : "尚未配置 ingress 规则。");
+    }
+  }
+
+  function renderDiagnose(diag) {
+    diag = diag || {};
+    const sum = $("diag-summary");
+    const detail = $("diag-detail");
+    if (sum) sum.textContent = diag.summary || "点击运行诊断";
+    if (detail) {
+      const lines = [];
+      const pe = diag.proxyEnv || {};
+      if (pe.enabled) lines.push("系统代理：" + pe.activeProxy + (pe.uncovered && pe.uncovered.length ? "（未排除：" + pe.uncovered.map(function (x) { return x.host; }).join(", ") + "）" : "（NO_PROXY 已覆盖）"));
+      else lines.push("系统代理：未设置");
+      if (pe.clashRules) lines.push("Clash TUN 直连规则：" + pe.clashRules.split("\\n").slice(1, 5).join(" / ") + " …");
+      if (Array.isArray(diag.errorAttribution) && diag.errorAttribution.length) {
+        lines.push("近期错误归因：" + diag.errorAttribution.map(function (e) { return e.summary + "×" + e.count; }).join("；"));
+      }
+      detail.textContent = lines.join(" · ");
+    }
+  }
+
+  function renderClientEdge(ce) {
+    ce = ce || {};
+    const scan = ce.scan || {};
+    const pref = ce.preferred || {};
+    const bench = ce.benchmark || null;
+    const hostEl = $("ce-host");
+    const ipsEl = $("ce-ips");
+    if (hostEl && document.activeElement !== hostEl) hostEl.value = scan.host || pref.host || "";
+    if (ipsEl && document.activeElement !== ipsEl) ipsEl.value = (pref.ips || []).join(", ");
+    const st = $("ce-status");
+    const res = $("ce-result");
+    if (st) {
+      if (scan.running) st.textContent = "扫描中… 已测 " + (scan.tested || 0) + " / " + (scan.total || 0);
+      else if (pref.host && (pref.ips || []).length) {
+        st.textContent = "当前优选：" + pref.host + " → " + pref.ips.join(", ") + (pref.lastCheckAt ? " · 上次巡检：" + (pref.lastCheckOk ? "通过" : "异常") : "");
+      } else if (scan.host && (scan.results || []).length) {
+        st.textContent = "上次扫描 " + scan.host + "：可用 " + (scan.availableCount || scan.results.length) + " / 共测 " + (scan.total || 0) + " · P50=" + (scan.p50 || "—") + "ms";
+      } else st.textContent = "尚未扫描客户端入口优选 IP";
+    }
+    if (res) {
+      const parts = [];
+      if ((pref.alerts || []).length) parts.push("告警：" + pref.alerts.map(function (a) { return a.message; }).join("；"));
+      if ((scan.results || []).length) parts.push("Top IP：" + scan.results.slice(0, 6).map(function (r) { return r.ip + "(" + r.ms + "ms)"; }).join(", "));
+      if (scan.hostsSnippet) parts.push("hosts 片段已生成");
+      if (bench && Array.isArray(bench.entries)) {
+        parts.push("入口对比：" + bench.entries.map(function (e) { return e.label + "=" + (e.ok ? (e.avgMs + "ms") : "失败") + (e.vsBaselinePct != null && e.vsBaselinePct !== 0 ? "(" + (e.vsBaselinePct > 0 ? "快" : "慢") + Math.abs(e.vsBaselinePct) + "%)" : ""); }).join(" · "));
+      }
+      res.textContent = parts.join(" | ");
+    }
+  }
+
+  function renderSaas(saas) {
+    saas = saas || {};
+    const cfg = saas.config || {};
+    const sec = saas.secretsConfigured || {};
+    const lo = saas.lastOrchestration;
+    const setVal = function (id, v) { const e = $(id); if (e && document.activeElement !== e) e.value = v || ""; };
+    setVal("saas-cfzone", cfg.cfZone);
+    setVal("saas-fallback", cfg.fallbackOrigin);
+    setVal("saas-host", cfg.customHostname);
+    setVal("saas-cdz", cfg.clouddnsZone);
+    const st = $("saas-status");
+    const res = $("saas-result");
+    if (st) {
+      st.textContent = "凭据：CF Token " + (sec.cfToken ? "已配置" : "未配置") + " · ClouDNS " + (sec.clouddns ? "已配置" : "未配置") +
+        (lo ? " · 上次编排：" + (lo.ok ? "成功" : "待处理") + "（" + lo.status + "）" : "");
+    }
+    if (res) {
+      const parts = [];
+      if (cfg.customHostname) parts.push("自定义主机名：" + cfg.customHostname);
+      if (cfg.fallbackOrigin) parts.push("Fallback Origin：" + cfg.fallbackOrigin);
+      if (cfg.clouddnsZone) parts.push("ClouDNS zone：" + cfg.clouddnsZone);
+      res.textContent = parts.length ? parts.join(" · ") : "未配置 SaaS 编排（填写上方字段后保存并执行）";
+    }
+  }
+
+  function renderRobustness(autostart, cli, pinggy) {
+    autostart = autostart || {};
+    cli = cli || {};
+    pinggy = pinggy || {};
+    const st = $("autostart-status");
+    if (st) st.textContent = autostart.note || "尚未体检";
+    const box = $("cli-guide-box");
+    if (box && box.style.display !== "none") {
+      box.textContent = (cli.steps || []).map(function (step) {
+        return (step.done ? "[完成] " : "[待做] ") + step.title + "\\n" + step.command + (step.note ? "\\n  # " + step.note : "");
+      }).join("\\n\\n");
+    }
+    const pst = $("pinggy-status");
+    const pStart = $("pinggy-start");
+    const pStop = $("pinggy-stop");
+    if (pst) {
+      if (pinggy.running) {
+        pst.textContent = "运行中：" + (pinggy.url || "等待分配地址…") + (pinggy.remainingMinutes ? " · 剩余约 " + pinggy.remainingMinutes + " 分钟" : "");
+      } else {
+        pst.textContent = pinggy.error ? ("未运行（" + pinggy.error + "）") : "未启动";
+      }
+    }
+    if (pStart) pStart.disabled = !!pinggy.running;
+    if (pStop) pStop.disabled = !pinggy.running;
+  }
+
   function renderConcurrency(c) {
     c = c || {};
     const list = Array.isArray(c.list) ? c.list : [];
@@ -2528,6 +2888,11 @@ input[type="checkbox"] {
     $("pd-input").value = s.config.permanentDomain || "";
     renderService(s.service);
     renderEdge(s.edge);
+    renderIngress(s.ingress, s.config && s.config.ingressRules);
+    renderDiagnose(s.diagnose);
+    renderClientEdge(s.clientEdge);
+    renderSaas(s.saas);
+    renderRobustness(s.autostart, s.tunnelCli, s.pinggy);
     renderConcurrency(s.concurrency);
     if (activeUrl) qr($("t-qr"), activeUrl + "/v1");
     else $("t-qr").innerHTML = "";
@@ -2566,6 +2931,9 @@ input[type="checkbox"] {
       const stateTag = k.enabled === false ? ' <span class="btag">已停用</span>' : (expired ? ' <span class="btag">已过期</span>' : '');
       const policyBits = [];
       if (k.allowedModels && k.allowedModels.length) policyBits.push(k.allowedModels.length + " 模型");
+      if (k.allowedPaths && k.allowedPaths.length) policyBits.push(k.allowedPaths.length + " 路径");
+      if (k.allowedHosts && k.allowedHosts.length) policyBits.push(k.allowedHosts.length + " Host");
+      if (k.allowedIps && k.allowedIps.length) policyBits.push(k.allowedIps.length + " IP");
       if (k.rpmLimit) policyBits.push(k.rpmLimit + "/分");
       if (k.dailyLimit) policyBits.push(k.dailyLimit + "/日");
       const policyTitle = policyBits.join(" · ") || "未设置限制";
@@ -2904,6 +3272,241 @@ input[type="checkbox"] {
     if (input) { input.value = ip; toast("已填入 region" + region + "：" + ip); }
   });
 
+  const ingApplyBtn = $("ing-apply");
+  if (ingApplyBtn) {
+    ingApplyBtn.onclick = async function () {
+      const raw = ($("ing-rules") && $("ing-rules").value) || "";
+      const rules = raw.split(/\\r?\\n/).map(function (line) {
+        line = line.trim();
+        if (!line) return null;
+        const idx = line.indexOf("=");
+        if (idx < 0) return null;
+        const hostname = line.slice(0, idx).trim();
+        const service = line.slice(idx + 1).trim();
+        if (!hostname || !service) return null;
+        return { hostname: hostname, service: service };
+      }).filter(Boolean);
+      if (!confirm("保存多入口 ingress 会更新 config.yml 并同步/重启 cloudflared 服务（Windows 会弹出 UAC），继续？")) return;
+      try {
+        toast("正在应用多入口 ingress…");
+        const r = await post("/api/ingress/apply", { rules: rules });
+        if (r && r.canceled) toast("已取消管理员授权");
+        else if (r && r.ok) toast(r.note || "多入口 ingress 已应用");
+        else toast((r && (r.error || r.note)) || "应用失败");
+        await refresh();
+      } catch (e) {
+        toast("应用失败：" + String((e && e.message) || e));
+      }
+    };
+  }
+  const diagRunBtn = $("diag-run");
+  if (diagRunBtn) {
+    diagRunBtn.onclick = async function () {
+      try {
+        toast("正在运行网络与安全诊断…");
+        const r = await (await fetch("/api/diagnose")).json();
+        renderDiagnose(r);
+        toast(r.summary || "诊断完成");
+      } catch (e) {
+        toast("诊断失败：" + String((e && e.message) || e));
+      }
+    };
+  }
+
+  const ceScanBtn = $("ce-scan");
+  if (ceScanBtn) {
+    ceScanBtn.onclick = async function () {
+      const host = (($("ce-host") && $("ce-host").value) || "").trim();
+      if (!host) { toast("请先填写目标域名"); return; }
+      ceScanBtn.disabled = true;
+      toast("正在扫描客户端入口优选 IP…");
+      try {
+        const r = await post("/api/client-edge/scan", { host: host, timeoutMs: 1500, concurrency: 64, limit: 20 });
+        if (r && r.ok) toast("扫描完成：可用 " + r.availableCount + " 个，最快 " + (r.results[0] ? r.results[0].ip + " " + r.results[0].ms + "ms" : "无"));
+        else toast((r && r.error) || "扫描失败");
+        await refresh();
+      } catch (e) { toast("扫描失败：" + String((e && e.message) || e)); }
+      finally { ceScanBtn.disabled = false; }
+    };
+  }
+  const ceSaveBtn = $("ce-save");
+  if (ceSaveBtn) {
+    ceSaveBtn.onclick = async function () {
+      const host = (($("ce-host") && $("ce-host").value) || "").trim();
+      const rawIps = (($("ce-ips") && $("ce-ips").value) || "").trim();
+      let ips = rawIps ? rawIps.split(/[,\\s]+/).filter(Boolean) : [];
+      if (!ips.length) {
+        try {
+          const cur = await (await fetch("/api/client-edge")).json();
+          ips = ((cur.scan && cur.scan.results) || []).slice(0, 3).map(function (x) { return x.ip; });
+        } catch (e) {}
+      }
+      if (!host || !ips.length) { toast("请先填写域名并扫描或输入 IP"); return; }
+      try {
+        const r = await post("/api/client-edge/preferred", { host: host, ips: ips });
+        toast(r.note || (r.ok ? "已保存优选 IP" : "保存失败"));
+        await refresh();
+      } catch (e) { toast("保存失败：" + String((e && e.message) || e)); }
+    };
+  }
+  const ceCheckBtn = $("ce-check");
+  if (ceCheckBtn) {
+    ceCheckBtn.onclick = async function () {
+      toast("正在巡检优选 IP…");
+      try {
+        const r = await post("/api/client-edge/check", {});
+        toast(r.note || (r.ok ? "巡检通过" : (r.error || "巡检发现异常")));
+        await refresh();
+      } catch (e) { toast("巡检失败：" + String((e && e.message) || e)); }
+    };
+  }
+  const ceBenchBtn = $("ce-bench");
+  if (ceBenchBtn) {
+    ceBenchBtn.onclick = async function () {
+      ceBenchBtn.disabled = true;
+      toast("正在对比测速各入口…");
+      try {
+        const r = await post("/api/benchmark", { rounds: 3 });
+        if (r && r.ok) toast("对比完成：最快 " + (r.fastestId || "—"));
+        else toast((r && r.error) || "对比测速失败");
+        await refresh();
+      } catch (e) { toast("对比失败：" + String((e && e.message) || e)); }
+      finally { ceBenchBtn.disabled = false; }
+    };
+  }
+
+  function collectSaasPayload() {
+    const p = {
+      cfZone: (($("saas-cfzone") && $("saas-cfzone").value) || "").trim(),
+      fallbackOrigin: (($("saas-fallback") && $("saas-fallback").value) || "").trim(),
+      customHostname: (($("saas-host") && $("saas-host").value) || "").trim(),
+      clouddnsZone: (($("saas-cdz") && $("saas-cdz").value) || "").trim(),
+    };
+    const cfToken = (($("saas-cftoken") && $("saas-cftoken").value) || "").trim();
+    const cdType = (($("saas-cdtype") && $("saas-cdtype").value) || "main").trim();
+    const cdAuth = (($("saas-cdauth") && $("saas-cdauth").value) || "").trim();
+    const cdPass = (($("saas-cdpass") && $("saas-cdpass").value) || "").trim();
+    if (cfToken) p.cfToken = cfToken;
+    if (cdAuth) {
+      if (cdType === "sub") { p.clouddnsSubAuthId = cdAuth; p.clouddnsSubAuthPassword = cdPass; }
+      else { p.clouddnsAuthId = cdAuth; p.clouddnsAuthPassword = cdPass; }
+    }
+    return p;
+  }
+  const saasSaveBtn = $("saas-save");
+  if (saasSaveBtn) {
+    saasSaveBtn.onclick = async function () {
+      const p = collectSaasPayload();
+      const secrets = {};
+      if (p.cfToken) secrets.cfToken = p.cfToken;
+      if (p.clouddnsAuthId) { secrets.clouddnsAuthId = p.clouddnsAuthId; secrets.clouddnsAuthPassword = p.clouddnsAuthPassword; }
+      if (p.clouddnsSubAuthId) { secrets.clouddnsSubAuthId = p.clouddnsSubAuthId; secrets.clouddnsSubAuthPassword = p.clouddnsSubAuthPassword; }
+      try {
+        const r = await post("/api/saas/config", { config: { cfZone: p.cfZone, fallbackOrigin: p.fallbackOrigin, customHostname: p.customHostname, clouddnsZone: p.clouddnsZone }, secrets: Object.keys(secrets).length ? secrets : null });
+        toast(r.ok ? "SaaS 配置已保存" : (r.error || "保存失败"));
+        if ($("saas-cftoken")) $("saas-cftoken").value = "";
+        if ($("saas-cdpass")) $("saas-cdpass").value = "";
+        await refresh();
+      } catch (e) { toast("保存失败：" + String((e && e.message) || e)); }
+    };
+  }
+  const saasRunBtn = $("saas-run");
+  if (saasRunBtn) {
+    saasRunBtn.onclick = async function () {
+      const p = collectSaasPayload();
+      if (!p.cfZone || !p.fallbackOrigin) { toast("请填写 CF zone 与 Fallback Origin"); return; }
+      saasRunBtn.disabled = true;
+      toast("正在执行两阶段 SaaS 编排…");
+      try {
+        const r = await post("/api/saas/orchestrate", p);
+        if (r && r.ok) toast("SaaS 编排完成：" + (r.status || "ok"));
+        else toast((r && (r.error || r.status)) || "编排失败");
+        await refresh();
+      } catch (e) { toast("编排失败：" + String((e && e.message) || e)); }
+      finally { saasRunBtn.disabled = false; }
+    };
+  }
+  const saasSyncBtn = $("saas-sync");
+  if (saasSyncBtn) {
+    saasSyncBtn.onclick = async function () {
+      const p = collectSaasPayload();
+      if (!p.clouddnsZone || !p.customHostname) { toast("请先填写 ClouDNS 子域 zone 与自定义主机名"); return; }
+      if (!confirm("将删除 ClouDNS 中 " + p.customHostname + " 的旧 A/CNAME 记录，并写入当前保存的优选 IP A 记录，继续？")) return;
+      toast("正在同步优选 IP 到 ClouDNS…");
+      try {
+        const r = await post("/api/saas/sync-ips", {
+          zone: p.clouddnsZone,
+          host: p.customHostname,
+          clouddnsAuthId: p.clouddnsAuthId,
+          clouddnsAuthPassword: p.clouddnsAuthPassword,
+          clouddnsSubAuthId: p.clouddnsSubAuthId,
+          clouddnsSubAuthPassword: p.clouddnsSubAuthPassword,
+        });
+        toast(r.note || (r.ok ? "已同步" : (r.error || "同步失败")));
+        await refresh();
+      } catch (e) { toast("同步失败：" + String((e && e.message) || e)); }
+    };
+  }
+  const saasDocBtn = $("saas-doc");
+  if (saasDocBtn) {
+    saasDocBtn.onclick = function () {
+      window.open("/api/doc/topology?format=html", "_blank");
+    };
+  }
+
+  const autostartBtn = $("autostart-run");
+  if (autostartBtn) {
+    autostartBtn.onclick = async function () {
+      try {
+        toast("正在执行开机自启体检…");
+        const r = await (await fetch("/api/autostart")).json();
+        renderRobustness(r, null, null);
+        toast(r.note || "体检完成");
+        await refresh();
+      } catch (e) { toast("体检失败：" + String((e && e.message) || e)); }
+    };
+  }
+  const cliGuideBtn = $("cli-guide-btn");
+  if (cliGuideBtn) {
+    cliGuideBtn.onclick = function () {
+      const box = $("cli-guide-box");
+      if (!box) return;
+      const show = box.style.display === "none";
+      box.style.display = show ? "block" : "none";
+      if (show) {
+        fetch("/api/tunnel/cli-guide").then(function (r) { return r.json(); }).then(function (cli) {
+          box.textContent = (cli.steps || []).map(function (step) {
+            return (step.done ? "[完成] " : "[待做] ") + step.title + "\\n" + step.command + (step.note ? "\\n  # " + step.note : "");
+          }).join("\\n\\n");
+        }).catch(function () {});
+      }
+    };
+  }
+  const pinggyStartBtn = $("pinggy-start");
+  if (pinggyStartBtn) {
+    pinggyStartBtn.onclick = async function () {
+      pinggyStartBtn.disabled = true;
+      toast("正在启动 Pinggy 临时隧道…");
+      try {
+        const r = await post("/api/tunnel/pinggy/start", {});
+        if (r && r.ok) toast("Pinggy 已启动：" + (r.url || "等待分配"));
+        else toast((r && r.error) || "启动失败");
+        await refresh();
+      } catch (e) { toast("启动失败：" + String((e && e.message) || e)); }
+      finally { pinggyStartBtn.disabled = false; }
+    };
+  }
+  const pinggyStopBtn = $("pinggy-stop");
+  if (pinggyStopBtn) {
+    pinggyStopBtn.onclick = async function () {
+      try {
+        const r = await post("/api/tunnel/pinggy/stop", {});
+        toast(r.ok ? "Pinggy 临时隧道已停止" : "停止失败");
+        await refresh();
+      } catch (e) { toast("停止失败：" + String((e && e.message) || e)); }
+    };
+  }
+
   Array.prototype.forEach.call(document.querySelectorAll("[data-refresh]"), function (b) {
     b.onclick = async function () {
       try {
@@ -2975,6 +3578,9 @@ input[type="checkbox"] {
       $("pol-enabled").checked = k.enabled !== false;
       $("pol-expires").value = k.expiresAt || "";
       $("pol-models").value = (k.allowedModels || []).join("\\n");
+      if ($("pol-paths")) $("pol-paths").value = (k.allowedPaths || []).join("\\n");
+      if ($("pol-hosts")) $("pol-hosts").value = (k.allowedHosts || []).join("\\n");
+      if ($("pol-ips")) $("pol-ips").value = (k.allowedIps || []).join("\\n");
       $("pol-rpm").value = k.rpmLimit || 0;
       $("pol-daily").value = k.dailyLimit || 0;
       $("policy-modal").hidden = false;
@@ -3013,11 +3619,15 @@ input[type="checkbox"] {
     policySave.onclick = async function () {
       if (!POLICY_KEY_ID) return;
       const models = ($("pol-models").value || "").split(/[\\n,]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+      const splitList = function (id) { return (($(id) && $(id).value) || "").split(/[\\n,]+/).map(function (s) { return s.trim(); }).filter(Boolean); };
       const r = await post("/api/keys/policy", {
         id: POLICY_KEY_ID,
         enabled: !!$("pol-enabled").checked,
         expiresAt: ($("pol-expires").value || "").trim() || null,
         allowedModels: models,
+        allowedPaths: splitList("pol-paths"),
+        allowedHosts: splitList("pol-hosts"),
+        allowedIps: splitList("pol-ips"),
         rpmLimit: Number($("pol-rpm").value || 0),
         dailyLimit: Number($("pol-daily").value || 0),
       });

@@ -44,6 +44,18 @@
     "domain-check": "检查永久域名配置",
     "edge-speedtest": "边缘 IP 测速",
     "edge-config": "应用边缘 IP 优选",
+    "ingress-apply": "保存多入口 ingress",
+    diagnose: "网络与安全诊断",
+    "client-edge-scan": "客户端优选 IP 扫描",
+    "client-edge-preferred": "保存优选 IP",
+    "client-edge-check": "巡检优选 IP",
+    benchmark: "多入口对比测速",
+    "saas-config": "保存 SaaS 配置",
+    "saas-orchestrate": "执行 SaaS 编排",
+    "saas-sync-ips": "同步优选 A 记录",
+    "pinggy-start": "启动 Pinggy 临时隧道",
+    "pinggy-stop": "停止 Pinggy 临时隧道",
+    "autostart-check": "开机自启体检",
     "lan-proxy": "切换 LAN 反代入口",
     "logs-clear": "清空日志",
     "lan-enable": "切换局域网共享",
@@ -363,6 +375,9 @@
     $("ph-policy-enabled").checked = k.enabled !== false;
     $("ph-policy-expires").value = k.expiresAt || "";
     $("ph-policy-models").value = (k.allowedModels || []).join("\n");
+    if ($("ph-policy-paths")) $("ph-policy-paths").value = (k.allowedPaths || []).join("\n");
+    if ($("ph-policy-hosts")) $("ph-policy-hosts").value = (k.allowedHosts || []).join("\n");
+    if ($("ph-policy-ips")) $("ph-policy-ips").value = (k.allowedIps || []).join("\n");
     $("ph-policy-rpm").value = k.rpmLimit || 0;
     $("ph-policy-daily").value = k.dailyLimit || 0;
     $("ph-policy-modal").hidden = false;
@@ -739,6 +754,15 @@
     if (expiredKeys.length) alerts.push(expiredKeys.length + " 个密钥已过期");
     const cfUp = s.cfUpdate || {};
     if (cfUp.hasUpdate) alerts.push("cloudflared 有新版本 " + cfUp.current + " → " + cfUp.latest);
+    const proxy = s.proxy || {};
+    if (proxy.retrying) alerts.push("本地反代端口 " + (proxy.port || "") + " 重试中（第 " + (proxy.attempt || 0) + " 次）");
+    const prefAlerts = (s.preferredIps && Array.isArray(s.preferredIps.alerts)) ? s.preferredIps.alerts : [];
+    if (prefAlerts.length) alerts.push("优选 IP 告警：" + prefAlerts[0].message);
+    const ingWarnings = (s.ingress && s.ingress.security && Array.isArray(s.ingress.security.warnings)) ? s.ingress.security.warnings : [];
+    const ingDanger = ingWarnings.filter((w) => w.level === "danger");
+    if (ingDanger.length) alerts.push(ingDanger[0].message);
+    const autoWarnings = (s.autostart && Array.isArray(s.autostart.warnings)) ? s.autostart.warnings.filter((w) => w.level === "warn") : [];
+    if (autoWarnings.length) alerts.push(autoWarnings[0].message);
     if (alerts.length) {
       n.hidden = false;
       n.className = "banner warn";
@@ -1790,6 +1814,285 @@
     return card;
   }
 
+  function buildIngressCard(s) {
+    const ing = s.ingress || {};
+    const rules = Array.isArray(s.config && s.config.ingressRules) ? s.config.ingressRules : [];
+    const locked = requests.status().locked;
+    const card = el("section", "card");
+    const head = el("div", "card-head");
+    const title = el("h2", "card-title");
+    append(title, icon("server"), " 多入口 Ingress 管理");
+    const secOk = ing.security && ing.security.ok !== false && (!ing.security.warnings || !ing.security.warnings.length);
+    head.append(title, pill(secOk ? "安全" : "注意", secOk ? "ok" : "warn"));
+    card.append(head);
+    card.append(el("p", "card-sub", "管理主域名之外的 SaaS 自定义主机名、备用域名或本地端口分流规则；保存时自动写入 config.yml 的 ingress 段并同步/重启 cloudflared 服务。"));
+
+    const ta = el("textarea", "input");
+    ta.rows = 3;
+    ta.placeholder = "每行一条：hostname=service（例如 api.cf.example.com=http://127.0.0.1:3486）";
+    ta.value = rules.map((r) => (r.hostname || "") + "=" + (r.service || "")).join("\n");
+    card.append(ta);
+
+    const btnRow = el("div", "row");
+    btnRow.style.marginTop = "10px";
+    const applyBtn = btn("保存并同步", "primary sm", async () => {
+      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+      const parsed = String(ta.value || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
+        const idx = line.indexOf("=");
+        if (idx < 0) return null;
+        return { hostname: line.slice(0, idx).trim(), service: line.slice(idx + 1).trim() };
+      }).filter(Boolean);
+      await confirmAndSubmit("ingress-apply", { rules: parsed }, {
+        title: "保存多入口 ingress？",
+        body: "将更新 config.yml 的 ingress 段并同步/重启 cloudflared 服务；Windows 会弹出管理员 UAC 授权窗口。",
+        okLabel: "继续",
+      });
+    }, "check");
+    applyBtn.disabled = locked;
+    const diagBtn = btn("运行网络与安全诊断", "sm", async () => {
+      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+      await submitAction("diagnose", {});
+    }, "probe");
+    diagBtn.disabled = locked;
+    btnRow.append(applyBtn, diagBtn);
+    card.append(btnRow);
+
+    const list = Array.isArray(ing.ingress) ? ing.ingress : [];
+    card.append(el("p", "hint", ing.exists
+      ? "当前 config.yml 共 " + list.length + " 条 ingress（主机 " + ((ing.hostnames || []).length) + " 个）：" + list.map((r) => (r.hostname || "*") + " → " + (r.service || "—")).join("；")
+      : "未找到 config.yml：" + (ing.configPath || "—")));
+
+    const warnings = ing.security && Array.isArray(ing.security.warnings) ? ing.security.warnings : [];
+    if (warnings.length) {
+      card.append(el("p", "hint", "安全提示：" + warnings.map((w) => w.message).join("；")));
+    }
+
+    const diag = s.diagnose || {};
+    const pe = diag.proxyEnv || {};
+    const diagLines = [];
+    if (diag.summary) diagLines.push("诊断：" + diag.summary);
+    if (pe.enabled) diagLines.push("系统代理：" + pe.activeProxy + (pe.uncovered && pe.uncovered.length ? "（未排除：" + pe.uncovered.map((x) => x.host).join(", ") + "）" : "（NO_PROXY 已覆盖）"));
+    if (Array.isArray(diag.errorAttribution) && diag.errorAttribution.length) {
+      diagLines.push("错误归因：" + diag.errorAttribution.map((e) => e.summary + "×" + e.count).join("；"));
+    }
+    if (diagLines.length) card.append(el("p", "hint", diagLines.join(" · ")));
+    return card;
+  }
+
+  function buildClientEdgeCard(s) {
+    const scan = s.clientEdge || {};
+    const pref = s.preferredIps || {};
+    const bench = s.benchmark || null;
+    const locked = requests.status().locked;
+    const card = el("section", "card");
+    const head = el("div", "card-head");
+    const title = el("h2", "card-title");
+    append(title, icon("activity"), " 客户端入口优选与多入口测速");
+    const hasAlert = Array.isArray(pref.alerts) && pref.alerts.length > 0;
+    head.append(title, pill(hasAlert ? "漂移告警" : ((pref.ips && pref.ips.length) ? "已配置" : "未配置"), hasAlert ? "warn" : ((pref.ips && pref.ips.length) ? "ok" : "")));
+    card.append(head);
+    card.append(el("p", "card-sub", "对调用端 443 端口扫描 Cloudflare 公开网段优选 IP（TLS + TTFB），导出 hosts / DNS A 记录，并支持定时漂移巡检与多入口横向对比测速。"));
+
+    const grid = el("div", "detail-grid");
+    const hostInp = el("input", "input");
+    hostInp.type = "text";
+    hostInp.placeholder = "目标域名（如 api.cf.example.com）";
+    hostInp.value = scan.host || pref.host || "";
+    const ipsInp = el("input", "input");
+    ipsInp.type = "text";
+    ipsInp.placeholder = "优选 IP（逗号分隔，留空使用扫描前 3 名）";
+    ipsInp.value = (pref.ips || []).join(", ");
+    const mkField = (label, inputEl) => {
+      const item = el("div", "detail-item");
+      item.append(el("span", null, label), inputEl);
+      return item;
+    };
+    grid.append(mkField("目标域名", hostInp), mkField("优选 IP 列表", ipsInp));
+    card.append(grid);
+
+    const btnRow = el("div", "row");
+    btnRow.style.marginTop = "10px";
+    const scanBtn = btn("扫描优选 IP", "primary sm", async () => {
+      const host = String(hostInp.value || "").trim();
+      if (!host) { toast("请先填写目标域名"); return; }
+      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+      toast("已提交客户端优选扫描…");
+      await submitAction("client-edge-scan", { host, timeoutMs: 1500, limit: 20 });
+    }, "probe");
+    scanBtn.disabled = locked;
+    const saveBtn = btn("保存优选 IP", "sm", async () => {
+      const host = String(hostInp.value || "").trim();
+      let ips = String(ipsInp.value || "").split(/[,\s]+/).filter(Boolean);
+      if (!ips.length && Array.isArray(scan.results)) ips = scan.results.slice(0, 3).map((r) => r.ip);
+      if (!host || !ips.length) { toast("请先填写域名并扫描或输入 IP"); return; }
+      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+      await submitAction("client-edge-preferred", { host, ips });
+    }, "check");
+    saveBtn.disabled = locked;
+    const checkBtn = btn("巡检优选", "sm", async () => {
+      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+      await submitAction("client-edge-check", {});
+    }, "shield");
+    checkBtn.disabled = locked || !(pref.ips && pref.ips.length);
+    const benchBtn = btn("多入口对比测速", "sm", async () => {
+      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+      toast("已提交多入口对比测速…");
+      await submitAction("benchmark", { rounds: 3 });
+    }, "activity");
+    benchBtn.disabled = locked;
+    btnRow.append(scanBtn, saveBtn, checkBtn, benchBtn);
+    card.append(btnRow);
+
+    if (scan.running) {
+      card.append(el("p", "hint", "扫描中：已测 " + (scan.tested || 0) + " / " + (scan.total || 0)));
+    } else if (Array.isArray(scan.results) && scan.results.length) {
+      card.append(el("p", "hint", "最近扫描 " + scan.host + "：可用 " + (scan.availableCount || scan.results.length) + " / 共测 " + (scan.total || 0) + " · P50=" + (scan.p50 || "—") + "ms · P95=" + (scan.p95 || "—") + "ms"));
+    }
+    if (pref.host && pref.ips && pref.ips.length) {
+      card.append(el("p", "hint", "当前优选：" + pref.host + " → " + pref.ips.join(", ") + (pref.lastCheckAt ? "（上次巡检：" + (pref.lastCheckOk ? "通过" : "异常") + "）" : "")));
+    }
+    if (hasAlert) {
+      card.append(el("p", "hint", "告警：" + pref.alerts.map((a) => a.message).join("；")));
+    }
+    if (bench && Array.isArray(bench.entries) && bench.entries.length) {
+      card.append(el("p", "hint", "入口对比：" + bench.entries.map((e) => e.label + "=" + (e.ok ? e.avgMs + "ms" : "失败") + (e.vsBaselinePct != null && e.vsBaselinePct !== 0 ? "（" + (e.vsBaselinePct > 0 ? "快" : "慢") + Math.abs(e.vsBaselinePct) + "%）" : "")).join("；")));
+    }
+    return card;
+  }
+
+  function buildSaasCard(s) {
+    const saas = s.saas || {};
+    const cfg = saas.config || {};
+    const sec = saas.secretsConfigured || {};
+    const lo = saas.lastOrchestration;
+    const locked = requests.status().locked;
+    const card = el("section", "card");
+    const head = el("div", "card-head");
+    const title = el("h2", "card-title");
+    append(title, icon("cloud"), " Cloudflare for SaaS 与 ClouDNS 编排");
+    head.append(title, pill(lo ? (lo.ok ? "上次成功" : "待处理") : "未编排", lo ? (lo.ok ? "ok" : "warn") : ""));
+    card.append(head);
+    card.append(el("p", "card-sub", "自动编排国内优选全链路：设置 Fallback Origin → 创建 SaaS 自定义主机名 → 写入 ClouDNS 验证 TXT 与临时 CNAME → 等 SSL 证书 active → 自动切换为优选 IP A 记录。凭据独立存储，不会写入快照。"));
+
+    const grid = el("div", "detail-grid");
+    const mkInput = (label, placeholder, value, onInput) => {
+      const item = el("div", "detail-item");
+      const inp = el("input", "input");
+      inp.type = "text";
+      inp.placeholder = placeholder;
+      inp.value = value || "";
+      inp.addEventListener("input", () => onInput(inp.value.trim()));
+      item.append(el("span", null, label), inp);
+      return item;
+    };
+    const draft = { cfZone: cfg.cfZone || "", fallbackOrigin: cfg.fallbackOrigin || "", customHostname: cfg.customHostname || "", clouddnsZone: cfg.clouddnsZone || "" };
+    grid.append(
+      mkInput("CF 托管域名", "example.com", draft.cfZone, (v) => { draft.cfZone = v; }),
+      mkInput("Fallback Origin", "gw.example.com", draft.fallbackOrigin, (v) => { draft.fallbackOrigin = v; }),
+      mkInput("自定义主机名", "api.cf.example.com", draft.customHostname, (v) => { draft.customHostname = v; }),
+      mkInput("ClouDNS 子域 zone", "cf.example.com", draft.clouddnsZone, (v) => { draft.clouddnsZone = v; })
+    );
+    card.append(grid);
+
+    const btnRow = el("div", "row");
+    btnRow.style.marginTop = "10px";
+    const saveBtn = btn("保存配置", "sm", async () => {
+      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+      await submitAction("saas-config", draft);
+    }, "check");
+    saveBtn.disabled = locked;
+    const runBtn = btn("执行两阶段编排", "primary sm", async () => {
+      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+      await confirmAndSubmit("saas-orchestrate", draft, {
+        title: "执行 Cloudflare for SaaS 编排？",
+        body: "将设置 Fallback Origin、创建自定义主机名，并在已配置 ClouDNS 凭据时写入临时 CNAME/TXT，等证书激活后切回优选 A 记录。",
+        okLabel: "继续",
+      });
+    }, "cloud");
+    runBtn.disabled = locked;
+    const syncBtn = btn("同步优选 A 记录", "sm", async () => {
+      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+      await confirmAndSubmit("saas-sync-ips", {}, {
+        title: "同步优选 IP 到 ClouDNS？",
+        body: "将把当前保存的优选 IP 写入 ClouDNS 的 A 记录，替换旧记录。",
+        okLabel: "同步",
+      });
+    }, "restart");
+    syncBtn.disabled = locked || !sec.clouddns;
+    btnRow.append(saveBtn, runBtn, syncBtn);
+    card.append(btnRow);
+
+    const statusLine = "凭据：CF Token " + (sec.cfToken ? "已配置" : "未配置") + " · ClouDNS " + (sec.clouddns ? "已配置" : "未配置") +
+      (lo ? " · 上次编排：" + (lo.ok ? "成功" : "待处理") + "（" + lo.status + "）" : "");
+    card.append(el("p", "hint", statusLine));
+    if (cfg.customHostname || cfg.fallbackOrigin) {
+      card.append(el("p", "hint", "当前配置：" + [cfg.customHostname, cfg.fallbackOrigin, cfg.clouddnsZone].filter(Boolean).join(" → ")));
+    }
+    return card;
+  }
+
+  function buildRobustnessCard(s) {
+    const auto = s.autostart || {};
+    const cli = s.tunnelCli || {};
+    const pinggy = s.pinggy || {};
+    const locked = requests.status().locked;
+    const card = el("section", "card");
+    const head = el("div", "card-head");
+    const title = el("h2", "card-title");
+    append(title, icon("wrench"), " 自启体检、CLI 引导与临时验证隧道");
+    head.append(title, pill(auto.ok ? "自启正常" : "待检查", auto.ok ? "ok" : "warn"));
+    card.append(head);
+    card.append(el("p", "card-sub", "体检 cloudflared 服务自动启动与 Magpie 登录自启；提供绕开 Zero Trust 绑卡的 Named Tunnel CLI 步骤；支持一键启停 Pinggy 免安装临时验证隧道。"));
+
+    const warnings = Array.isArray(auto.warnings) ? auto.warnings : [];
+    card.append(el("p", "hint", auto.note || "尚未执行自启体检"));
+    warnings.forEach((w) => {
+      card.append(el("p", "hint", (w.level === "warn" ? "⚠ " : "ℹ ") + w.message));
+    });
+
+    const btnRow = el("div", "row");
+    btnRow.style.marginTop = "10px";
+    const autoBtn = btn("运行自启体检", "sm", async () => {
+      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+      await submitAction("autostart-check", {});
+    }, "shield");
+    autoBtn.disabled = locked;
+    const pStartBtn = btn(pinggy.running ? "Pinggy 运行中" : "启动 Pinggy 临时隧道", "sm", async () => {
+      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+      await confirmAndSubmit("pinggy-start", {}, {
+        title: "启动 Pinggy 临时隧道？",
+        body: "将通过系统 ssh 连接 a.pinggy.io，生成 60 分钟临时 HTTPS 地址指向 127.0.0.1:3486（仍受 ph- 密钥保护）。",
+        okLabel: "启动",
+      });
+    }, "cloud");
+    pStartBtn.disabled = locked || !!pinggy.running;
+    const pStopBtn = btn("停止 Pinggy", "ghost sm", async () => {
+      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+      await submitAction("pinggy-stop", {});
+    }, "stop");
+    pStopBtn.disabled = locked || !pinggy.running;
+    btnRow.append(autoBtn, pStartBtn, pStopBtn);
+    card.append(btnRow);
+
+    if (pinggy.running) {
+      card.append(el("p", "hint", "Pinggy 临时地址：" + (pinggy.url || "等待分配…") + (pinggy.remainingMinutes ? "（剩余约 " + pinggy.remainingMinutes + " 分钟）" : "")));
+    } else if (pinggy.error) {
+      card.append(el("p", "hint", "Pinggy 未运行：" + pinggy.error));
+    }
+
+    const steps = Array.isArray(cli.steps) ? cli.steps : [];
+    if (steps.length) {
+      card.append(el("p", "hint", "Named Tunnel CLI 引导：" + steps.map((st) => (st.done ? "✓ " : "○ ") + st.title).join(" · ")));
+      const cmdBox = el("pre", "hint");
+      cmdBox.style.whiteSpace = "pre-wrap";
+      cmdBox.style.fontFamily = "monospace";
+      cmdBox.style.fontSize = "11px";
+      cmdBox.textContent = steps.map((st) => st.command).join("\n");
+      card.append(cmdBox);
+    }
+    return card;
+  }
+
   function renderService(panel, s) {
     const svc = s.service || {};
     const locked = requests.status().locked;
@@ -1887,6 +2190,10 @@
     if (!svc.supported) detailCard.append(el("p", "hint", "当前平台不支持 Windows 服务管理。"));
     panel.append(detailCard);
     panel.append(buildEdgeCard(s));
+    panel.append(buildIngressCard(s));
+    panel.append(buildClientEdgeCard(s));
+    panel.append(buildSaasCard(s));
+    panel.append(buildRobustnessCard(s));
   }
 
   // ---------- 密钥 ----------
@@ -1947,6 +2254,9 @@
         if (k.enabled === false) titleRow.append(" ", pill("已停用", "warn"));
         if (k.expiresAt && Date.parse(k.expiresAt) <= Date.now()) titleRow.append(" ", pill("已过期", "danger"));
         if (k.allowedModels && k.allowedModels.length) titleRow.append(" ", pill(k.allowedModels.length + " 模型", ""));
+        if (k.allowedPaths && k.allowedPaths.length) titleRow.append(" ", pill(k.allowedPaths.length + " 路径", ""));
+        if (k.allowedHosts && k.allowedHosts.length) titleRow.append(" ", pill(k.allowedHosts.length + " Host", ""));
+        if (k.allowedIps && k.allowedIps.length) titleRow.append(" ", pill(k.allowedIps.length + " IP", ""));
         if (k.rpmLimit) titleRow.append(" ", pill(k.rpmLimit + "/分", ""));
         if (k.dailyLimit) titleRow.append(" ", pill(k.dailyLimit + "/日", ""));
         const sub = el("div", "row-sub key-mask-row");
@@ -2366,6 +2676,9 @@
         return;
       }
       const models = $("ph-policy-models").value.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
+      const paths = ($("ph-policy-paths") ? $("ph-policy-paths").value : "").split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
+      const hosts = ($("ph-policy-hosts") ? $("ph-policy-hosts").value : "").split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
+      const ips = ($("ph-policy-ips") ? $("ph-policy-ips").value : "").split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
       const rpm = Number($("ph-policy-rpm").value || 0);
       const daily = Number($("ph-policy-daily").value || 0);
       if (!Number.isFinite(rpm) || rpm < 0 || !Number.isFinite(daily) || daily < 0) {
@@ -2378,6 +2691,9 @@
         enabled: !!$("ph-policy-enabled").checked,
         expiresAt: expiresRaw || null,
         allowedModels: models,
+        allowedPaths: paths,
+        allowedHosts: hosts,
+        allowedIps: ips,
         rpmLimit: Math.floor(rpm),
         dailyLimit: Math.floor(daily),
       });

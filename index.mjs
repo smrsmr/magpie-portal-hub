@@ -22,8 +22,10 @@ import { startPanel, panelState, openPanelNow, panelUrl } from "./panel.mjs";
 import { loadConfig, saveConfig, scanModels, setOptionsSource } from "./models.mjs";
 import { ensureDefaultKey, createKey, listKeys, flushKeys } from "./keys.mjs";
 import { getLanStatus } from "./lan.mjs";
-import { startServiceWatch, disposeServiceWatch, serviceStatus } from "./cfservice.mjs";
+import { startServiceWatch, disposeServiceWatch, serviceStatus, checkAutostart } from "./cfservice.mjs";
 import { startPageBridge, disposePageBridge } from "./page.mjs";
+import { startPreferredIpWatch, stopPreferredIpWatch } from "./client-edge.mjs";
+import { disposePinggy } from "./pinggy.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const ICON_SRC = join(ROOT, "assets", "portal-hub.png");
@@ -172,6 +174,8 @@ export async function PortalHubPlugin(input = {}, options = {}) {
     if (!safe("startServiceWatch", () => startServiceWatch(client))) degraded = true;
     if (!safe("startPanel", () => startPanel(client))) degraded = true;
     if (!safe("startPageBridge", () => startPageBridge({ request: options?.request, client }))) degraded = true;
+    if (!safe("startPreferredIpWatch", () => startPreferredIpWatch())) degraded = true;
+    safe("checkAutostart", () => { checkAutostart().catch(() => {}); });
 
     return {
       degraded,
@@ -189,6 +193,8 @@ export async function PortalHubPlugin(input = {}, options = {}) {
         try { disposeGradio(); } catch {}
         try { disposeServiceWatch(); } catch {}
         try { disposePageBridge(); } catch {}
+        try { stopPreferredIpWatch(); } catch {}
+        try { disposePinggy(); } catch {}
         try { flushKeys(); } catch {}
         try { stopProxy(); } catch {}
       },
