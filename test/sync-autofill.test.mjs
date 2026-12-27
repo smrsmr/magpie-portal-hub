@@ -420,6 +420,13 @@ test("Cloudflare and ClouDNS providers use expected endpoints, auth headers and 
   assert.equal(cdRequests.some((u) => u.pathname === "/dns/add-record.json"), true);
 
   assert.equal(registry.getProviderMeta("clouddns").label, "ClouDNS");
+  const prevCdBase = process.env.PORTAL_HUB_CLOUDNS_API_BASE;
+  delete process.env.PORTAL_HUB_CLOUDNS_API_BASE;
+  try {
+    assert.equal(cdProvider.cloudDnsApiBase({}), "https://api.cloudns.net");
+  } finally {
+    process.env.PORTAL_HUB_CLOUDNS_API_BASE = prevCdBase;
+  }
   assert.equal(registry.createProviderApi("cloudflare", { token: "x" }).provider, "cloudflare");
 });
 

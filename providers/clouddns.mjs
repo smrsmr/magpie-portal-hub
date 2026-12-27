@@ -2,7 +2,7 @@
 //
 // 凭据只由调用方传入（来自本机 accounts 文件），不落盘、不打日志。
 
-const DEFAULT_BASE = "https://api.clouddns.net";
+const DEFAULT_BASE = "https://api.cloudns.net";
 
 export function cloudDnsApiBase(opts = {}) {
   return String(opts.baseUrl || process.env.PORTAL_HUB_CLOUDNS_API_BASE || DEFAULT_BASE).replace(/\/+$/, "");
