@@ -28,6 +28,7 @@ import { startPreferredIpWatch, stopPreferredIpWatch } from "./client-edge.mjs";
 import { startKeepAwake, stopKeepAwake } from "./awake.mjs";
 import { disposePinggy } from "./pinggy.mjs";
 import { startSyncSchedulerNow, stopSyncSchedulerNow, getSyncStateNow, setSyncNotifierNow } from "./control.mjs";
+import { resetLegacyEdgePreference } from "./edge.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const ICON_SRC = join(ROOT, "assets", "portal-hub.png");
@@ -188,6 +189,14 @@ export async function PortalHubPlugin(input = {}, options = {}) {
 
     // Magpie 原生开关的来源（供应商卡片 → Plugin options）；运行时每次读，改了立即生效
     safe("setOptionsSource", () => setOptionsSource(input?.magpie));
+    // 边缘 IP 优选 UI 已移除：历史固定 IP / 协议自定义自动迁回 cloudflared 默认
+    safe("resetLegacyEdgePreference", () => {
+      const r = resetLegacyEdgePreference();
+      if (r && (r.reset || r.userConfigChanged)) {
+        log(`边缘 IP 优选已恢复默认${r.hostsNeedsCleanup ? "（hosts 固定映射将在下次修复服务时清除）" : ""}`);
+      }
+      return r;
+    });
 
     // 启动序列：每个子系统独立降级（红线 S6）
     if (!safe("startProxy", () => startProxy())) degraded = true;

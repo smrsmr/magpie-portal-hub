@@ -1,5 +1,13 @@
 # 更新记录
 
+## 3.5.2 — 2026-12-27
+
+**移除「边缘 IP 优选」页面 / 面板卡片，cloudflared 边缘按默认即可**
+
+- **页面与面板**：Magpie 页面「服务」页不再渲染「边缘 IP 优选」卡片（移除 `buildEdgeCard`、测速结果列表与 `edge-speedtest` / `edge-config` 页面动作入口）；看板「边缘与反代」磁贴不再展示边缘优选状态行；本地面板移除 `#edge-block` 表单与 `renderEdge` 渲染 / 事件处理（后端 `/api/edge/*` 与 `edge.mjs` 测速函数保留兼容）。
+- **历史配置自动恢复默认**：新增 `resetLegacyEdgePreference()`（`edge.mjs`），插件启动时自动把 `edgeConfig` 迁回默认（`protocol=auto`、`ipVersion=auto`、无固定 region1/region2 IP），并去除 `~/.cloudflared/config.yml` 顶层的 `protocol` / `edge-ip-version`；hosts 托管块与 SYSTEM 配置中的固定映射在下次「修复服务」提权时自动清除。
+- **测试与文档**：`test/edge.test.mjs` 增至 8 项（新增历史配置迁移与页面 / 面板不再渲染边缘优选卡片的静态断言），`npm test` 全部通过；版本升至 `3.5.2`。
+
 ## 3.5.1 — 2026-12-27
 
 **客户端优选 IP 巡检抗抖动修复（避免瞬时 timeout / 502 误报并自动清除陈旧告警）**

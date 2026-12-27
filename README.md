@@ -19,7 +19,7 @@
 
 > 徽章说明：本项目尚无 CI workflow，因此**不提供构建状态徽章**；npm 徽章取自 registry，License 徽章指向仓库根目录的 `LICENSE`（MIT）。
 
-> **当前版本 3.5.1**：在 v3.2.0 / v3.3.0 / v3.4.0 / v3.5.0 基础上，账号连接与同步统一为 **API 令牌**（移除 Cloudflare OAuth 2.0 + PKCE 浏览器授权与回调；Cloudflare 使用最小权限 API Token，DNS 服务商使用 API 令牌 / 凭据；凭据只留本机 `portal-hub-accounts.json`，**不做云端配置备份**；换电脑登录同一账号即可只读发现账号资源并自动填充本机配置；之后本地改动自动同步远端 DNS / SaaS 并巡检修复漂移）；客户端优选 IP 巡检增加失败重试、5xx 与不可达区分、变更清旧告警与启动补查，避免瞬时抖动误报。详见 [CHANGELOG.md](CHANGELOG.md) 与设计稿 [docs/design/account-sync.md](docs/design/account-sync.md)。
+> **当前版本 3.5.2**：在 v3.2.0 – v3.5.1 基础上，账号连接与同步统一为 **API 令牌**（移除 Cloudflare OAuth 2.0 + PKCE 浏览器授权与回调；Cloudflare 使用最小权限 API Token，DNS 服务商使用 API 令牌 / 凭据；凭据只留本机 `portal-hub-accounts.json`，**不做云端配置备份**；换电脑登录同一账号即可只读发现账号资源并自动填充本机配置；之后本地改动自动同步远端 DNS / SaaS 并巡检修复漂移）；客户端优选 IP 巡检增加失败重试、5xx 与不可达区分、变更清旧告警与启动补查，避免瞬时抖动误报；移除页面 / 面板「边缘 IP 优选」卡片，cloudflared 使用默认边缘配置，历史固定 IP / 协议自定义在启动时自动迁回默认。详见 [CHANGELOG.md](CHANGELOG.md) 与设计稿 [docs/design/account-sync.md](docs/design/account-sync.md)。
 
 ## 插件页面截图
 
@@ -172,7 +172,7 @@ magpie plugin update
 - **调用地址（OpenAI 兼容）**：`<隧道地址>/v1`，可「复制地址」或「刷新地址」；右侧二维码即扫即用。
 - **永久域名**：填入已在 Cloudflare 配好的域名 →「启用永久隧道」即停掉临时隧道、直接激活，铭牌同步变为「永久隧道」；「改用临时隧道」清空后隧道自动重拉。
 - **本地 cloudflared 服务**：显示服务是否安装、运行状态、启动类型、隧道名与活跃连接数；提供「启动 / 停止 / 重启 / 修复服务」按钮。权限不足时点击操作会弹出 UAC 管理员授权；「修复服务」会把 `~/.cloudflared/config.yml` 与凭据同步到 SYSTEM 配置目录并重写服务启动参数。永久域名模式下默认开启自动维护（异常时尝试无提权拉起/重启，不自动弹 UAC；手动停止后不再自动拉起）。
-- **边缘 IP 优选**：对 Cloudflare 隧道边缘 `198.41.192.0/24`、`198.41.200.0/24` 的 7844 端口测速，按延迟排序返回候选 IP；点击结果可填入 region1 / region2，并可选择协议（auto / http2 / quic）与边缘 IP 版本（auto / 4 / 6）。点击「应用并重启」会写入 hosts 托管块（`region1/region2.v2.argotunnel.com`）、更新 `config.yml` 的 `protocol` / `edge-ip-version`，并通过提权助手同步 SYSTEM 配置并重启 cloudflared 服务；「清除优选」会移除 hosts 托管块并恢复默认协议。
+- **边缘 IP 优选（v3.5.2 起隐藏，按默认）**：页面与面板不再展示「边缘 IP 优选」卡片，cloudflared 自动选择 Cloudflare 隧道边缘（`protocol=auto`、`ipVersion=auto`，不写 hosts 固定映射）。历史自定义的 `edgeConfig` 会在插件启动时自动迁回默认并清理 `~/.cloudflared/config.yml` 顶层 `protocol` / `edge-ip-version`；hosts 托管块与 SYSTEM 配置中的固定映射在下一次「修复服务」（UAC）时自动清除。`edge.mjs` 的测速与 `/api/edge/*` 接口保留兼容。
 - **实验隧道（可选）**：面板「实验隧道」可启用 Gradio 公共中继（`gradio.live`），不需要 cloudflared；地址随机、约1周失效，且经第三方中转，仅建议临时测试；启用前会弹窗确认限制。
 
 ### ② 固定密钥

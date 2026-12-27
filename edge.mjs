@@ -285,6 +285,31 @@ export function patchUserTunnelConfig(edgeCfg, configPath = USER_CF_CONFIG) {
   }
 }
 
+// v3.5.2：边缘 IP 优选 UI 已移除（cloudflared 按默认自动选择）；启动时把历史自定义配置迁回默认
+export function resetLegacyEdgePreference() {
+  try {
+    const def = normalizeEdgeConfig({});
+    let hostsNeedsCleanup = false;
+    try {
+      const hp = getHostsPath();
+      if (existsSync(hp)) hostsNeedsCleanup = readFileSync(hp, "utf8").includes(HOSTS_BLOCK_START);
+    } catch {}
+    let patch = { ok: false, changed: false };
+    try { patch = patchUserTunnelConfig(def); } catch {}
+    const cfg = loadConfig();
+    const cur = normalizeEdgeConfig(cfg.edgeConfig);
+    const custom = cur.enabled || cur.protocol !== "auto" || cur.ipVersion !== "auto" || !!cur.region1Ip || !!cur.region2Ip;
+    if (custom || !cfg.edgeConfig) {
+      cfg.edgeConfig = def;
+      saveConfig(cfg);
+      return { reset: true, userConfigChanged: !!patch.changed, hostsNeedsCleanup };
+    }
+    return { reset: false, userConfigChanged: !!patch.changed, hostsNeedsCleanup };
+  } catch (e) {
+    return { reset: false, userConfigChanged: false, hostsNeedsCleanup: false, error: String(e?.message || e) };
+  }
+}
+
 export function getEdgeOverview() {
   const cfg = loadConfig();
   const edgeConfig = cfg.edgeConfig || normalizeEdgeConfig({});

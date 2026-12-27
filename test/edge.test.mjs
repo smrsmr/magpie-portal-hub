@@ -135,6 +135,48 @@ test("patchUserTunnelConfig updates the user config file", () => {
   assert.match(text, /hostname: gw\.example\.com/);
 });
 
+test("resetLegacyEdgePreference restores default edge config, cleans user config.yml and reports hosts cleanup", () => {
+  const cfg = models.loadConfig();
+  cfg.edgeConfig = { protocol: "http2", ipVersion: "4", region1Ip: "198.41.192.196", region2Ip: "198.41.200.110" };
+  models.saveConfig(cfg);
+  writeFileSync(cfConfigFile, "tunnel: portal-hub\nprotocol: http2\nedge-ip-version: \"4\"\ningress:\n  - hostname: gw.example.com\n    service: http://127.0.0.1:3486\n", "utf8");
+  writeFileSync(hostsFile, "127.0.0.1 localhost\n" + edge.buildHostsBlock({ region1Ip: "198.41.192.196", region2Ip: "198.41.200.110" }) + "\n", "utf8");
+
+  const r = edge.resetLegacyEdgePreference();
+  assert.equal(r.reset, true);
+  assert.equal(r.userConfigChanged, true);
+  assert.equal(r.hostsNeedsCleanup, true);
+  assert.deepEqual(models.loadConfig().edgeConfig, {
+    enabled: false,
+    protocol: "auto",
+    ipVersion: "auto",
+    region1Ip: "",
+    region2Ip: "",
+  });
+  const cfgText = readFileSync(cfConfigFile, "utf8");
+  assert.doesNotMatch(cfgText, /^protocol:/m);
+  assert.doesNotMatch(cfgText, /^edge-ip-version:/m);
+  assert.match(cfgText, /hostname: gw\.example\.com/);
+
+  const again = edge.resetLegacyEdgePreference();
+  assert.equal(again.reset, false);
+  assert.equal(again.userConfigChanged, false);
+});
+
+test("Edge IP preference card is no longer rendered in the Magpie page or local panel", () => {
+  const app = readFileSync(new URL("../page/app.js", import.meta.url), "utf8");
+  const panelSrc = readFileSync(new URL("../panel.mjs", import.meta.url), "utf8");
+  assert.doesNotThrow(() => new Function(app), "app.js must compile");
+  assert.doesNotMatch(app, /边缘 IP 优选/);
+  assert.doesNotMatch(app, /buildEdgeCard/);
+  assert.doesNotMatch(app, /edge-speedtest/);
+  assert.doesNotMatch(app, /edge-config/);
+  assert.doesNotMatch(app, /边缘优选：/);
+  assert.doesNotMatch(panelSrc, /id="edge-block"/);
+  assert.doesNotMatch(panelSrc, /edge-r1/);
+  assert.doesNotMatch(panelSrc, /边缘优选/);
+});
+
 test("runEdgeSpeedTest sorts results, respects limit and updates state", async () => {
   const fakeProbe = async (ip) => {
     if (ip === "198.41.192.10") return { ip, ok: true, ms: 120 };
