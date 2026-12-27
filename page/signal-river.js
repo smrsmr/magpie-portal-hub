@@ -281,63 +281,10 @@
     const okReqs = requests.filter((r) => statusKind(r.status) === "ok");
     const featured = (okReqs.length ? okReqs : requests).slice(0, MAX_FEATURED);
 
-    // 所有客户端与 Top 模型
-    const allKeys = [];
-    for (const r of requests) {
-      const k = r.keyName || r.keyId || "未命名";
-      if (!allKeys.includes(k)) allKeys.push(k);
-    }
-    const keyCount = Array.isArray(agg.byKey) && agg.byKey.length
-      ? Math.max(allKeys.length, agg.byKey.length)
-      : allKeys.length;
-    let topModel = "";
-    if (Array.isArray(agg.byModel) && agg.byModel.length) {
-      topModel = agg.byModel[0].model || "";
-    } else if (bundles.length) {
-      topModel = bundles[0].model || bundles[0].label || "";
-    }
-
-    // 四阶段时间轴
-    const stages = [
-      {
-        no: "01",
-        title: "接入",
-        value: fmtInt(recent),
-        unit: "条请求",
-        desc: "进入反代网关的最近请求，健康探测与噪声已自动折叠。",
-        foot: windowHours + "h 共 " + fmtCompact(total24h) + " 次 · 噪声 " + fmtInt(noise),
-      },
-      {
-        no: "02",
-        title: "归并",
-        value: fmtInt(bundles.length),
-        unit: "个模型",
-        desc: "按模型汇成流束，每个模型独立配色、互不重复。",
-        foot: keyCount + " 个客户端 · Top " + (topModel || "—"),
-      },
-      {
-        no: "03",
-        title: "筛选",
-        value: fmtInt(success),
-        unit: "条通过",
-        desc: "经过密钥鉴权、白名单校验与上游转发，2xx 过闸，被拒 / 取消止步。",
-        foot: "被拒 " + fmtInt(rejected) + " · 取消 " + fmtInt(canceled) + " · 平均 " + fmtMs(avgMs),
-      },
-      {
-        no: "04",
-        title: "精选",
-        value: totalTokens > 0 ? fmtCompact(totalTokens) : fmtInt(success),
-        unit: totalTokens > 0 ? "Token" : "条精选",
-        desc: "成功请求汇入右侧请求卡片，轮播展示最近代表请求。",
-        foot: "P95 " + fmtMs(p95) + " · 入 " + fmtCompact(inTokens) + " / 出 " + fmtCompact(outTokens),
-      },
-    ];
-
     return {
       variant: variantName,
       bundles,
       featured,
-      stages,
       stats: {
         recent,
         total24h,
@@ -1232,9 +1179,6 @@
     let hover = null;
     let hoverPx = 0;
     let hoverPy = 0;
-    let focusStage = null;
-    let hoverStage = null;
-    let bandAlphas = [0, 0, 0, 0];
     let particles = [];
     let spawnAcc = 0;
     let revealStart = 0;
@@ -1328,72 +1272,7 @@
 
     const spotMobile = buildSpot("river-spot-mobile");
 
-    const stagesEl = document.createElement("ol");
-    stagesEl.className = "river-stages";
-    stagesEl.setAttribute("aria-label", "请求流转阶段");
-    const stageEls = [];
-    for (let i = 0; i < 4; i++) {
-      const li = document.createElement("li");
-      li.className = "river-stage";
-      li.tabIndex = 0;
-      li.dataset.stage = String(i);
-      const head = document.createElement("div");
-      head.className = "river-stage-head";
-      const no = document.createElement("span");
-      no.className = "river-stage-no";
-      const h3 = document.createElement("h3");
-      h3.className = "river-stage-title";
-      head.append(no, h3);
-      const fig = document.createElement("div");
-      fig.className = "river-stage-fig";
-      const val = document.createElement("b");
-      val.className = "river-stage-value";
-      const unit = document.createElement("span");
-      unit.className = "river-stage-unit";
-      fig.append(val, unit);
-      const desc = document.createElement("p");
-      desc.className = "river-stage-desc";
-      const foot = document.createElement("p");
-      foot.className = "river-stage-foot";
-      li.append(head, fig, desc, foot);
-
-      li.addEventListener("pointerenter", () => {
-        hoverStage = i;
-        syncStageClasses();
-        scheduleDraw();
-      });
-      li.addEventListener("pointerleave", () => {
-        if (hoverStage === i) hoverStage = null;
-        syncStageClasses();
-        scheduleDraw();
-      });
-      li.addEventListener("focus", () => {
-        focusStage = i;
-        syncStageClasses();
-        scheduleDraw();
-      });
-      li.addEventListener("blur", () => {
-        if (focusStage === i) focusStage = null;
-        syncStageClasses();
-        scheduleDraw();
-      });
-
-      stagesEl.append(li);
-      stageEls.push({ li, no, h3, val, unit, desc, foot });
-    }
-
-    root.append(plate, spotMobile.spot, stagesEl);
-
-    function activeStageIndex() {
-      return hoverStage != null ? hoverStage : focusStage;
-    }
-
-    function syncStageClasses() {
-      const active = activeStageIndex();
-      for (let i = 0; i < stageEls.length; i++) {
-        stageEls[i].li.classList.toggle("active", active === i);
-      }
-    }
+    root.append(plate, spotMobile.spot);
 
     // ---------- 尺寸与离屏底图 ----------
 
@@ -1480,21 +1359,7 @@
       }
     }
 
-    // ---------- 阶段与轮播同步 ----------
-
-    function syncStages(m) {
-      const stages = Array.isArray(m.stages) ? m.stages : [];
-      for (let i = 0; i < stageEls.length; i++) {
-        const s = stages[i] || {};
-        const refs = stageEls[i];
-        refs.no.textContent = s.no || ("0" + (i + 1));
-        refs.h3.textContent = s.title || "";
-        refs.val.textContent = s.value != null ? String(s.value) : "—";
-        refs.unit.textContent = s.unit || "";
-        refs.desc.textContent = s.desc || "";
-        refs.foot.textContent = s.foot || "";
-      }
-    }
+    // ---------- 轮播同步 ----------
 
     function currentSpotReq() {
       const list = model.featured || [];
@@ -1602,18 +1467,7 @@
         return;
       }
 
-      // 阶段遮罩状态更新
-      const activeStage = activeStageIndex();
       const reduced = prefersReducedMotion();
-      for (let i = 0; i < 4; i++) {
-        const target = activeStage == null ? 0 : (activeStage === i ? 0 : 1);
-        if (reduced) {
-          bandAlphas[i] = target;
-        } else {
-          const k = 1 - Math.exp(-dt * 10);
-          bandAlphas[i] += (target - bandAlphas[i]) * k;
-        }
-      }
 
       // 入场擦除进度
       if (!revealed) {
@@ -1677,16 +1531,6 @@
       if (iconPulse > 0.01) {
         fillIcon(mainCtx, layout.iconRect, palette, iconPulse, iconPulseRgb);
         iconPulse = Math.max(0, iconPulse - dt * 2.2);
-      }
-
-      // 四分之一区带遮罩（悬停/聚焦某阶段时压暗其余区带）
-      for (let i = 0; i < 4; i++) {
-        const a = bandAlphas[i];
-        if (a > 0.008) {
-          const bg = palette._bgRgb;
-          mainCtx.fillStyle = rgba(bg, clamp(a, 0, 1) * 0.62);
-          mainCtx.fillRect(i * 0.25 * w, 0, 0.25 * w, h);
-        }
       }
 
       mainCtx.restore();
@@ -1874,7 +1718,6 @@
       if (destroyed) return;
       const prevKey = lastSpotKey;
       model = nextModel && typeof nextModel === "object" ? nextModel : buildRiverModel({ requests: [], stats: {} }, variant);
-      syncStages(model);
       const featured = Array.isArray(model.featured) ? model.featured : [];
       const nextKeySet = new Set(featured.map((r) => reqKey(r)));
       if (prevKey && prevKey !== "__empty__" && nextKeySet.has(prevKey)) {

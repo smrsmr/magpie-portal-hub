@@ -6,7 +6,6 @@
   <title>鹊枢</title>
   <script src="_magpie/bridge.js"></script>
   <link rel="stylesheet" href="style.css?v=3.1.0">
-  <script src="qrcode.js?v=3.1.0" defer></script>
   <script src="requests.js?v=3.1.0" defer></script>
   <script src="signal-river.js?v=3.1.0" defer></script>
   <script src="app.js?v=3.1.0" defer></script>
@@ -177,17 +176,6 @@
   </div>
 </div>
 
-<div class="modal-backdrop" id="ph-qr-modal" hidden>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ph-qr-title">
-    <h3 id="ph-qr-title">接入二维码</h3>
-    <p id="ph-qr-url"></p>
-    <div id="ph-qr-box" style="display:flex;justify-content:center;margin:14px 0;padding:12px;border-radius:16px;background:#fff"></div>
-    <p class="hint" style="text-align:center">扫码获取调用地址；密钥请使用「查看」复制后填入客户端。</p>
-    <div class="modal-actions">
-      <button class="btn primary" type="button" id="ph-qr-close">关闭</button>
-    </div>
-  </div>
-</div>
 
 <div class="toast" id="ph-toast" role="status" aria-live="polite"></div>
 </body>

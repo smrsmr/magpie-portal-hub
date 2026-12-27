@@ -572,7 +572,6 @@ test("signal-river.js clusters requests, builds stages, layout and hit-testing",
   }
   const rejected = requests.filter((r) => r.status >= 400 && r.status !== 499).length;
   const canceled = requests.filter((r) => r.status === 499).length;
-  const success = requests.length - rejected - canceled;
 
   const snapshot = {
     requests,
@@ -614,10 +613,6 @@ test("signal-river.js clusters requests, builds stages, layout and hit-testing",
   }
   assert.ok(model.featured.length > 0, "featured rotation candidates exist");
   assert.ok(model.featured.every((r) => r.status < 400 && r.status !== 499), "featured prefers 2xx");
-  assert.equal(model.stages.length, 4);
-  assert.equal(model.stages.map((s) => s.title).join(","), "接入,归并,筛选,精选");
-  assert.equal(model.stages[0].value, String(requests.length));
-  assert.equal(model.stages[2].value, String(success));
 
   // 布局：确定性与横向关键分段对齐
   const layout = SR.layoutRiver(900, 320, model, { variant: "logs" });
@@ -708,8 +703,6 @@ test("signal-river.js parses theme colors and integrates with page snapshot/logs
   const snap = page.buildPageSnapshot();
   assert.equal(snap.requests.length, 2);
   const riverModel = SR.buildRiverModel(snap, "logs");
-  assert.equal(riverModel.stages[0].value, "2");
-  assert.equal(riverModel.stages[2].value, "1");
   assert.equal(riverModel.bundles.length, 2);
 
   const receipt = await page.handlePageRequest({ id: "req_logs_clear_river1", action: "logs-clear", at: Date.now() });
@@ -735,6 +728,5 @@ test("page/index.html and app.js integrate signal-river on board and logs", () =
   assert.match(appSrc, /查看全部/);
   const css = readFileSync(new URL("../page/style.css", import.meta.url), "utf8");
   assert.match(css, /\.river-plate\b/);
-  assert.match(css, /\.river-stages\b/);
   assert.match(css, /\.river-spot\b/);
 });

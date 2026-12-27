@@ -389,31 +389,6 @@
     state.policyKeyId = null;
   }
 
-  function openQrModal() {
-    const s = state.snapshot || {};
-    const url = s.tunnel && s.tunnel.url ? String(s.tunnel.url).replace(/\/+$/, "") + "/v1" : "";
-    if (!url) { toast("暂无隧道地址，无法生成二维码"); return; }
-    $("ph-qr-url").textContent = url;
-    const box = clearNode($("ph-qr-box"));
-    try {
-      if (typeof qrcode === "function") {
-        const q = qrcode(0, "M");
-        q.addData(url);
-        q.make();
-        box.innerHTML = q.createSvgTag({ cellSize: 4, margin: 1 });
-      } else {
-        box.textContent = "二维码组件未加载";
-      }
-    } catch (e) {
-      box.textContent = "二维码生成失败";
-    }
-    $("ph-qr-modal").hidden = false;
-  }
-
-  function closeQrModal() {
-    $("ph-qr-modal").hidden = true;
-  }
-
   function closeSecretModal() {
     $("ph-secret-modal").hidden = true;
     state.secretModal = null;
@@ -455,7 +430,6 @@
   function closeTopModal() {
     if (!$("ph-secret-modal").hidden) { closeSecretModal(); return true; }
     if (!$("ph-policy-modal").hidden) { closePolicyModal(); return true; }
-    if (!$("ph-qr-modal").hidden) { closeQrModal(); return true; }
     if (!$("ph-input-modal").hidden) { finishInput(null); return true; }
     if (!$("ph-confirm-modal").hidden) { finishConfirm(false); return true; }
     return false;
@@ -1139,8 +1113,8 @@
     const headLeft = el("div");
     const title = el("h2", "card-title");
     append(title, icon("activity"), " 用量统计");
-    append(headLeft, title, el("p", "card-sub", "最近 " + windowHours + " 小时 · 共 " + fmtInt(total) + " 次请求"));
-    head.append(headLeft, pill("最近 " + windowHours + " 小时", ""));
+    append(headLeft, title, el("p", "card-sub", "最近 " + windowHours + " 小时"));
+    head.append(headLeft);
     card.append(head);
 
     if (!total) {
@@ -1148,7 +1122,7 @@
       return card;
     }
 
-    // ---- KPI 磁贴 ----
+    // ---- 概览磁贴：每项指标只展示一次 ----
     const kpis = el("div", "usage-kpis");
     const addKpi = (label, value, sub, tone, tip) => {
       const t = el("div", "usage-kpi" + (tone ? " " + tone : ""));
@@ -1156,113 +1130,29 @@
       if (tip) t.title = tip;
       kpis.append(t);
     };
-    addKpi("请求数", fmtCompact(total), "成功 " + fmtCompact(success), "tone-blue", fmtInt(total) + " 次请求");
-    addKpi("错误率", errorRate + "%", errors ? errors + " 次错误" : "无错误", errors ? "tone-red" : "tone-green");
-    addKpi("客户端取消", fmtCompact(canceled), canceledRate + "%", canceled ? "tone-orange" : "tone-green", fmtInt(canceled) + " 次取消");
-    addKpi("P50 延迟", fmtMs(p50), "平均 " + fmtMs(avgMs), "tone-green");
-    addKpi("P95 延迟", fmtMs(p95), "P99 " + fmtMs(p99), p95 >= 10000 ? "tone-orange" : "tone-purple");
-    addKpi("Token 总量", fmtCompact(totalTokens), "入 " + fmtCompact(inTokens) + " · 出 " + fmtCompact(outTokens), "tone-purple", "输入 " + fmtInt(inTokens) + " · 输出 " + fmtInt(outTokens));
+    addKpi(
+      "请求数",
+      fmtCompact(total),
+      "成功 " + fmtCompact(success) + " · 错误 " + fmtCompact(errors) + " (" + errorRate + "%) · 取消 " + fmtCompact(canceled) + " (" + canceledRate + "%)",
+      errors ? "tone-red" : "tone-blue",
+      "共 " + fmtInt(total) + " 次 · 成功 " + fmtInt(success) + " (" + pctOf(success) + "%) · 错误 " + fmtInt(errors) +
+        " (" + pctOf(errors) + "%) · 取消 " + fmtInt(canceled) + " (" + pctOf(canceled) + "%)"
+    );
+    addKpi(
+      "P50 延迟",
+      fmtMs(p50),
+      "平均 " + fmtMs(avgMs) + " · P95 " + fmtMs(p95) + " · P99 " + fmtMs(p99),
+      p95 >= 10000 ? "tone-orange" : "tone-green",
+      "P50 " + fmtMs(p50) + " · 平均 " + fmtMs(avgMs) + " · P95 " + fmtMs(p95) + " · P99 " + fmtMs(p99)
+    );
+    addKpi(
+      "Token 总量",
+      fmtCompact(totalTokens),
+      "入 " + fmtCompact(inTokens) + " · 出 " + fmtCompact(outTokens),
+      "tone-purple",
+      "输入 " + fmtInt(inTokens) + " · 输出 " + fmtInt(outTokens)
+    );
     card.append(kpis);
-
-    // ---- 第一行图表：结果构成环形图 + 延迟分位条形图 ----
-    const row1 = el("div", "usage-grid");
-
-    const donutPanel = el("div", "usage-panel");
-    donutPanel.append(el("h3", "usage-panel-title", "结果构成"));
-    const donutWrap = el("div", "usage-donut-wrap");
-    const donut = el("div", "usage-donut");
-    const R = 44, CX = 60, CY = 60, CIRC = 2 * Math.PI * R;
-    const segs = [
-      { label: "成功", value: success, color: "var(--green)" },
-      { label: "错误", value: errors, color: "var(--red)" },
-      { label: "客户端取消", value: canceled, color: "var(--orange)" },
-    ];
-    const dSvg = svgNode("svg", { viewBox: "0 0 120 120", role: "img", "aria-label": "请求结果构成环形图" });
-    dSvg.append(svgNode("circle", { cx: CX, cy: CY, r: R, class: "usage-donut-track" }));
-    let acc = 0;
-    for (const seg of segs) {
-      if (seg.value <= 0) continue;
-      const len = (seg.value / total) * CIRC;
-      const c = svgNode("circle", {
-        cx: CX, cy: CY, r: R, class: "usage-donut-seg", stroke: seg.color,
-        "stroke-dasharray": len.toFixed(2) + " " + Math.max(0, CIRC - len).toFixed(2),
-        "stroke-dashoffset": (-acc).toFixed(2),
-        transform: "rotate(-90 60 60)",
-      });
-      dSvg.append(c);
-      acc += len;
-    }
-    donut.append(dSvg);
-    const donutCenter = el("div", "usage-donut-center");
-    append(donutCenter, el("b", null, fmtCompact(total)), el("span", null, "请求"));
-    donut.append(donutCenter);
-    const legend = el("div", "usage-legend");
-    for (const seg of segs) {
-      const item = el("div", "usage-legend-item");
-      const dot = el("i", "usage-legend-dot");
-      dot.style.background = seg.color;
-      append(item, dot, el("span", "usage-legend-name", seg.label), el("b", null, fmtInt(seg.value)), el("em", null, pctOf(seg.value) + "%"));
-      legend.append(item);
-    }
-    donutWrap.append(donut, legend);
-    donutPanel.append(donutWrap);
-    row1.append(donutPanel);
-
-    const latPanel = el("div", "usage-panel");
-    latPanel.append(el("h3", "usage-panel-title", "延迟分位"));
-    const latList = el("div", "usage-bars");
-    const latMax = Math.max(1, p99, p95, p50, avgMs);
-    const latItems = [
-      { label: "平均", v: avgMs, color: "var(--muted)" },
-      { label: "P50", v: p50, color: "var(--blue)" },
-      { label: "P95", v: p95, color: "var(--orange)" },
-      { label: "P99", v: p99, color: "var(--red)" },
-    ];
-    for (const it of latItems) {
-      const row = el("div", "usage-bar-row");
-      row.append(el("span", "usage-bar-label", it.label));
-      const track = el("div", "usage-bar-track");
-      const fill = el("div", "usage-bar-fill");
-      fill.style.width = (it.v > 0 ? Math.max(2, (it.v / latMax) * 100) : 0) + "%";
-      fill.style.background = it.color;
-      track.append(fill);
-      row.append(track, el("b", "usage-bar-val", fmtMs(it.v)));
-      latList.append(row);
-    }
-    latPanel.append(latList);
-    row1.append(latPanel);
-    card.append(row1);
-
-    // ---- Token 用量堆叠条 ----
-    const tokenPanel = el("div", "usage-panel usage-token-panel");
-    tokenPanel.append(el("h3", "usage-panel-title", "Token 用量"));
-    const tokenBar = el("div", "usage-stack");
-    const tokenSegs = [
-      { label: "输入 Token", value: inTokens, color: "var(--blue)" },
-      { label: "输出 Token", value: outTokens, color: "var(--purple)" },
-    ];
-    for (const seg of tokenSegs) {
-      if (seg.value <= 0) continue;
-      const elSeg = el("div", "usage-stack-seg");
-      elSeg.style.width = ((seg.value / totalTokens) * 100) + "%";
-      elSeg.style.background = seg.color;
-      elSeg.title = seg.label + " " + fmtInt(seg.value);
-      tokenBar.append(elSeg);
-    }
-    if (!tokenBar.childNodes.length) tokenBar.append(el("div", "usage-stack-empty"));
-    tokenPanel.append(tokenBar);
-    const tokenLegend = el("div", "usage-legend usage-legend-row");
-    for (const seg of tokenSegs) {
-      const item = el("div", "usage-legend-item");
-      const dot = el("i", "usage-legend-dot");
-      dot.style.background = seg.color;
-      const pct = totalTokens > 0 ? Math.round((seg.value / totalTokens) * 1000) / 10 : 0;
-      append(item, dot, el("span", "usage-legend-name", seg.label), el("b", null, fmtCompact(seg.value)), el("em", null, pct + "%"));
-      item.title = fmtInt(seg.value);
-      tokenLegend.append(item);
-    }
-    tokenPanel.append(tokenLegend);
-    card.append(tokenPanel);
 
     // ---- 按密钥 / 按模型 Top 条形图 ----
     const mkBreakdown = (titleText, items, nameKey, color) => {
@@ -1616,7 +1506,6 @@
       quickTile("copy", "tone-blue", "复制调用地址", "OpenAI 兼容 /v1", () => copyText(tunnel.url ? tunnel.url.replace(/\/+$/, "") + "/v1" : "", "已复制调用地址")),
       quickTile("chip", "tone-purple", "刷新模型", "重新扫描可用模型", () => { if (!requests.status().locked) confirmAndSubmit("models-refresh", {}); }),
       quickTile("external", "tone-green", "打开独立面板", "图标上传 / 高级设置", () => { if (!requests.status().locked) confirmAndSubmit("open-panel", {}); }),
-      quickTile("cloud", "tone-blue", "接入二维码", "扫码获取调用地址", () => openQrModal()),
       quickTile("shield", "tone-green", "端到端自检", "本地 / 隧道 / 公网鉴权", () => { if (!requests.status().locked) confirmAndSubmit("self-check", {}); })
     );
 
@@ -2728,11 +2617,6 @@
         rpmLimit: Math.floor(rpm),
         dailyLimit: Math.floor(daily),
       });
-    });
-
-    $("ph-qr-close").addEventListener("click", closeQrModal);
-    $("ph-qr-modal").addEventListener("click", (e) => {
-      if (e.target === $("ph-qr-modal")) closeQrModal();
     });
 
     document.addEventListener("keydown", (e) => {
