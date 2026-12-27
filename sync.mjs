@@ -2248,12 +2248,13 @@ export async function maybeAutoRefreshPreferred(cfg = {}, opts = {}) {
     return { updated: false, reason: "no-better", bestMs, prevBaseline, host, ips: newIps };
   }
   const updatedAt = new Date(now).toISOString();
-  // 更新传入配置对象（内存）并持久化本机配置
+  // 更新传入配置对象（内存）并持久化本机配置；IP 集合变化时清空旧巡检告警
+  const prefPatch = { host, ips: newIps, baselineMs: bestMs, updatedAt, lastCheckAt: null, lastCheckOk: null, alerts: [] };
   if (cfg && typeof cfg === "object") {
-    cfg.preferredIps = { ...(cfg.preferredIps || {}), host, ips: newIps, baselineMs: bestMs, updatedAt };
+    cfg.preferredIps = { ...(cfg.preferredIps || {}), ...prefPatch };
   }
   const fresh = loadConfig();
-  fresh.preferredIps = { ...(fresh.preferredIps || {}), host, ips: newIps, baselineMs: bestMs, updatedAt };
+  fresh.preferredIps = { ...(fresh.preferredIps || {}), ...prefPatch };
   saveConfig(fresh);
   if (typeof opts.onPreferredUpdated === "function") {
     try { opts.onPreferredUpdated(fresh.preferredIps); } catch {}

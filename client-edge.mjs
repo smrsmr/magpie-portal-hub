@@ -356,22 +356,30 @@ export function savePreferredIpsConfig({ host, ips, baselineMs } = {}) {
     .filter((x, i, arr) => arr.indexOf(x) === i)
     .slice(0, 10);
   const prev = cfg.preferredIps || {};
+  const prevIps = Array.isArray(prev.ips) ? prev.ips.map((x) => String(x || "").trim()) : [];
+  const sameTarget = prev.host === cleanHost
+    && prevIps.length === cleanIps.length
+    && prevIps.every((ip, i) => ip === cleanIps[i]);
+  const now = new Date().toISOString();
   cfg.preferredIps = {
     host: cleanHost,
     ips: cleanIps,
     baselineMs: Number.isFinite(Number(baselineMs)) && Number(baselineMs) > 0
       ? Math.round(Number(baselineMs))
-      : (Number(prev.baselineMs) > 0 ? Number(prev.baselineMs) : 0),
-    updatedAt: new Date().toISOString(),
-    lastCheckAt: prev.host === cleanHost ? (prev.lastCheckAt || null) : null,
-    lastCheckOk: prev.host === cleanHost ? (prev.lastCheckOk ?? null) : null,
-    alerts: prev.host === cleanHost && Array.isArray(prev.alerts) ? prev.alerts : [],
+      : (sameTarget && Number(prev.baselineMs) > 0 ? Number(prev.baselineMs) : 0),
+    updatedAt: now,
+    lastCheckAt: sameTarget ? (prev.lastCheckAt || null) : null,
+    lastCheckOk: sameTarget ? (prev.lastCheckOk ?? null) : null,
+    alerts: sameTarget && Array.isArray(prev.alerts)
+      ? prev.alerts.filter((a) => a && (!a.ip || cleanIps.includes(a.ip)))
+      : [],
   };
   saveConfig(cfg);
   return cfg.preferredIps;
 }
 
-// 巡检当前优选 IP 是否可用及延迟是否劣化（thresholdMs 默认 1500ms；劣化比例默认 1.8 倍基线）
+// 巡检当前优选 IP 是否可用及延迟是否劣化（thresholdMs 默认 2000ms；劣化比例默认 2.2 倍基线）
+// 失败或明显偏慢自动重试（默认 2 次，间隔 250ms）并取最快成功结果，避免瞬时抖动误报；4xx / 2xx 视为边缘可达
 export async function checkPreferredIps(opts = {}) {
   const cfg = loadConfig();
   const pref = cfg.preferredIps || {};
@@ -380,24 +388,58 @@ export async function checkPreferredIps(opts = {}) {
   if (!host || !ips.length) {
     return { ok: false, error: "尚未配置优选 IP（请先执行扫描并保存）", host, ips, alerts: [] };
   }
-  const timeoutMs = Math.min(10000, Math.max(300, Number(opts.timeoutMs) || 2500));
-  const thresholdMs = Math.max(200, Number(opts.thresholdMs) || 1500);
+  const timeoutMs = Math.min(10000, Math.max(300, Number(opts.timeoutMs) || 4000));
+  const attempts = Math.min(3, Math.max(1, Number(opts.attempts) || 2));
+  const retryDelayMs = Math.max(0, Math.min(2000, opts.retryDelayMs === undefined ? 250 : Number(opts.retryDelayMs) || 0));
+  const thresholdMs = Math.max(200, Number(opts.thresholdMs) || 2000);
   const baseline = Number(pref.baselineMs) || 0;
-  const driftRatio = Math.max(1.2, Number(opts.driftRatio) || 1.8);
+  const driftRatio = Math.max(1.2, Number(opts.driftRatio) || 2.2);
   const probe = typeof opts.probe === "function"
     ? opts.probe
     : (ip, o) => probeClientEdgeIp(host, ip, o);
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const goodEnough = (r) => !!r?.ok && Number.isFinite(Number(r?.ms))
+    && Number(r.ms) <= thresholdMs
+    && (baseline <= 0 || Number(r.ms) <= baseline * driftRatio);
 
+  const probeWithRetry = async (ip) => {
+    let bestOk = null;
+    let last = null;
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      let r;
+      try { r = await probe(ip, { timeoutMs }); }
+      catch (e) { r = { ip, ok: false, error: String(e?.message || e) }; }
+      last = r && typeof r === "object" ? r : { ip, ok: false, error: "empty" };
+      if (last.ok && Number.isFinite(Number(last.ms))) {
+        if (!bestOk || Number(last.ms) < Number(bestOk.ms)) bestOk = last;
+      }
+      if (goodEnough(last)) break;
+      if (attempt < attempts && retryDelayMs > 0) await sleep(retryDelayMs);
+    }
+    return bestOk || last;
+  };
+
+  // 各 IP 并发探测（保留输入顺序），每个失败 / 偏慢项单独重试，避免单次瞬时抖动误报
+  const probed = await Promise.all(ips.map((ip) => probeWithRetry(ip)));
   const results = [];
   const alerts = [];
-  for (const ip of ips) {
-    let r;
-    try { r = await probe(ip, { timeoutMs }); }
-    catch (e) { r = { ip, ok: false, error: String(e?.message || e) }; }
-    const entry = { ip, ok: !!r?.ok, ms: Number.isFinite(Number(r?.ms)) ? Math.round(Number(r.ms)) : null, status: Number(r?.status) || 0, error: r?.error || null };
+  probed.forEach((r, idx) => {
+    const ip = ips[idx];
+    const status = Number(r?.status) || 0;
+    const entry = { ip, ok: !!r?.ok, ms: Number.isFinite(Number(r?.ms)) ? Math.round(Number(r.ms)) : null, status, error: r?.error || null };
     results.push(entry);
     if (!entry.ok) {
-      alerts.push({ level: "warn", code: "preferred_ip_down", ip, message: `优选 IP ${ip} 不可达（${entry.error || "失败"}）` });
+      if (status >= 500) {
+        alerts.push({
+          level: "warn",
+          code: "preferred_ip_origin_error",
+          ip,
+          status,
+          message: `优选 IP ${ip} 返回 HTTP ${status}（边缘可连通，疑似隧道 / 源站异常）`,
+        });
+      } else {
+        alerts.push({ level: "warn", code: "preferred_ip_down", ip, message: `优选 IP ${ip} 不可达（${entry.error || "失败"}）` });
+      }
     } else if (entry.ms > thresholdMs || (baseline > 0 && entry.ms > baseline * driftRatio)) {
       alerts.push({
         level: "warn",
@@ -407,7 +449,7 @@ export async function checkPreferredIps(opts = {}) {
         message: `优选 IP ${ip} 延迟劣化：${entry.ms}ms（基线 ${baseline || "—"}ms / 阈值 ${thresholdMs}ms）`,
       });
     }
-  }
+  });
   const okCount = results.filter((r) => r.ok).length;
   const ok = okCount > 0 && alerts.length === 0;
   const now = new Date().toISOString();
@@ -569,26 +611,56 @@ export async function benchmarkEntries(entries = [], opts = {}) {
 // ---------- 后台优选 IP 漂移巡检 ----------
 
 let watchTimer = null;
+let watchStartTimer = null;
 
-export function startPreferredIpWatch(onAlert = null) {
+export function startPreferredIpWatch(onAlert = null, opts = {}) {
   stopPreferredIpWatch();
   if (process.env.PORTAL_HUB_NO_EDGE_WATCH === "1") return;
-  const intervalMs = Math.max(60_000, Number(process.env.PORTAL_HUB_PREFERRED_CHECK_MS) || 30 * 60_000);
+  const intervalMs = Math.max(60_000, Number(opts.intervalMs) || Number(process.env.PORTAL_HUB_PREFERRED_CHECK_MS) || 30 * 60_000);
+  const startDelayMs = opts.initialDelayMs !== undefined
+    ? Math.max(0, Math.min(intervalMs, Number(opts.initialDelayMs) || 0))
+    : Math.max(0, Math.min(intervalMs, Number(process.env.PORTAL_HUB_PREFERRED_START_MS ?? 15000) || 0));
+  const staleMs = Math.max(0, Number(opts.recheckAfterMs ?? 5 * 60_000) || 0);
+  const runCheck = async () => {
+    try {
+      const pref = getPreferredIpsConfig();
+      if (!pref.host || !Array.isArray(pref.ips) || !pref.ips.length) return;
+      const r = await checkPreferredIps(opts.checkOpts || {});
+      if (r && r.alerts && r.alerts.length && typeof onAlert === "function") {
+        try { onAlert(r); } catch {}
+      }
+    } catch {}
+  };
+  // 启动后延迟补查一次（仅在超过 recheckAfterMs 未巡检时），及时清除陈旧告警
+  if (startDelayMs > 0) {
+    watchStartTimer = setTimeout(() => {
+      watchStartTimer = null;
+      try {
+        const pref = getPreferredIpsConfig();
+        if (!pref.host || !Array.isArray(pref.ips) || !pref.ips.length) return;
+        const lastAt = Date.parse(pref.lastCheckAt || "") || 0;
+        if (!lastAt || Date.now() - lastAt >= staleMs) runCheck();
+      } catch {}
+    }, startDelayMs);
+    try { if (watchStartTimer.unref) watchStartTimer.unref(); } catch {}
+  } else {
+    runCheck();
+  }
   watchTimer = setInterval(() => {
     try {
       const pref = getPreferredIpsConfig();
       if (!pref.host || !Array.isArray(pref.ips) || !pref.ips.length) return;
-      checkPreferredIps().then((r) => {
-        if (r && r.alerts && r.alerts.length && typeof onAlert === "function") {
-          try { onAlert(r); } catch {}
-        }
-      }).catch(() => {});
+      runCheck();
     } catch {}
   }, intervalMs);
   try { if (watchTimer.unref) watchTimer.unref(); } catch {}
 }
 
 export function stopPreferredIpWatch() {
+  if (watchStartTimer) {
+    try { clearTimeout(watchStartTimer); } catch {}
+    watchStartTimer = null;
+  }
   if (watchTimer) {
     try { clearInterval(watchTimer); } catch {}
     watchTimer = null;

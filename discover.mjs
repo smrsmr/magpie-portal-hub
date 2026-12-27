@@ -376,6 +376,8 @@ export function applyAutoFillSelection({ selection, candidate, localConfig = {} 
   const candIps = Array.isArray(cand.preferredIps?.ips) ? cand.preferredIps.ips.filter((ip) => isIP(ip) === 4) : [];
   const adoptHost = want("preferredHost") && candPrefHost;
   const adoptIps = want("preferredIps") && candIps.length > 0;
+  const prevPrefHost = normalizeHost(localConfig.preferredIps?.host || "");
+  const prevPrefIps = Array.isArray(localConfig.preferredIps?.ips) ? localConfig.preferredIps.ips : [];
   if (adoptHost) {
     updated.preferredIps.host = candPrefHost;
     applied.push("preferredHost");
@@ -385,6 +387,17 @@ export function applyAutoFillSelection({ selection, candidate, localConfig = {} 
     updated.preferredIps.updatedAt = new Date().toISOString();
     applied.push("preferredIps");
   } else skipped.push("preferredIps");
+  const nextPrefHost = normalizeHost(updated.preferredIps.host || "");
+  const nextPrefIps = Array.isArray(updated.preferredIps.ips) ? updated.preferredIps.ips : [];
+  if (nextPrefHost !== prevPrefHost
+    || nextPrefIps.length !== prevPrefIps.length
+    || nextPrefIps.some((ip, i) => ip !== prevPrefIps[i])) {
+    // 优选入口或 IP 集合变化：清除旧巡检状态与告警，避免指向旧 IP 的陈旧告警
+    updated.preferredIps.lastCheckAt = null;
+    updated.preferredIps.lastCheckOk = null;
+    updated.preferredIps.alerts = [];
+    updated.preferredIps.baselineMs = 0;
+  }
 
   if (want("ingressRules") && Array.isArray(cand.ingressRules) && cand.ingressRules.length) {
     const seen = new Set();

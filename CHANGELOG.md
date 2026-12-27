@@ -1,5 +1,14 @@
 # 更新记录
 
+## 3.5.1 — 2026-12-27
+
+**客户端优选 IP 巡检抗抖动修复（避免瞬时 timeout / 502 误报并自动清除陈旧告警）**
+
+- **巡检重试与超时**：`checkPreferredIps` 默认超时由 2500ms 提高到 4000ms，单个 IP 失败或明显偏慢（默认阈值 2000ms / 基线 2.2 倍）自动重试一次（间隔 250ms）并取最快成功结果，各 IP 并发探测并保留输入顺序；避免 Cloudflare 隧道链路瞬时抖动导致一条 timeout 或一次慢响应就把优选 IP 标为异常。
+- **区分 5xx 与不可达**：HTTP 5xx（如 Cloudflare 502）归类为 `preferred_ip_origin_error`，提示“边缘可连通，疑似隧道 / 源站异常”，不再误报为“优选 IP 不可达”。
+- **清除陈旧告警**：`savePreferredIpsConfig` 仅在域名与 IP 列表都未变化时保留上次巡检结果；列表变化时清空旧基线 / `lastCheckAt` / `lastCheckOk` / `alerts`；自动填充（`discover.mjs`）与自动刷新优选 IP（`sync.mjs` `maybeAutoRefreshPreferred`）更新 `preferredIps` 时同样清空旧告警；`startPreferredIpWatch` 启动 15 秒后对超过 5 分钟未巡检的配置补查一次（`PORTAL_HUB_PREFERRED_START_MS` 可调），已恢复的告警会自动消失。
+- **测试与文档**：`test/client-edge.test.mjs` 增至 8 项（新增瞬时失败重试、502 分类、列表变更清告警、启动补查用例），`npm test` 共 124 项全部通过；版本升至 `3.5.1`。
+
 ## 3.5.0 — 2026-12-27
 
 **同步连接简化为 API 令牌（移除 Cloudflare OAuth 2.0 + PKCE）**

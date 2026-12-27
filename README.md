@@ -19,7 +19,7 @@
 
 > 徽章说明：本项目尚无 CI workflow，因此**不提供构建状态徽章**；npm 徽章取自 registry，License 徽章指向仓库根目录的 `LICENSE`（MIT）。
 
-> **当前版本 3.5.0**：在 v3.2.0 / v3.3.0 / v3.4.0 基础上，账号连接与同步统一为 **API 令牌**（移除 Cloudflare OAuth 2.0 + PKCE 浏览器授权与回调；Cloudflare 使用最小权限 API Token，DNS 服务商使用 API 令牌 / 凭据；凭据只留本机 `portal-hub-accounts.json`，**不做云端配置备份**；换电脑登录同一账号即可只读发现账号资源并自动填充本机配置；之后本地改动自动同步远端 DNS / SaaS 并巡检修复漂移）。详见 [CHANGELOG.md](CHANGELOG.md) 与设计稿 [docs/design/account-sync.md](docs/design/account-sync.md)。
+> **当前版本 3.5.1**：在 v3.2.0 / v3.3.0 / v3.4.0 / v3.5.0 基础上，账号连接与同步统一为 **API 令牌**（移除 Cloudflare OAuth 2.0 + PKCE 浏览器授权与回调；Cloudflare 使用最小权限 API Token，DNS 服务商使用 API 令牌 / 凭据；凭据只留本机 `portal-hub-accounts.json`，**不做云端配置备份**；换电脑登录同一账号即可只读发现账号资源并自动填充本机配置；之后本地改动自动同步远端 DNS / SaaS 并巡检修复漂移）；客户端优选 IP 巡检增加失败重试、5xx 与不可达区分、变更清旧告警与启动补查，避免瞬时抖动误报。详见 [CHANGELOG.md](CHANGELOG.md) 与设计稿 [docs/design/account-sync.md](docs/design/account-sync.md)。
 
 ## 插件页面截图
 
@@ -326,6 +326,8 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 | `PORTAL_HUB_SYNC_PROPAGATE_GRACE_MS` | `90000` | `propagating` 解析生效宽限期（ms，期间不重复写入） |
 | `PORTAL_HUB_SYNC_PROPAGATE_POLL_MS` | `15000` | `propagating` 状态提前轮询间隔（ms） |
 | `PORTAL_HUB_SYNC_NS_CHECK` | `1` | `=0` 关闭同步前的 NS 委派检查（隔离测试 / 高级用） |
+| `PORTAL_HUB_PREFERRED_CHECK_MS` | `1800000` | 客户端优选 IP 后台巡检间隔（ms，最小 60000） |
+| `PORTAL_HUB_PREFERRED_START_MS` | `15000` | 插件启动后延迟多久补查一次超过 5 分钟未巡检的优选 IP（ms，`0` 关闭） |
 
 **Magpie 原生开关**（供应商卡片 → *Plugin options*）
 
