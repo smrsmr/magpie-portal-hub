@@ -1,5 +1,14 @@
 # 更新记录
 
+## 3.1.0 — 2026-12-27
+
+**防休眠保活（keep-awake）**
+
+- 新增 `awake.mjs`：开启后启动受管保活子进程，阻止系统熄屏 / 进入睡眠（Windows 通过 `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)` 阻止 Modern Standby；macOS 使用 `caffeinate`；Linux 使用 `systemd-inhibit`）；内置父进程 PID 看门狗与 30 秒巡检，宿主退出后自动退出，不残留孤儿进程。
+- 面板与 Magpie 页面「服务」区域新增「防休眠保活」开关与状态展示（配置项 `keepAwake`，默认关闭）；新增 `GET/POST /api/awake`、页面动作 `keep-awake`，配置导入导出同步支持。
+- 解决 Windows Modern Standby 机型「睡眠已设为从不」但熄屏仍进入 S0 低电量待机导致 cloudflared 隧道断连、公网请求返回 Cloudflare 530（Error 1033）的问题。
+- 新增 `test/awake.test.mjs`；版本升至 `3.1.0`。
+
 ## 3.0.0 — 2026-12-27
 
 **精细化密钥策略（路径/Host/IP）与自启健壮性**

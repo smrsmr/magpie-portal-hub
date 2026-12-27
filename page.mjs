@@ -32,6 +32,7 @@ import { getIngressOverview } from "./ingress.mjs";
 import { getClientEdgeState, getPreferredIpsConfig, getLastBenchmark } from "./client-edge.mjs";
 import { getSaasConfigOverview, saveSaasConfigPatch, orchestrateSaasSetup, syncPreferredIpsToCloudDns, createCloudDnsApi, loadSaasSecrets } from "./saas.mjs";
 import { getPinggyStatus, startPinggyTunnel, stopPinggyTunnel } from "./pinggy.mjs";
+import { getAwakeStatus, setKeepAwake } from "./awake.mjs";
 import { openPanelNow, getCfUpdateState, checkCfUpdate } from "./panel.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -90,6 +91,7 @@ const ACTION_LIST = [
   "pinggy-start",
   "pinggy-stop",
   "autostart-check",
+  "keep-awake",
   "lan-proxy",
   "logs-clear",
   "lan-enable",
@@ -339,6 +341,7 @@ function cleanPayload(action, request) {
       return { payload: { domain } };
     }
     case "service-auto":
+    case "keep-awake":
     case "lan-enable": {
       if (typeof request.on !== "boolean") return { error: "参数 on 必须为布尔值" };
       return { payload: { on: request.on } };
@@ -649,6 +652,13 @@ async function dispatchPageAction({ action, payload }) {
         saveConfig(cfg);
         return { ok: true, message: payload.on ? "已开启自动维护" : "已关闭自动维护" };
       }
+      case "keep-awake": {
+        const st = setKeepAwake(payload.on);
+        if (payload.on && !st.active) {
+          return { ok: false, message: `防休眠开启失败：${st.error || "保活进程未启动"}` };
+        }
+        return { ok: true, message: payload.on ? "已开启防休眠（保持系统唤醒，屏幕保持常亮）" : "已关闭防休眠" };
+      }
       case "whitelist": {
         const cfg = loadConfig();
         cfg.allowedModels = payload.allowed;
@@ -956,6 +966,7 @@ export function buildPageSnapshot() {
       ipAllowlist: cfg.ipAllowlist || [],
       corsEnabled: cfg.corsEnabled === true,
       serviceAutoMaintain: cfg.serviceAutoMaintain !== false,
+      keepAwake: cfg.keepAwake === true,
       serviceDesired: cfg.serviceDesired === "stopped" ? "stopped" : "running",
       ingressRules: cfg.ingressRules || [],
     },
@@ -970,6 +981,7 @@ export function buildPageSnapshot() {
       mode: cfg.tunnelMode,
     },
     service: serviceStatus(),
+    awake: getAwakeStatus(),
     edge: getEdgeOverview(),
     ingress: getIngressOverview({ permanentDomain: cfg.permanentDomain || tunnelState.permanent || "", proxyPort: PROXY_PORT, keys }),
     diagnose: runNetworkDiagnoseNow(),

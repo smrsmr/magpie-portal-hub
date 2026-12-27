@@ -168,6 +168,8 @@ export function loadConfig() {
       ? c.ipAllowlist.map((x) => String(x || "").trim()).filter(Boolean)
       : [],
     corsEnabled: c.corsEnabled === true,
+    // 防休眠保活：运行期间阻止系统熄屏 / 进入 Modern Standby（默认关闭）
+    keepAwake: c.keepAwake === true,
     // 边缘 IP 优选（hosts 固定 region1/region2 + cloudflared 协议/IP 版本）
     edgeConfig: normalizeEdgeConfig(c.edgeConfig),
     // 多入口 ingress 额外规则（主域名之外的 SaaS 自定义主机名 / 备用域名 / 本地端口分流）

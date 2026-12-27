@@ -33,6 +33,7 @@ import { getIngressOverview } from "./ingress.mjs";
 import { getClientEdgeState, getPreferredIpsConfig, getLastBenchmark } from "./client-edge.mjs";
 import { getSaasConfigOverview, saveSaasConfigPatch, orchestrateSaasSetup, syncPreferredIpsToCloudDns, createCloudDnsApi, generateTopologyDoc, loadSaasSecrets } from "./saas.mjs";
 import { getPinggyStatus, startPinggyTunnel, stopPinggyTunnel } from "./pinggy.mjs";
+import { getAwakeStatus, setKeepAwake, ensureKeepAwake } from "./awake.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const ICON_SRC = join(ROOT, "assets", "portal-hub.png");
@@ -359,13 +360,14 @@ async function handleApi(req, res, url) {
         mode: cfg.tunnelMode,
       },
       service: serviceStatus(),
+      awake: getAwakeStatus(),
       proxy: getProxyStatus(),
       cf: cfStatus(),
       cfUpdate: getCfUpdateState(),
       install: cfSnapshot(),
       gradio: gradioStatus(),
       lan: getLanStatus(),
-      config: { permanentDomain: cfg.permanentDomain, enforceWhitelist: cfg.enforceWhitelist, tunnelMode: cfg.tunnelMode, modelAliases: cfg.modelAliases || {}, lanProxy: cfg.lanProxy === true, ipAllowlist: cfg.ipAllowlist || [], corsEnabled: cfg.corsEnabled === true, edgeConfig: cfg.edgeConfig, ingressRules: cfg.ingressRules || [] },
+      config: { permanentDomain: cfg.permanentDomain, enforceWhitelist: cfg.enforceWhitelist, tunnelMode: cfg.tunnelMode, modelAliases: cfg.modelAliases || {}, lanProxy: cfg.lanProxy === true, ipAllowlist: cfg.ipAllowlist || [], corsEnabled: cfg.corsEnabled === true, keepAwake: cfg.keepAwake === true, edgeConfig: cfg.edgeConfig, ingressRules: cfg.ingressRules || [] },
       keys: listKeys(),
       concurrency: getConcurrencyStatus(),
       edge: getEdgeOverview(),
@@ -589,6 +591,7 @@ async function handleApi(req, res, url) {
         permanentDomain: cfg.permanentDomain,
         tunnelMode: cfg.tunnelMode,
         serviceAutoMaintain: cfg.serviceAutoMaintain,
+        keepAwake: cfg.keepAwake === true,
         modelAliases: cfg.modelAliases || {},
         lanProxy: cfg.lanProxy === true,
         ipAllowlist: cfg.ipAllowlist || [],
@@ -621,6 +624,7 @@ async function handleApi(req, res, url) {
     if (typeof src.permanentDomain === "string") cfg.permanentDomain = src.permanentDomain.trim();
     if (src.tunnelMode === "auto" || src.tunnelMode === "gradio") cfg.tunnelMode = src.tunnelMode;
     if (typeof src.serviceAutoMaintain === "boolean") cfg.serviceAutoMaintain = src.serviceAutoMaintain;
+    if (typeof src.keepAwake === "boolean") cfg.keepAwake = src.keepAwake;
     if (src.modelAliases && typeof src.modelAliases === "object" && !Array.isArray(src.modelAliases)) cfg.modelAliases = src.modelAliases;
     if (typeof src.lanProxy === "boolean") cfg.lanProxy = src.lanProxy;
     if (Array.isArray(src.ipAllowlist)) cfg.ipAllowlist = src.ipAllowlist.map((x) => String(x || "").trim()).filter(Boolean).slice(0, 100);
@@ -629,6 +633,7 @@ async function handleApi(req, res, url) {
     if (src.preferredIps && typeof src.preferredIps === "object") cfg.preferredIps = { ...cfg.preferredIps, ...src.preferredIps };
     if (src.saasConfig && typeof src.saasConfig === "object") cfg.saasConfig = { ...cfg.saasConfig, ...src.saasConfig };
     saveConfig(cfg);
+    try { ensureKeepAwake(); } catch {}
     return json(res, { ok: true, config: cfg });
   }
 
@@ -642,6 +647,16 @@ async function handleApi(req, res, url) {
   }
   if (method === "GET" && p === "/api/lan/key-secret") {
     return json(res, { secret: getLanKeySecret() });
+  }
+
+  // 防休眠保活
+  if (method === "GET" && p === "/api/awake") {
+    return json(res, { ok: true, awake: getAwakeStatus() });
+  }
+  if (method === "POST" && p === "/api/awake") {
+    const body = await readJsonBody(req);
+    const st = setKeepAwake(body.on === true);
+    return json(res, { ok: true, keepAwake: st.enabled, awake: st });
   }
 
   // 本地 cloudflared 服务管理
@@ -1865,6 +1880,10 @@ input[type="checkbox"] {
               <input type="checkbox" id="svc-auto"> 自动维护（异常时尝试拉起/重启服务，不自动弹 UAC）
             </label>
             <span class="hint" id="svc-hint">…</span>
+            <label class="hint" style="display:flex;align-items:center;gap:6px">
+              <input type="checkbox" id="awake-on"> 防休眠（运行期间阻止熄屏 / Modern Standby，避免隧道断开 530；开启时屏幕保持常亮）
+            </label>
+            <span class="hint" id="awake-hint">…</span>
           </div>
 
           <div class="field-block" id="edge-block">
@@ -2604,6 +2623,27 @@ input[type="checkbox"] {
     if (hint) hint.textContent = h;
   }
 
+  function renderAwake(awake) {
+    if (!awake) return;
+    const box = $("awake-on");
+    const hint = $("awake-hint");
+    if (box) box.checked = awake.enabled === true;
+    if (!hint) return;
+    if (!awake.supported) {
+      hint.textContent = "当前平台不支持防休眠（仅 Windows / macOS / Linux）。";
+      return;
+    }
+    if (!awake.enabled) {
+      hint.textContent = "未开启：系统休眠/熄屏时隧道会断开，公网请求可能返回 530。";
+      return;
+    }
+    if (awake.active) {
+      hint.textContent = "保活运行中（PID " + awake.pid + (awake.since ? "，自 " + new Date(awake.since).toLocaleTimeString() : "") + "）：阻止熄屏与 Modern Standby。";
+    } else {
+      hint.textContent = "已开启但保活未生效" + (awake.error ? "：" + awake.error : "（启动中…）");
+    }
+  }
+
   let EDGE_RESULTS = [];
   function renderEdge(edge) {
     edge = edge || {};
@@ -2887,6 +2927,7 @@ input[type="checkbox"] {
 
     $("pd-input").value = s.config.permanentDomain || "";
     renderService(s.service);
+    renderAwake(s.awake);
     renderEdge(s.edge);
     renderIngress(s.ingress, s.config && s.config.ingressRules);
     renderDiagnose(s.diagnose);
@@ -3196,6 +3237,18 @@ input[type="checkbox"] {
       await post("/api/service/auto", { on: !!svcAutoBox.checked });
       await refresh();
       toast(svcAutoBox.checked ? "已开启自动维护" : "已关闭自动维护");
+    } catch (e) {}
+  };
+  const awakeBox = $("awake-on");
+  if (awakeBox) awakeBox.onchange = async function () {
+    try {
+      const r = await post("/api/awake", { on: !!awakeBox.checked });
+      await refresh();
+      if (awakeBox.checked && r && r.awake && !r.awake.active) {
+        toast("防休眠开启失败：" + ((r.awake && r.awake.error) || "保活进程未启动"));
+      } else {
+        toast(awakeBox.checked ? "已开启防休眠（屏幕保持常亮）" : "已关闭防休眠");
+      }
     } catch (e) {}
   };
 

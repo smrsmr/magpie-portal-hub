@@ -25,6 +25,7 @@ import { getLanStatus } from "./lan.mjs";
 import { startServiceWatch, disposeServiceWatch, serviceStatus, checkAutostart } from "./cfservice.mjs";
 import { startPageBridge, disposePageBridge } from "./page.mjs";
 import { startPreferredIpWatch, stopPreferredIpWatch } from "./client-edge.mjs";
+import { startKeepAwake, stopKeepAwake } from "./awake.mjs";
 import { disposePinggy } from "./pinggy.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -175,6 +176,7 @@ export async function PortalHubPlugin(input = {}, options = {}) {
     if (!safe("startPanel", () => startPanel(client))) degraded = true;
     if (!safe("startPageBridge", () => startPageBridge({ request: options?.request, client }))) degraded = true;
     if (!safe("startPreferredIpWatch", () => startPreferredIpWatch())) degraded = true;
+    if (!safe("startKeepAwake", () => startKeepAwake())) degraded = true;
     safe("checkAutostart", () => { checkAutostart().catch(() => {}); });
 
     return {
@@ -194,6 +196,7 @@ export async function PortalHubPlugin(input = {}, options = {}) {
         try { disposeServiceWatch(); } catch {}
         try { disposePageBridge(); } catch {}
         try { stopPreferredIpWatch(); } catch {}
+        try { stopKeepAwake(); } catch {}
         try { disposePinggy(); } catch {}
         try { flushKeys(); } catch {}
         try { stopProxy(); } catch {}

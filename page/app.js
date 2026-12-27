@@ -30,6 +30,7 @@
     "service-restart": "重启服务",
     "service-repair": "修复服务",
     "service-auto": "更新自动维护",
+    "keep-awake": "切换防休眠",
     whitelist: "保存白名单",
     "whitelist-prune": "清理失效模型",
     "model-alias": "保存模型别名",
@@ -1656,6 +1657,20 @@
     }, "服务自动维护", locked || !svc.supported);
     autoRow.append(autoInfo, autoSwitch);
     quickCard.append(autoRow);
+    const awakeOn = !!(s.awake ? s.awake.enabled : cfg.keepAwake === true);
+    const awakeRow = el("div", "switch-row");
+    awakeRow.style.marginTop = "12px";
+    const awakeInfo = el("div");
+    append(awakeInfo,
+      el("b", null, "防休眠保活"),
+      el("span", null, "运行期间阻止系统熄屏 / 进入 Modern Standby，避免隧道断开导致 530；开启时屏幕保持常亮。"
+        + (s.awake && s.awake.active ? "（运行中 PID " + s.awake.pid + "）" : (s.awake && s.awake.enabled && s.awake.error ? "（未生效：" + s.awake.error + "）" : ""))));
+    const awakeSwitch = switchEl(awakeOn, () => {
+      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+      submitAction("keep-awake", { on: !awakeOn });
+    }, "防休眠保活", locked || !!(s.awake && s.awake.supported === false));
+    awakeRow.append(awakeInfo, awakeSwitch);
+    quickCard.append(awakeRow);
     grid2.append(quickCard);
     panel.append(grid2);
 
@@ -2154,6 +2169,20 @@
     }, "自动维护", locked || !svc.supported);
     autoRow.append(autoInfo, autoSwitch);
     card.append(autoRow);
+    const awakeOn2 = !!(s.awake ? s.awake.enabled : s.config.keepAwake === true);
+    const awakeRow2 = el("div", "switch-row");
+    awakeRow2.style.marginTop = "12px";
+    const awakeInfo2 = el("div");
+    append(awakeInfo2,
+      el("b", null, "防休眠保活"),
+      el("span", null, "运行期间阻止系统熄屏 / 进入 Modern Standby，避免隧道断开导致 530；开启时屏幕保持常亮。"
+        + (s.awake && s.awake.active ? "（运行中 PID " + s.awake.pid + "）" : (s.awake && s.awake.enabled && s.awake.error ? "（未生效：" + s.awake.error + "）" : ""))));
+    const awakeSwitch2 = switchEl(awakeOn2, () => {
+      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+      submitAction("keep-awake", { on: !awakeOn2 });
+    }, "防休眠保活", locked || !!(s.awake && s.awake.supported === false));
+    awakeRow2.append(awakeInfo2, awakeSwitch2);
+    card.append(awakeRow2);
     card.append(el("p", "hint", "启动 / 停止 / 重启 / 修复需要管理员权限时会弹出 UAC 授权窗口。"));
     panel.append(card);
 
@@ -2177,6 +2206,8 @@
     addDetail("启动类型", svc.startType || "—");
     addDetail("隧道名", svc.tunnelName || "—");
     addDetail("活跃连接", svc.connections == null ? (svc.tunnelInfoError || "—") : String(svc.connections) + (svc.connectorVersion ? " · " + svc.connectorVersion : ""));
+    const awake = s.awake || {};
+    addDetail("防休眠保活", awake.active ? "运行中（保活 PID " + awake.pid + "）" : (awake.enabled ? "已开启（未生效" + (awake.error ? "：" + awake.error : "") + "）" : "未开启"));
     addDetail("入口域名", svc.hostname || "—");
     addDetail("入口服务", svc.ingressService || "—");
     addDetail("配置文件", (svc.configPath || "—") + (svc.configExists ? "" : "（缺失）"));
