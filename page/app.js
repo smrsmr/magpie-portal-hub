@@ -600,7 +600,6 @@
       stateText.textContent = "读取中…";
       $("ph-hero-title").textContent = "正在读取网关状态…";
       $("ph-hero-url").textContent = "—";
-      clearNode($("ph-hero-meta"));
       $("ph-ring-value").textContent = "—";
       $("ph-ring-bar").style.strokeDashoffset = "264";
       $("ph-ring-pill").className = "pill";
@@ -611,9 +610,7 @@
     const svc = s.service || {};
     const cfg = s.config || {};
     const tunnel = s.tunnel || {};
-    const proxy = s.proxy || {};
     const perms = cfg.permanentDomain || tunnel.permanent;
-    const isGradio = cfg.tunnelMode === "gradio";
     const running = !!(svc.installed && svc.state === "running");
     const stopped = !!(svc.installed && svc.state === "stopped");
 
@@ -642,20 +639,6 @@
     else if (tunnel.url) title.innerHTML = "隧道未在线，<span>正在检查</span>";
     else title.textContent = "等待隧道地址…";
     $("ph-hero-url").textContent = tunnel.url ? tunnel.url.replace(/\/+$/, "") + "/v1" : "—";
-
-    const meta = clearNode($("ph-hero-meta"));
-    const metaItems = [
-      perms ? "永久域名" : isGradio ? "Gradio 隧道" : "临时隧道",
-      "反代 3486 " + (proxy.running ? "运行中" : "停止"),
-      "并发 " + ((s.concurrency && s.concurrency.active) || 0),
-      "密钥 " + ((s.keys && s.keys.length) || 0),
-      "已选模型 " + ((cfg.allowedModels && cfg.allowedModels.length) || 0),
-    ];
-    metaItems.forEach((text, i) => {
-      if (i > 0) meta.append(el("span", null, "·"));
-      const span = el("span", null, text);
-      meta.append(span);
-    });
 
     const ringWrap = $("ph-ring-wrap");
     const ringValue = $("ph-ring-value");
@@ -810,20 +793,6 @@
   }
 
   // ---------- 看板 ----------
-
-  function metricCard(label, value, sub, tone, iconName, valueCls) {
-    const m = el("article", "metric");
-    const ic = el("div", "metric-icon " + tone);
-    ic.append(icon(iconName));
-    const d = el("div");
-    append(d,
-      el("div", "metric-label", label),
-      el("div", "metric-value" + (valueCls ? " " + valueCls : ""), value),
-      el("div", "metric-sub", sub)
-    );
-    m.append(ic, d);
-    return m;
-  }
 
   function quickTile(iconName, tone, title, sub, onClick) {
     const b = el("button", "quick");
@@ -1356,75 +1325,146 @@
     const enforced = cfg.enforceWhitelist !== false;
     const totalModels = (models.list && models.list.length) || 0;
 
-    const grid = el("div", "stats-grid");
-    const m1Tone = tunnel.alive ? "tone-orange" : "tone-red";
-    const m1 = metricCard(
-      "隧道状态",
-      tunnel.alive ? "在线" : (tunnel.url ? "未在线" : "未就绪"),
-      (tunnel.url || "等待地址") + (tunnel.permanent ? " · 永久" : " · 临时"),
-      m1Tone,
-      "cloud",
-      tunnel.alive ? "ok" : "orange"
-    );
-    grid.append(m1);
-
-    const m2 = el("article", "metric svc-metric");
-    const m2Top = el("div", "metric-top");
-    const m2Icon = el("div", "metric-icon " + (running ? "tone-green" : svc.installed ? "tone-red" : "tone-orange"));
-    m2Icon.append(icon("server"));
-    const m2Body = el("div");
-    append(m2Body,
-      el("div", "metric-label", "cloudflared 服务"),
-      el("div", "metric-value " + (running ? "ok" : "orange"), serviceStateLabel(svc)),
-      el("div", "metric-sub", running
-        ? "自动启动 · " + (svc.connections != null ? svc.connections : "—") + " 连接"
-        : stopped ? "手动停止 · 0 连接" : svc.installed ? "服务" + (svc.state || "未知") : "可点击修复服务安装")
-    );
-    m2Top.append(m2Icon, m2Body);
-    const m2Actions = el("div", "metric-actions");
-    const mStart = rawBtn("启动", "mini-btn primary", async () => confirmAndSubmit("service-start", {}), "play");
-    mStart.disabled = locked || !svc.installed || running || !!svc.busy;
-    const mStop = rawBtn("停止", "mini-btn danger", async () => confirmAndSubmit("service-stop", {}, {
-      title: "停止隧道服务？",
-      body: "将停止本机 cloudflared 服务；若需要管理员权限会弹出 UAC 授权，期间公网隧道不可用。",
-      okLabel: "停止",
-      danger: true,
-    }), "stop");
-    mStop.disabled = locked || !svc.installed || stopped || !!svc.busy;
-    m2Actions.append(mStart, mStop);
-    m2.append(m2Top, m2Actions);
-    grid.append(m2);
-
-    const allowedValue = enforced ? String(allowed) : "不限制";
-    const m3 = metricCard(
-      "对外模型",
-      allowedValue,
-      "已扫描 " + totalModels + " 个模型" + (models.scanning ? "（刷新中）" : ""),
-      "tone-blue",
-      "chip",
-      ""
-    );
-    if (enforced) {
-      const mv = m3.querySelector(".metric-value");
-      if (mv) {
-        clearNode(mv);
-        append(mv, allowed + " ", el("small", null, "白名单"));
-        mv.querySelector("small").style.cssText = "font-size:13px;font-weight:600;color:var(--muted)";
-      }
-    }
-    grid.append(m3);
-
     const avgMs = Number(stats.avgMs) || 0;
-    const m4 = metricCard(
-      "最近请求",
-      String(stats.recent || 0),
-      "被拒 " + (stats.rejected || 0) + " · 平均 " + fmtMs(avgMs),
-      "tone-purple",
-      "list",
-      stats.rejected > 0 ? "orange" : ""
-    );
-    grid.append(m4);
-    panel.append(grid);
+    const now = Date.now();
+    const proxy = s.proxy || {};
+    const ing = s.ingress || {};
+    const edge = s.edge || {};
+    const edgeCfg = edge.config || {};
+    const pref = s.preferredIps || {};
+    const scan = s.clientEdge || {};
+    const saas = s.saas || {};
+    const saasCfg = saas.config || {};
+    const lan = s.lan || {};
+    const auto = s.autostart || {};
+    const awake = s.awake || {};
+    const cfUp = s.cfUpdate || {};
+    const keys = Array.isArray(s.keys) ? s.keys : [];
+    const keyExpired = keys.filter((k) => k && k.expiresAt && Date.parse(k.expiresAt) <= now).length;
+    const keyEnabled = keys.filter((k) => k && k.enabled !== false && !(k.expiresAt && Date.parse(k.expiresAt) <= now)).length;
+    const keyDisabled = Math.max(0, keys.length - keyEnabled - keyExpired);
+    const staleModels = Array.isArray(models.stale) ? models.stale.length : 0;
+    const ingressList = Array.isArray(ing.ingress) ? ing.ingress : [];
+    const hostnames = Array.isArray(ing.hostnames) ? ing.hostnames : [];
+    const ingressWarnings = ing.security && Array.isArray(ing.security.warnings) ? ing.security.warnings : [];
+    const modeLabel = cfg.tunnelMode === "gradio" ? "Gradio 隧道" : (tunnel.permanent || cfg.permanentDomain ? "永久域名" : "临时隧道");
+    const hostCount = hostnames.length || (tunnel.permanent || cfg.permanentDomain ? 1 : 0);
+
+    // 关键信息总览：把分散在其他页签的核心状态直接展示在首页
+    const keyCard = el("section", "card keyinfo-card");
+    const kHead = el("div", "card-head");
+    const kLeft = el("div");
+    const kTitle = el("h2", "card-title");
+    append(kTitle, icon("shield"), " 关键信息");
+    append(kLeft, kTitle, el("p", "card-sub", "入口、边缘、客户端优选、局域网与运行保障"));
+    kHead.append(kLeft, btn("服务详情", "sm ghost", () => setTab("service"), "external"));
+    keyCard.append(kHead);
+    const kGrid = el("div", "keyinfo-grid");
+    const addTile = (iconName, label, value, lines, opts) => {
+      const o = opts || {};
+      const tile = el("div", "keyinfo-tile" + (o.tone ? " " + o.tone : ""));
+      const head = el("div", "keyinfo-head");
+      const lab = el("span", "keyinfo-label");
+      lab.append(icon(iconName), label);
+      head.append(lab);
+      if (o.pill) head.append(pill(o.pill.text, o.pill.cls || "", o.pill.dot));
+      tile.append(head, el("div", "keyinfo-value", value));
+      (lines || []).forEach((line) => {
+        if (!line) return;
+        if (typeof line === "string") { tile.append(el("div", "keyinfo-line", line)); return; }
+        const ln = el("div", "keyinfo-line" + (line.cls ? " " + line.cls : ""), line.text || "");
+        if (line.title) ln.title = line.title;
+        tile.append(ln);
+      });
+      if (o.extra) tile.append(o.extra);
+      kGrid.append(tile);
+    };
+
+    // 1. 接入入口
+    const hostLine = hostnames.length ? hostnames.join(" · ") : (tunnel.url || tunnel.permanent || "等待分配地址");
+    const routeText = ingressList.length
+      ? ingressList.map((r) => (r.hostname || "*") + " → " + String(r.service || "—").replace(/^https?:\/\/127\.0\.0\.1:/, ":")).join("；")
+      : "未读取到 config.yml ingress";
+    addTile("cloud", "接入入口", hostCount ? hostCount + " 个入口" : modeLabel, [
+      { text: "模式：" + modeLabel + " · " + hostLine, title: hostLine },
+      { text: routeText, title: routeText, cls: ingressWarnings.length ? "warn" : "" },
+      { text: ingressWarnings.length ? "安全提示：" + ingressWarnings[0].message : "安全规则正常 · 404 兜底", cls: ingressWarnings.length ? "warn" : "ok" },
+    ], { pill: { text: tunnel.alive ? "在线" : "未在线", cls: tunnel.alive ? "ok" : "warn", dot: tunnel.alive } });
+
+    // 2. 边缘与反代
+    const protocol = svc.protocol || ing.protocol || edgeCfg.protocol || "auto";
+    const connText = svc.connections != null ? svc.connections + "/4 连接" : "连接未知";
+    const edgeEnabled = edgeCfg.enabled === true || edgeCfg.region1Ip || edgeCfg.region2Ip;
+    const edgeLine = edgeEnabled
+      ? "边缘优选：" + (edgeCfg.region1Ip || "自动") + " / " + (edgeCfg.region2Ip || "自动") + " · IP " + (edgeCfg.ipVersion || "auto")
+      : "边缘优选：未启用（自动）";
+    const activeConc = (s.concurrency && s.concurrency.active) || 0;
+    const peakConc = (s.concurrency && s.concurrency.peak) || 0;
+    addTile("activity", "边缘与反代", protocol + " · " + connText, [
+      edgeLine,
+      { text: "反代 " + (proxy.port || 3486) + " " + (proxy.running ? "运行中" : "已停止") + " · 并发 " + activeConc + "（峰值 " + peakConc + "）", cls: proxy.running ? "" : "warn" },
+    ], { pill: { text: serviceStateLabel(svc), cls: serviceStatePillClass(svc), dot: running } });
+
+    // 3. 客户端优选与 SaaS
+    const prefHost = pref.host || scan.host || saasCfg.customHostname || "";
+    const prefIps = Array.isArray(pref.ips) ? pref.ips : [];
+    const prefAlerts = Array.isArray(pref.alerts) ? pref.alerts : [];
+    const prefLines = [];
+    if (prefIps.length) {
+      prefLines.push({ text: "优选 IP：" + prefIps.slice(0, 3).join(", ") + (prefIps.length > 3 ? " 等 " + prefIps.length + " 个" : ""), title: prefIps.join(", ") });
+      prefLines.push({ text: "巡检：" + (pref.lastCheckAt ? (pref.lastCheckOk ? "通过" : "异常") + "（" + agoText(pref.lastCheckAt) + "）" : "尚未巡检"), cls: pref.lastCheckAt && !pref.lastCheckOk ? "warn" : "" });
+    } else if (scan.host && scan.total) {
+      prefLines.push("最近扫描：可用 " + (scan.availableCount || 0) + "/" + scan.total + " · P50 " + (scan.p50 || "—") + "ms");
+    } else {
+      prefLines.push("尚未配置客户端优选 IP");
+    }
+    if (prefAlerts.length) prefLines.push({ text: "告警：" + prefAlerts[0].message + (prefAlerts.length > 1 ? "（+" + (prefAlerts.length - 1) + "）" : ""), cls: "warn", title: prefAlerts.map((a) => a.message).join("\n") });
+    if (saasCfg.customHostname) prefLines.push("SaaS：" + saasCfg.customHostname + (saas.lastOrchestration ? " · " + (saas.lastOrchestration.ok ? "已就绪" : "待处理") : " · 未编排"));
+    addTile("probe", "客户端优选", prefHost || "未配置", prefLines, {
+      pill: prefAlerts.length ? { text: "告警", cls: "warn" } : (prefIps.length ? { text: "已配置", cls: "ok" } : { text: "未配置", cls: "" }),
+    });
+
+    // 4. 局域网入口
+    const lanLines = [];
+    if (lan.lanOn) lanLines.push({ text: lan.lanUrl || "已开启，等待地址分配", title: lan.lanUrl || "", cls: lan.lanUrl ? "mono" : "" });
+    else lanLines.push("局域网共享未开启");
+    lanLines.push({ text: "LAN 反代：" + (lan.lanProxyEnabled ? (lan.lanProxyRunning ? "运行中" + (lan.lanProxyUrl ? " · " + lan.lanProxyUrl : "") : "已启用未监听") : "未开启"), cls: lan.lanProxyEnabled && !lan.lanProxyRunning ? "warn" : "" });
+    lanLines.push("加入密码：" + (lan.joinPasswordSet ? "已设置" : "未设置"));
+    const lanExtra = el("div", "keyinfo-actions");
+    if (lan.lanOn && lan.lanUrl) lanExtra.append(btn("复制 LAN 地址", "sm tonal", () => copyText(lan.lanUrl, "已复制 LAN 地址"), "copy"));
+    lanExtra.append(btn("局域网设置", "sm ghost", () => setTab("lan"), "wifi"));
+    addTile("wifi", "局域网入口", lan.lanOn ? "已开启" : "已关闭", lanLines, {
+      pill: lan.lanOn ? { text: "共享中", cls: "ok", dot: "pulse" } : { text: "关闭", cls: "" },
+      extra: lanExtra,
+    });
+
+    // 5. 密钥与模型
+    const keyLine = "有效 " + keyEnabled + (keyDisabled ? " · 停用 " + keyDisabled : "") + (keyExpired ? " · 过期 " + keyExpired : "");
+    const modelLine = "已扫描 " + totalModels + (models.scanning ? "（刷新中）" : "") + " · " + (enforced ? "强制白名单" : "不强制") + (staleModels ? " · 失效 " + staleModels + " 个" : "");
+    const kmExtra = el("div", "keyinfo-actions");
+    kmExtra.append(btn("密钥", "sm ghost", () => setTab("keys"), "shield"), btn("模型", "sm ghost", () => setTab("models"), "chip"));
+    addTile("chip", "密钥与模型", keys.length + " 密钥 · " + (enforced ? allowed : "不限") + " 模型", [
+      { text: keyLine, cls: keyExpired ? "warn" : "" },
+      { text: modelLine, cls: staleModels ? "warn" : "" },
+    ], {
+      pill: keyExpired || staleModels ? { text: "有告警", cls: "warn" } : { text: "正常", cls: "ok" },
+      extra: kmExtra,
+    });
+
+    // 6. 运行保障
+    const autoWarnings = Array.isArray(auto.warnings) ? auto.warnings : [];
+    const autoWarnCount = autoWarnings.length;
+    const autoTitle = [auto.note].concat(autoWarnings.map((w) => w && w.message)).filter(Boolean).join("\n");
+    addTile("sun", "运行保障", auto.ok ? "自启正常" : (auto.checkedAt ? "自启待检查" : "尚未体检"), [
+      "自动维护：" + (cfg.serviceAutoMaintain !== false ? "开启" : "关闭") + " · 防休眠：" + (awake.active ? "运行中 PID " + awake.pid + (awake.lockScreenGuarded ? " · 锁屏守卫" : "") : (awake.enabled ? "已开启未生效" : "未开启")),
+      { text: "cloudflared " + (cfUp.current || svc.connectorVersion || "—") + (cfUp.hasUpdate ? " → 新版 " + cfUp.latest : ""), cls: cfUp.hasUpdate ? "warn" : "" },
+      { text: "自启体检：" + (auto.ok ? "通过" : (auto.checkedAt ? "待检查" : "未检查")) + (autoWarnCount ? " · " + autoWarnCount + " 条提示" : ""), cls: auto.ok === false ? "warn" : "", title: autoTitle },
+    ], {
+      pill: awake.active ? { text: "保活运行中", cls: "ok", dot: "pulse" } : (awake.enabled ? { text: "保活未生效", cls: "warn" } : { text: "保活关闭", cls: "" }),
+    });
+
+    keyCard.append(kGrid);
+    panel.append(keyCard);
 
     const netCard = buildNetCard(s);
     panel.append(netCard);
@@ -1493,7 +1533,7 @@
     tunnelCard.append(gRow);
     grid2.append(tunnelCard);
 
-    // 快捷操作
+    // 快捷操作（自适应等宽网格）
     const quickCard = el("section", "card");
     const qHead = el("div", "card-head");
     const qTitle = el("h2", "card-title");
@@ -1509,8 +1549,8 @@
       quickTile("shield", "tone-green", "端到端自检", "本地 / 隧道 / 公网鉴权", () => { if (!requests.status().locked) confirmAndSubmit("self-check", {}); })
     );
 
-    // 通栏服务启停磁贴
-    const qSvc = el("button", "quick wide");
+    // 服务启停磁贴（与其他快捷操作同尺寸）
+    const qSvc = el("button", "quick quick-service");
     qSvc.type = "button";
     let qsIcon = "stop", qsTone = "tone-red", qsTitle = "停止隧道服务", qsSub = "停止 cloudflared（需 UAC 授权）";
     let qsClick = async () => confirmAndSubmit("service-stop", {}, {
@@ -1535,33 +1575,44 @@
     qSvc.addEventListener("click", qsClick);
     quickGrid.append(qSvc);
     quickCard.append(quickGrid);
+    grid2.append(quickCard);
+    panel.append(grid2);
 
-    const autoRow = el("div", "switch-row");
-    autoRow.style.marginTop = "14px";
-    const autoInfo = el("div");
-    append(autoInfo, el("b", null, "服务自动维护"), el("span", null, "异常时尝试无提权拉起/重启服务，不自动弹 UAC。"));
+    // 自动化与保活（独立双列卡片）
+    const policyCard = el("section", "card policy-card");
+    const pHead = el("div", "card-head");
+    const pTitle = el("h2", "card-title");
+    append(pTitle, icon("sun"), " 自动化与保活");
+    pHead.append(pTitle);
+    policyCard.append(pHead);
+    const policyGrid = el("div", "policy-grid");
+
+    const autoItem = el("div", "policy-item");
+    const autoInfo = el("div", "policy-info");
+    append(autoInfo, el("b", null, "服务自动维护"), el("span", null, "异常时无提权自动拉起/重启，不弹 UAC"));
     const autoSwitch = switchEl(cfg.serviceAutoMaintain !== false, () => {
       if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
       submitAction("service-auto", { on: !(cfg.serviceAutoMaintain !== false) });
     }, "服务自动维护", locked || !svc.supported);
-    autoRow.append(autoInfo, autoSwitch);
-    quickCard.append(autoRow);
+    autoItem.append(autoInfo, autoSwitch);
+    policyGrid.append(autoItem);
+
     const awakeOn = !!(s.awake ? s.awake.enabled : cfg.keepAwake === true);
-    const awakeRow = el("div", "switch-row");
-    awakeRow.style.marginTop = "12px";
-    const awakeInfo = el("div");
+    const awakeItem = el("div", "policy-item");
+    const awakeInfo = el("div", "policy-info");
     append(awakeInfo,
       el("b", null, "防休眠保活"),
-      el("span", null, "阻止熄屏 / Modern Standby（锁屏时也保持亮屏不熄屏），避免隧道断开 530；开启时屏幕保持常亮。"
-        + (s.awake && s.awake.active ? "（运行中 PID " + s.awake.pid + (s.awake.lockScreenGuarded ? " · 锁屏守卫已开启" : "") + "）" : (s.awake && s.awake.enabled && s.awake.error ? "（未生效：" + s.awake.error + "）" : ""))));
+      el("span", null, "阻止熄屏与 Modern Standby，避免隧道断开 530"
+        + (s.awake && s.awake.active ? " · 运行中 PID " + s.awake.pid + (s.awake.lockScreenGuarded ? " · 锁屏守卫已开启" : "") : (s.awake && s.awake.enabled && s.awake.error ? " · 未生效：" + s.awake.error : ""))));
     const awakeSwitch = switchEl(awakeOn, () => {
       if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
       submitAction("keep-awake", { on: !awakeOn });
     }, "防休眠保活", locked || !!(s.awake && s.awake.supported === false));
-    awakeRow.append(awakeInfo, awakeSwitch);
-    quickCard.append(awakeRow);
-    grid2.append(quickCard);
-    panel.append(grid2);
+    awakeItem.append(awakeInfo, awakeSwitch);
+    policyGrid.append(awakeItem);
+
+    policyCard.append(policyGrid);
+    panel.append(policyCard);
 
     const recentCard = el("section", "card river-card river-compact");
     const rHead = el("div", "card-head");
