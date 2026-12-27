@@ -1881,7 +1881,7 @@ input[type="checkbox"] {
             </label>
             <span class="hint" id="svc-hint">…</span>
             <label class="hint" style="display:flex;align-items:center;gap:6px">
-              <input type="checkbox" id="awake-on"> 防休眠（运行期间阻止熄屏 / Modern Standby，避免隧道断开 530；开启时屏幕保持常亮）
+              <input type="checkbox" id="awake-on"> 防休眠（阻止熄屏 / Modern Standby；锁屏时也保持亮屏不熄屏，避免隧道断开 530）
             </label>
             <span class="hint" id="awake-hint">…</span>
           </div>
@@ -2638,7 +2638,7 @@ input[type="checkbox"] {
       return;
     }
     if (awake.active) {
-      hint.textContent = "保活运行中（PID " + awake.pid + (awake.since ? "，自 " + new Date(awake.since).toLocaleTimeString() : "") + "）：阻止熄屏与 Modern Standby。";
+      hint.textContent = "保活运行中（PID " + awake.pid + (awake.since ? "，自 " + new Date(awake.since).toLocaleTimeString() : "") + "）：阻止熄屏与 Modern Standby" + (awake.lockScreenGuarded ? "；锁屏守卫已开启（锁屏后不熄屏）" : "") + "。";
     } else {
       hint.textContent = "已开启但保活未生效" + (awake.error ? "：" + awake.error : "（启动中…）");
     }

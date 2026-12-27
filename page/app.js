@@ -1663,8 +1663,8 @@
     const awakeInfo = el("div");
     append(awakeInfo,
       el("b", null, "防休眠保活"),
-      el("span", null, "运行期间阻止系统熄屏 / 进入 Modern Standby，避免隧道断开导致 530；开启时屏幕保持常亮。"
-        + (s.awake && s.awake.active ? "（运行中 PID " + s.awake.pid + "）" : (s.awake && s.awake.enabled && s.awake.error ? "（未生效：" + s.awake.error + "）" : ""))));
+      el("span", null, "阻止熄屏 / Modern Standby（锁屏时也保持亮屏不熄屏），避免隧道断开 530；开启时屏幕保持常亮。"
+        + (s.awake && s.awake.active ? "（运行中 PID " + s.awake.pid + (s.awake.lockScreenGuarded ? " · 锁屏守卫已开启" : "") + "）" : (s.awake && s.awake.enabled && s.awake.error ? "（未生效：" + s.awake.error + "）" : ""))));
     const awakeSwitch = switchEl(awakeOn, () => {
       if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
       submitAction("keep-awake", { on: !awakeOn });
@@ -2175,8 +2175,8 @@
     const awakeInfo2 = el("div");
     append(awakeInfo2,
       el("b", null, "防休眠保活"),
-      el("span", null, "运行期间阻止系统熄屏 / 进入 Modern Standby，避免隧道断开导致 530；开启时屏幕保持常亮。"
-        + (s.awake && s.awake.active ? "（运行中 PID " + s.awake.pid + "）" : (s.awake && s.awake.enabled && s.awake.error ? "（未生效：" + s.awake.error + "）" : ""))));
+      el("span", null, "阻止熄屏 / Modern Standby（锁屏时也保持亮屏不熄屏），避免隧道断开 530；开启时屏幕保持常亮。"
+        + (s.awake && s.awake.active ? "（运行中 PID " + s.awake.pid + (s.awake.lockScreenGuarded ? " · 锁屏守卫已开启" : "") + "）" : (s.awake && s.awake.enabled && s.awake.error ? "（未生效：" + s.awake.error + "）" : ""))));
     const awakeSwitch2 = switchEl(awakeOn2, () => {
       if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
       submitAction("keep-awake", { on: !awakeOn2 });
@@ -2207,7 +2207,7 @@
     addDetail("隧道名", svc.tunnelName || "—");
     addDetail("活跃连接", svc.connections == null ? (svc.tunnelInfoError || "—") : String(svc.connections) + (svc.connectorVersion ? " · " + svc.connectorVersion : ""));
     const awake = s.awake || {};
-    addDetail("防休眠保活", awake.active ? "运行中（保活 PID " + awake.pid + "）" : (awake.enabled ? "已开启（未生效" + (awake.error ? "：" + awake.error : "") + "）" : "未开启"));
+    addDetail("防休眠保活", awake.active ? "运行中（保活 PID " + awake.pid + (awake.lockScreenGuarded ? " · 锁屏守卫已开启" : "") + "）" : (awake.enabled ? "已开启（未生效" + (awake.error ? "：" + awake.error : "") + "）" : "未开启"));
     addDetail("入口域名", svc.hostname || "—");
     addDetail("入口服务", svc.ingressService || "—");
     addDetail("配置文件", (svc.configPath || "—") + (svc.configExists ? "" : "（缺失）"));

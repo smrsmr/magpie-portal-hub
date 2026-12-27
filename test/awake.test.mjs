@@ -62,6 +62,7 @@ test("页面快照与 keep-awake 动作校验", () => {
   assert.equal(typeof snap.awake, "object");
   assert.equal(typeof snap.awake.active, "boolean");
   assert.equal(typeof snap.awake.enabled, "boolean");
+  assert.ok("lockScreenGuarded" in snap.awake);
 
   const ok = page.validatePageRequest({ id: "awake-test-1234", action: "keep-awake", at: Date.now(), on: true });
   assert.equal(ok.ok, true);
@@ -106,4 +107,25 @@ test("setKeepAwake 启停保活子进程并更新状态", async () => {
   assert.equal(models.loadConfig().keepAwake, false);
 
   awake.stopKeepAwake();
+});
+
+test("锁屏守卫：开启时 VIDEOCONLOCK 设为 0，关闭时恢复原值", () => {
+  if (process.platform !== "win32") return;
+  awake.setKeepAwake(false);
+  const before = awake.getLockScreenTimeout();
+  assert.ok(before && Number.isInteger(before.ac) && Number.isInteger(before.dc));
+
+  const applied = awake.applyLockScreenGuard();
+  assert.equal(applied.applied, true);
+  const during = awake.getLockScreenTimeout();
+  assert.equal(during.ac, 0);
+  assert.equal(during.dc, 0);
+  assert.equal(awake.getAwakeStatus().lockScreenGuarded, true);
+
+  const restored = awake.restoreLockScreenGuard();
+  assert.equal(restored, true);
+  const after = awake.getLockScreenTimeout();
+  assert.equal(after.ac, applied.original.ac);
+  assert.equal(after.dc, applied.original.dc);
+  assert.equal(awake.getAwakeStatus().lockScreenGuarded, false);
 });
