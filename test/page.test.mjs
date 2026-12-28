@@ -323,12 +323,10 @@ test("net probe samples health endpoint, persists samples and pauses when servic
 test("preferredNetBaseFromConfig and net probe use the preferred entry address over the permanent domain", async () => {
   assert.equal(page.preferredNetBaseFromConfig({ preferredIps: { host: "api.cf.tigerflying.top" } }), "https://api.cf.tigerflying.top");
   assert.equal(page.preferredNetBaseFromConfig({ preferredIps: { host: "https://API.cf.tigerflying.top/v1" } }), "https://api.cf.tigerflying.top");
-  assert.equal(page.preferredNetBaseFromConfig({ syncConfig: { bindings: { preferredHost: "api.cf.example.com" } } }), "https://api.cf.example.com");
   assert.equal(page.preferredNetBaseFromConfig({ preferredIps: { host: "bad host!" } }), "");
   assert.equal(page.preferredNetBaseFromConfig({}), "");
   assert.equal(page.currentNetBaseUrl({ tunnelMode: "auto", preferredIps: { host: "api.cf.tigerflying.top" }, permanentDomain: "https://gw.hu3778.top" }), "https://api.cf.tigerflying.top");
-  assert.equal(page.currentNetBaseUrl({ tunnelMode: "auto", preferredIps: { host: "" }, syncConfig: { bindings: { preferredHost: "api.cf.example.com" } }, permanentDomain: "https://gw.hu3778.top" }), "https://api.cf.example.com");
-  assert.equal(page.currentNetBaseUrl({ tunnelMode: "auto", preferredIps: { host: "" }, syncConfig: { bindings: {} }, permanentDomain: "https://gw.hu3778.top" }), "https://gw.hu3778.top");
+  assert.equal(page.currentNetBaseUrl({ tunnelMode: "auto", preferredIps: { host: "" }, syncConfig: { bindings: { preferredHost: "api.cf.example.com" } }, permanentDomain: "https://gw.hu3778.top" }), "https://gw.hu3778.top");
 
   // 配置优选地址后，采样与快照 source 应使用优选地址而不是主域名
   let hits = 0;

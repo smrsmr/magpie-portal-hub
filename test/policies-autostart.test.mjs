@@ -251,18 +251,15 @@ test("panel inline scripts compile without syntax errors", async () => {
   assert.match(html, /id="ce-bench"/);
   // 小米 HyperOS 本地面板重设计：胶囊页签分区与设计令牌
   assert.match(html, /id="panel-tabs"/);
-  for (const panel of ["overview", "sync", "activity", "keys", "models", "lan", "monitor", "advanced"]) {
+  for (const panel of ["overview", "keys", "models", "lan", "monitor", "advanced"]) {
     assert.match(html, new RegExp('data-panel="' + panel + '"'));
   }
-  assert.match(html, /data-tab="activity"/);
-  assert.match(html, /id="tab-activity-count"/);
-  assert.match(html, /id="sync-activity-card"/);
-  // 通知与同步历史独立成 tab，不再放在「账号与同步」面板内
-  const syncPanelMatch = html.match(/data-panel="sync"[\s\S]*?data-panel="activity"/);
-  assert.ok(syncPanelMatch);
-  assert.doesNotMatch(syncPanelMatch[0], /id="as-notifications"/);
-  assert.doesNotMatch(syncPanelMatch[0], /id="as-history"/);
-  assert.match(html, /data-provider-target="cloudflare"/);
+  assert.doesNotMatch(html, /data-panel="sync"/);
+  assert.doesNotMatch(html, /data-panel="activity"/);
+  assert.doesNotMatch(html, /data-tab="sync"/);
+  assert.doesNotMatch(html, /data-tab="activity"/);
+  assert.doesNotMatch(html, /data-provider-target=/);
+  assert.doesNotMatch(html, /accounts-sync-card/);
   assert.match(html, /--orange: #ff6900/);
   assert.match(html, /--r-xl: 28px/);
   assert.doesNotMatch(html, /id="edge-block"/);

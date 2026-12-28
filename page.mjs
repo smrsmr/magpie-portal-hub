@@ -27,13 +27,13 @@ import { recentCalls, clearRequests, isNoiseCall, summarizeCalls } from "./reque
 import { overlayRoutes, getRouteSyncStatus, resetRouteLedgerCache } from "./route-ledger.mjs";
 import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret } from "./lan.mjs";
 import { serviceStatus, controlService, repairService, checkAutostart, getAutostartStatus, getNamedTunnelGuide } from "./cfservice.mjs";
-import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck, checkDomainConfig, applyEdgeConfig, applyIngressRules, runNetworkDiagnoseNow, runClientEdgeScanNow, savePreferredIpsNow, checkPreferredIpsNow, benchmarkEntriesNow, getAccountsOverviewNow, reconnectAccountNow, disconnectAccountNow, discoverAutoFillNow, applyAutoFillNowControl, getSyncStateNow, previewSyncPlanNow, applySyncPlanNow, runSyncNow, saveSyncConfigNow, syncResourceNow, rollbackSyncRunNow, markSyncNotificationsReadNow, getSyncTopologyNow } from "./control.mjs";
+import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck, checkDomainConfig, applyEdgeConfig, applyIngressRules, runNetworkDiagnoseNow, runClientEdgeScanNow, savePreferredIpsNow, checkPreferredIpsNow, benchmarkEntriesNow } from "./control.mjs";
 import { runEdgeSpeedTest, getEdgeOverview } from "./edge.mjs";
 import { getIngressOverview } from "./ingress.mjs";
 import { getClientEdgeState, getPreferredIpsConfig, getLastBenchmark } from "./client-edge.mjs";
 import { getPinggyStatus, startPinggyTunnel, stopPinggyTunnel } from "./pinggy.mjs";
 import { getAwakeStatus, setKeepAwake } from "./awake.mjs";
-import { openPanelNow, panelState, getCfUpdateState, checkCfUpdate } from "./panel.mjs";
+import { openPanelNow, getCfUpdateState, checkCfUpdate } from "./panel.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const HOME = process.env.USERPROFILE || os.homedir();
@@ -107,23 +107,10 @@ const ACTION_LIST = [
   "lan-key-reveal",
   "open-panel",
   "ai-review",
-  "sync-connect",
-  "sync-discover",
-  "sync-autofill",
-  "sync-preview",
-  "sync-apply",
-  "sync-run",
-  "sync-config",
-  "sync-resource",
-  "sync-account",
-  "sync-rollback",
-  "sync-notify-read",
-  "sync-topology",
 ];
 const PAGE_ACTIONS = new Set(ACTION_LIST);
 
 let cachedVersion = null;
-let lastTopologyDoc = null;
 function getVersion() {
   if (cachedVersion) return cachedVersion;
   try {
@@ -1163,7 +1150,7 @@ function probeHealth(baseUrl) {
 
 // 优选入口地址（ClouDNS 优选域名）：网络波动采样优先探测该地址，未配置时回退主隧道域名
 export function preferredNetBaseFromConfig(cfg = {}) {
-  const raw = String(cfg?.preferredIps?.host || cfg?.syncConfig?.bindings?.preferredHost || "").trim();
+  const raw = String(cfg?.preferredIps?.host || "").trim();
   if (!raw) return "";
   try {
     const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw);
@@ -1264,36 +1251,7 @@ function str(v, max = 200) {
   return s;
 }
 
-// 页面请求会经 Magpie 持久化/回放：凭据字段一律拒绝进入该通道
-function hasCredentialField(obj, depth = 0) {
-  if (!obj || typeof obj !== "object" || depth > 4) return false;
-  const secretKey = /^(token|password|pass|passwd|secret|api[-_]?key|auth[-_]?id|auth[-_]?password|sub[-_]?auth[-_]?id|sub[-_]?auth[-_]?password|access[-_]?token|refresh[-_]?token|client[-_]?secret|credentials?)$/i;
-  if (Array.isArray(obj)) return obj.some((item) => hasCredentialField(item, depth + 1));
-  for (const [k, v] of Object.entries(obj)) {
-    if (secretKey.test(k)) return true;
-    if (v && typeof v === "object" && hasCredentialField(v, depth + 1)) return true;
-  }
-  return false;
-}
-
-function cleanConfirmations(v) {
-  if (!Array.isArray(v)) return { error: "确认项格式无效" };
-  if (v.length > 100) return { error: "确认项数量超过上限" };
-  const list = [];
-  for (const item of v) {
-    const key = str(item, 300);
-    if (!key || !/^[A-Za-z0-9_.:-]{4,300}$/.test(key)) return { error: "确认项包含无效资源 key" };
-    if (!list.includes(key)) list.push(key);
-  }
-  return { list };
-}
-
 function cleanPayload(action, request) {
-  if (action.startsWith("sync-")) {
-    if (hasCredentialField(request)) {
-      return { error: "凭据不能通过页面请求提交，请在本机独立面板中填写 API Token" };
-    }
-  }
   switch (action) {
     case "permanent-domain": {
       const domain = str(request.domain, 200);
@@ -1510,174 +1468,6 @@ function cleanPayload(action, request) {
         return { error: "时间窗口无效（支持 60 / 300 / 900 秒）" };
       }
       return { payload: { windowSec: raw } };
-    }
-    case "sync-connect": {
-      const provider = str(request.provider, 20);
-      if (!["cloudflare", "clouddns", "dnspod", "aliyun", "digitalocean"].includes(provider)) return { error: "不支持的账号服务商" };
-      const modeRaw = request.mode === undefined ? "token" : str(request.mode, 20);
-      if (!["token", "credentials"].includes(modeRaw)) return { error: "不支持的登录方式" };
-      return { payload: { provider, mode: modeRaw } };
-    }
-    case "sync-discover":
-    case "sync-preview":
-      return { payload: {} };
-    case "sync-autofill": {
-      const payload = {};
-      if (request.selection !== undefined) {
-        if (!request.selection || typeof request.selection !== "object" || Array.isArray(request.selection)) {
-          return { error: "自动填充选择格式无效" };
-        }
-        const allowed = ["permanentDomain", "preferredHost", "preferredIps", "ingressRules", "tunnel"];
-        const selection = {};
-        for (const [k, v] of Object.entries(request.selection)) {
-          if (!allowed.includes(k)) continue;
-          if (v === "local" || v === "discovered" || v === "adopt") selection[k] = v;
-          else if (typeof v === "boolean") selection[k] = v;
-          else return { error: "自动填充选择值无效" };
-        }
-        payload.selection = selection;
-      }
-      if (request.fresh !== undefined) {
-        if (typeof request.fresh !== "boolean") return { error: "参数 fresh 必须为布尔值" };
-        payload.fresh = request.fresh;
-      }
-      if (request.confirmations !== undefined) {
-        const c = cleanConfirmations(request.confirmations);
-        if (c.error) return { error: c.error };
-        payload.confirmations = c.list;
-      }
-      return { payload };
-    }
-    case "sync-apply": {
-      const planId = str(request.planId, 80);
-      if (!planId || !/^plan_[A-Za-z0-9_-]{3,70}$/.test(planId)) return { error: "同步计划 ID 无效" };
-      const payload = { planId };
-      if (request.confirmations !== undefined) {
-        const c = cleanConfirmations(request.confirmations);
-        if (c.error) return { error: c.error };
-        payload.confirmations = c.list;
-      }
-      return { payload };
-    }
-    case "sync-run": {
-      const payload = {};
-      if (request.confirmations !== undefined) {
-        const c = cleanConfirmations(request.confirmations);
-        if (c.error) return { error: c.error };
-        payload.confirmations = c.list;
-      }
-      return { payload };
-    }
-    case "sync-config": {
-      const payload = {};
-      if (request.enabled !== undefined) {
-        if (typeof request.enabled !== "boolean") return { error: "enabled 必须为布尔值" };
-        payload.enabled = request.enabled;
-      }
-      if (request.mode !== undefined) {
-        if (!["auto", "notify"].includes(request.mode)) return { error: "同步模式无效（auto / notify）" };
-        payload.mode = request.mode;
-      }
-      if (request.intervalSec !== undefined) {
-        const n = Number(request.intervalSec);
-        if (!Number.isFinite(n) || n < 60 || n > 3600) return { error: "巡检间隔需在 60–3600 秒之间" };
-        payload.intervalSec = Math.round(n);
-      }
-      if (request.autoRefreshPreferred !== undefined) {
-        if (typeof request.autoRefreshPreferred !== "boolean") return { error: "autoRefreshPreferred 必须为布尔值" };
-        payload.autoRefreshPreferred = request.autoRefreshPreferred;
-      }
-      if (request.window !== undefined) {
-        if (!request.window || typeof request.window !== "object" || Array.isArray(request.window)) {
-          return { error: "同步窗口格式无效" };
-        }
-        const w = {};
-        if (request.window.enabled !== undefined) {
-          if (typeof request.window.enabled !== "boolean") return { error: "window.enabled 必须为布尔值" };
-          w.enabled = request.window.enabled;
-        }
-        for (const k of ["start", "end"]) {
-          if (request.window[k] !== undefined) {
-            const s = str(request.window[k], 5);
-            if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(s)) return { error: "同步窗口时间格式无效（HH:MM）" };
-            w[k] = s;
-          }
-        }
-        payload.window = w;
-      }
-      if (request.writeGapMs !== undefined) {
-        const n = Number(request.writeGapMs);
-        if (!Number.isFinite(n) || n < 0 || n > 5000) return { error: "写入限速间隔需在 0–5000 ms 之间" };
-        payload.writeGapMs = Math.round(n);
-      }
-      if (request.scopes !== undefined) {
-        if (!request.scopes || typeof request.scopes !== "object" || Array.isArray(request.scopes)) {
-          return { error: "同步范围格式无效" };
-        }
-        const allowed = ["primaryDns", "ingressDns", "saasPreferred", "syncPreferredIps"];
-        const scopes = {};
-        for (const [k, v] of Object.entries(request.scopes)) {
-          if (!allowed.includes(k)) continue;
-          if (typeof v !== "boolean") return { error: "同步范围值必须为布尔值" };
-          scopes[k] = v;
-        }
-        payload.scopes = scopes;
-      }
-      if (request.autofill !== undefined) {
-        if (!request.autofill || typeof request.autofill !== "object" || Array.isArray(request.autofill)) {
-          return { error: "自动填充规则格式无效" };
-        }
-        const allowed = ["autoFillOnLogin", "adoptMatching"];
-        const af = {};
-        for (const [k, v] of Object.entries(request.autofill)) {
-          if (!allowed.includes(k)) continue;
-          if (typeof v !== "boolean") return { error: "自动填充规则值必须为布尔值" };
-          af[k] = v;
-        }
-        payload.autofill = af;
-      }
-      return { payload };
-    }
-    case "sync-resource": {
-      const key = str(request.key, 300);
-      if (!key || !/^[A-Za-z0-9_.:-]{4,300}$/.test(key)) return { error: "资源 key 无效" };
-      const op = str(request.op, 20);
-      if (!["sync", "release", "policy"].includes(op)) return { error: "不支持的操作" };
-      const payload = { key, op };
-      if (op === "policy") {
-        const policy = str(request.policy, 20);
-        if (!["auto", "notify", "manual"].includes(policy)) return { error: "不支持的资源同步策略" };
-        payload.policy = policy;
-      }
-      return { payload };
-    }
-    case "sync-account": {
-      const accountId = str(request.accountId, 80);
-      if (!accountId || !/^[A-Za-z0-9_-]{2,80}$/.test(accountId)) return { error: "账号 ID 无效" };
-      const op = str(request.op, 20);
-      if (!["reconnect", "disconnect"].includes(op)) return { error: "不支持的操作" };
-      const payload = { accountId, op };
-      if (request.cleanup !== undefined) {
-        if (typeof request.cleanup !== "boolean") return { error: "cleanup 必须为布尔值" };
-        payload.cleanup = request.cleanup;
-      }
-      return { payload };
-    }
-    case "sync-rollback": {
-      const runId = str(request.runId, 80);
-      if (!runId || !/^run_[A-Za-z0-9_-]{4,80}$/.test(runId)) return { error: "运行记录 ID 无效" };
-      return { payload: { runId } };
-    }
-    case "sync-notify-read": {
-      const payload = {};
-      if (request.all === true) payload.all = true;
-      if (request.notifyId !== undefined) {
-        const notifyId = str(request.notifyId, 80);
-        if (!notifyId || !/^ntf_[A-Za-z0-9_-]{4,80}$/.test(notifyId)) return { error: "通知 ID 无效" };
-        payload.id = notifyId;
-      }
-      if (!payload.all && !payload.id) return { error: "缺少通知标记参数" };
-      return { payload };
     }
     default:
       return { payload: {} };
@@ -1933,113 +1723,6 @@ async function dispatchPageAction({ action, payload, id }) {
         const r = startAiReviewJob({ windowSec: payload.windowSec, requestId: id });
         return { ok: !!r.ok, message: r.message || (r.ok ? "AI 测评已开始" : "AI 测评失败") };
       }
-      case "sync-connect": {
-        const { provider } = payload;
-        const port = panelState.port || Number(process.env.PORTAL_HUB_PANEL_PORT || 3455);
-        const p = openPanelNow();
-        const credName = provider === "cloudflare" ? "Cloudflare API Token"
-          : provider === "clouddns" ? "ClouDNS API 凭据"
-            : provider === "dnspod" ? "DNSPod API Token（ID,Token）"
-              : provider === "aliyun" ? "阿里云 DNS AccessKey"
-                : "DigitalOcean Personal Access Token";
-        if (p.ok) {
-          return { ok: true, message: `已打开独立面板，请在面板「账号与同步」中填写 ${credName} 完成连接（凭据仅保存在本机）` };
-        }
-        return {
-          ok: false,
-          message: `无法自动打开面板（${p.reason || "未知原因"}）；请手动打开 http://127.0.0.1:${port} 并填写 ${credName}`,
-        };
-      }
-      case "sync-discover": {
-        const r = await discoverAutoFillNow();
-        if (!r.ok) return { ok: false, message: r.error || "发现账号资源失败" };
-        const count = Number(r.diff && r.diff.suggestedCount) || 0;
-        return {
-          ok: true,
-          message: count > 0
-            ? `只读发现完成：发现 ${count} 项可自动填充配置（请在同步页预览确认）`
-            : "只读发现完成：账号资源与本机配置一致",
-        };
-      }
-      case "sync-autofill": {
-        const r = await applyAutoFillNowControl({
-          selection: payload.selection,
-          fresh: payload.fresh === true,
-          confirmations: payload.confirmations || [],
-        });
-        if (!r.ok) return { ok: false, message: r.error || "应用自动填充失败" };
-        const appliedCount = Array.isArray(r.applied) ? r.applied.length : 0;
-        const syncMsg = r.sync && r.sync.message ? String(r.sync.message) : "";
-        const parts = [];
-        if (appliedCount) parts.push(`已填充 ${appliedCount} 项本机配置`);
-        if (syncMsg) parts.push(syncMsg);
-        return {
-          ok: r.sync ? r.sync.ok !== false : true,
-          message: parts.join("；") || "自动填充已应用",
-        };
-      }
-      case "sync-preview": {
-        const r = await previewSyncPlanNow();
-        return { ok: !!r.ok, message: r.message || r.error || "已生成同步计划" };
-      }
-      case "sync-apply": {
-        const r = await applySyncPlanNow(payload.planId, payload.confirmations || []);
-        return { ok: !!r.ok, message: r.message || r.error || "同步计划已应用" };
-      }
-      case "sync-run": {
-        const r = await runSyncNow({ confirmations: payload.confirmations || [], force: true });
-        return { ok: r?.ok !== false, message: r?.message || r?.error || "同步完成" };
-      }
-      case "sync-config": {
-        saveSyncConfigNow(payload);
-        return { ok: true, message: "同步与自动填充规则已保存" };
-      }
-      case "sync-resource": {
-        const r = await syncResourceNow(payload);
-        return { ok: r?.ok !== false, message: r?.message || r?.error || "资源操作完成" };
-      }
-      case "sync-account": {
-        if (payload.op === "reconnect") {
-          const r = await reconnectAccountNow(payload.accountId);
-          return r.ok
-            ? { ok: true, message: `账号校验通过：${r.account?.label || payload.accountId}` }
-            : { ok: false, message: r.error || "账号校验失败" };
-        }
-        const r = await disconnectAccountNow(payload.accountId, {
-          cleanup: payload.cleanup === true,
-          cleanupConfirm: false,
-        });
-        if (!r.ok) return { ok: false, message: r.error || "断开账号失败" };
-        return {
-          ok: true,
-          message: r.cleanup?.needsConfirm ? (r.cleanup.note || r.note || "清理计划已生成") : (r.note || "已断开账号并删除本机凭据"),
-        };
-      }
-      case "sync-rollback": {
-        const r = await rollbackSyncRunNow(payload.runId);
-        return { ok: !!r.ok, message: r.message || r.error || "回滚完成" };
-      }
-      case "sync-notify-read": {
-        const r = markSyncNotificationsReadNow(payload);
-        return { ok: true, message: payload.all ? "已全部标为已读" : "已标为已读", unread: r.unread };
-      }
-      case "sync-topology": {
-        const doc = getSyncTopologyNow();
-        lastTopologyDoc = { markdown: doc.markdown, filename: doc.filename, generatedAt: doc.generatedAt };
-        let savedPath = "";
-        try {
-          const dir = join(process.env.USERPROFILE || process.env.HOME || os.homedir(), ".cache", "magpie");
-          mkdirSync(dir, { recursive: true });
-          savedPath = join(dir, "portal-hub-topology.md");
-          writeFileSync(savedPath, doc.markdown, "utf8");
-        } catch {}
-        return {
-          ok: true,
-          message: `已生成拓扑与排障文档${savedPath ? "：" + savedPath : ""}`,
-          filename: doc.filename,
-          generatedAt: doc.generatedAt,
-        };
-      }
       default:
         return { ok: false, message: "未知操作" };
     }
@@ -2268,8 +1951,6 @@ export function buildPageSnapshot() {
     gradio: gradioStatus(),
     cfUpdate: getCfUpdateState(),
     lan: getLanStatus(),
-    accounts: getAccountsOverviewNow(),
-    sync: { ...getSyncStateNow(), topologyDoc: lastTopologyDoc },
     keys,
     models: {
       list: modelsCache.list,

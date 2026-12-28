@@ -27,7 +27,6 @@ import { startPageBridge, disposePageBridge } from "./page.mjs";
 import { startPreferredIpWatch, stopPreferredIpWatch } from "./client-edge.mjs";
 import { startKeepAwake, stopKeepAwake } from "./awake.mjs";
 import { disposePinggy } from "./pinggy.mjs";
-import { startSyncSchedulerNow, stopSyncSchedulerNow, getSyncStateNow, setSyncNotifierNow } from "./control.mjs";
 import { resetLegacyEdgePreference } from "./edge.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -96,10 +95,6 @@ function buildUsage() {
       name: "对外模型",
       display: relaySummary(),
     },
-    {
-      name: "账号与自动同步",
-      display: syncSummary(),
-    },
   ];
   return {
     plan: "Portal Hub",
@@ -138,28 +133,6 @@ function relaySummary() {
     const n = cfg.allowedModels.length;
     const names = cfg.allowedModels.slice(0, 3).map((s) => String(s).replace(/^[^/]+\//, ""));
     return `${n} 个：${names.join("、")}${n > 3 ? " 等" : ""}`;
-  } catch { return "—"; }
-}
-
-// 账号与自动同步摘要（Magpie 卡片窗口；只读取脱敏概览）
-function syncSummary() {
-  try {
-    const st = getSyncStateNow();
-    const label = st?.status === "synced" ? "已同步"
-      : st?.status === "drift" ? `漂移 · ${st.plan?.count || 0} 项待修复`
-      : st?.status === "conflict" ? `待确认接管 · ${st.plan?.conflictCount || 1} 项`
-      : st?.status === "auth_expired" ? "登录已失效"
-      : st?.status === "waiting" ? "等待证书验证"
-      : st?.status === "pending" ? "等待同步"
-      : st?.status === "paused" ? "自动同步已关闭"
-      : st?.status === "unlinked" ? "未连接账号"
-      : (st?.headline || "—");
-    const cf = st?.accounts?.find?.((a) => a.provider === "cloudflare");
-    const dns = st?.accounts?.find?.((a) => a.provider === "clouddns");
-    const parts = [label];
-    if (cf) parts.push("CF");
-    if (dns) parts.push("ClouDNS");
-    return parts.join(" · ");
   } catch { return "—"; }
 }
 
@@ -213,13 +186,6 @@ export async function PortalHubPlugin(input = {}, options = {}) {
     if (!safe("startPageBridge", () => startPageBridge({ request: options?.request, client }))) degraded = true;
     if (!safe("startPreferredIpWatch", () => startPreferredIpWatch())) degraded = true;
     if (!safe("startKeepAwake", () => startKeepAwake())) degraded = true;
-    if (!safe("startSyncScheduler", () => startSyncSchedulerNow())) degraded = true;
-    safe("setSyncNotifier", () => setSyncNotifierNow((n) => {
-      try {
-        const msg = (n && n.title ? `${n.title}：` : "") + (n && n.message ? n.message : "");
-        client?.tui?.showToast?.({ title: "Portal Hub", message: msg.slice(0, 200) });
-      } catch {}
-    }));
     safe("checkAutostart", () => { checkAutostart().catch(() => {}); });
 
     return {
@@ -240,8 +206,6 @@ export async function PortalHubPlugin(input = {}, options = {}) {
         try { disposePageBridge(); } catch {}
         try { stopPreferredIpWatch(); } catch {}
         try { stopKeepAwake(); } catch {}
-        try { stopSyncSchedulerNow(); } catch {}
-        try { setSyncNotifierNow(null); } catch {}
         try { disposePinggy(); } catch {}
         try { flushKeys(); } catch {}
         try { stopProxy(); } catch {}

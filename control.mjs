@@ -18,33 +18,6 @@ import { runClientEdgeScan, savePreferredIpsConfig, checkPreferredIps, benchmark
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { lookup } from "node:dns/promises";
-import * as accounts from "./accounts.mjs";
-import { createProviderApi } from "./providers/registry.mjs";
-import {
-  discoverAndSuggestNow as syncDiscoverAndSuggestNow,
-  applyAutoFillNow as syncApplyAutoFillNow,
-  previewSyncNow as syncPreviewNow,
-  applySyncPlanNow as syncApplyPlanNow,
-  reconcileNow as syncReconcileNow,
-  rollbackSyncRun as syncRollbackRun,
-  runSyncNow as syncRunNow,
-  saveSyncConfigPatch as syncSaveConfigPatch,
-  getSyncOverview as syncGetOverview,
-  getSyncRuntime as syncGetRuntime,
-  loadHistory as syncLoadHistory,
-  releaseResource as syncReleaseResource,
-  setResourcePolicy as syncSetResourcePolicy,
-  planAccountCleanup as syncPlanAccountCleanup,
-  cleanupAccountResources as syncCleanupAccountResources,
-  notifyDesiredChanged as syncNotifyDesiredChanged,
-  startSyncScheduler as syncStartScheduler,
-  stopSyncScheduler as syncStopScheduler,
-  resetSyncRuntime as syncResetRuntime,
-  setSyncNotifier as syncSetNotifier,
-  getNotificationsState as syncGetNotificationsState,
-  markNotificationsRead as syncMarkNotificationsRead,
-} from "./sync.mjs";
-import { generateTopologyDoc } from "./topology.mjs";
 
 export async function probeTunnelNow() {
   const cfg = loadConfig();
@@ -72,7 +45,6 @@ export async function clearPermanentDomain() {
   tunnelState.alive = false;
   saveTunnelState();
   startTunnel(null);
-  try { syncNotifyDesiredChanged("permanent-domain"); } catch {}
   return { permanentDomain: "", note: "已切回临时隧道", service: serviceStatus() };
 }
 
@@ -86,7 +58,6 @@ export async function applyPermanentDomain(domainRaw) {
   cfg.serviceDesired = "running";
   saveConfig(cfg);
   stopGradioTunnel();
-  try { syncNotifyDesiredChanged("permanent-domain"); } catch {}
 
   await stopTunnel();
   tunnelState.permanent = domain;
@@ -183,7 +154,6 @@ export async function applyIngressRules(extraRules = []) {
   const cfg = loadConfig();
   cfg.ingressRules = normalizeIngressRulesConfig(extraRules);
   saveConfig(cfg);
-  try { syncNotifyDesiredChanged("ingress"); } catch {}
 
   const effective = buildEffectiveIngressRules({
     permanentDomain: cfg.permanentDomain || tunnelState.permanent || "",
@@ -263,7 +233,6 @@ export async function runClientEdgeScanNow(opts = {}) {
 
 export function savePreferredIpsNow(opts = {}) {
   const pref = savePreferredIpsConfig(opts);
-  try { syncNotifyDesiredChanged("preferred-ips"); } catch {}
   return { ok: true, preferredIps: pref, note: `已保存优选 IP（${pref.host || "未填域名"}：${pref.ips.length} 个）` };
 }
 
@@ -537,311 +506,4 @@ export async function checkDomainConfig(opts = {}) {
       ? `永久域名配置检查通过（${domain || "无主域名"}，共 ${Math.max(1, ingress.filter((r) => r.hostname).length)} 个入口，隧道连接 ${svc.connections ?? "未知"}）`
       : `发现 ${issues.length} 个问题：${issues.join("；")}`,
   };
-}
-
-// ---------- 账号与自动同步（v3.2.0） ----------
-
-function sanitizeDiscovery(res) {
-  if (!res || typeof res !== "object") return null;
-  return {
-    ok: !!res.ok,
-    error: res.error || null,
-    candidate: res.candidate || null,
-    diff: res.diff || null,
-    evidence: Array.isArray(res.evidence) ? res.evidence : [],
-    errors: Array.isArray(res.errors) ? res.errors : [],
-    discoveredAt: res.discoveredAt || null,
-    sources: res.sources || null,
-  };
-}
-
-export function getAccountsOverviewNow() {
-  return accounts.getAccountsOverview();
-}
-
-export async function connectAccountCredentialsNow(payload = {}, opts = {}) {
-  const provider = String(payload.provider || "");
-  if (!["cloudflare", "clouddns", "dnspod", "aliyun", "digitalocean"].includes(provider)) return { ok: false, error: "不支持的账号服务商" };
-  let credentials = {};
-  let authType = "api";
-  let label = String(payload.label || "").trim();
-
-  if (provider === "cloudflare") {
-    const token = String(payload.token || "").trim();
-    if (!token) return { ok: false, error: "请提供 Cloudflare API Token" };
-    credentials = { token };
-    authType = "token";
-    if (!label) label = "Cloudflare 账号";
-  } else if (provider === "clouddns") {
-    if (payload.subAuthId && payload.subAuthPassword) {
-      credentials = { subAuthId: String(payload.subAuthId).trim(), subAuthPassword: String(payload.subAuthPassword) };
-    } else if (payload.authId && payload.authPassword) {
-      credentials = { authId: String(payload.authId).trim(), authPassword: String(payload.authPassword) };
-    } else {
-      return { ok: false, error: "请提供 ClouDNS auth-id 与 API 密码" };
-    }
-    authType = "api";
-    if (!label) {
-      const id = credentials.subAuthId || credentials.authId || "";
-      label = id ? `${id.slice(0, 3)}***` : "ClouDNS 账号";
-    }
-  } else if (provider === "dnspod") {
-    const token = String(payload.token || payload.loginToken || "").trim();
-    const authId = String(payload.authId || "").trim();
-    const authToken = String(payload.authToken || "").trim();
-    if (token) {
-      if (token.includes(",")) credentials = { token };
-      else if (authId) credentials = { authId, authToken: token };
-      else credentials = { token };
-    } else if (authId && authToken) {
-      credentials = { authId, authToken };
-    } else {
-      return { ok: false, error: "请提供 DNSPod Token（ID,Token）" };
-    }
-    authType = "api";
-    if (!label) {
-      const id = String(credentials.token || credentials.authId || "").split(",")[0];
-      label = id ? `${id.slice(0, 3)}***` : "DNSPod 账号";
-    }
-  } else if (provider === "aliyun") {
-    const accessKeyId = String(payload.accessKeyId || "").trim();
-    const accessKeySecret = String(payload.accessKeySecret || "").trim();
-    if (!accessKeyId || !accessKeySecret) return { ok: false, error: "请提供阿里云 AccessKey ID 与 AccessKey Secret" };
-    credentials = { accessKeyId, accessKeySecret };
-    authType = "api";
-    if (!label) label = `${accessKeyId.slice(0, 4)}***`;
-  } else {
-    const token = String(payload.token || "").trim();
-    if (!token) return { ok: false, error: "请提供 DigitalOcean Personal Access Token" };
-    credentials = { token };
-    authType = "token";
-    if (!label) label = `do-${token.slice(0, 4)}***`;
-  }
-
-  let api;
-  try {
-    api = createProviderApi(provider, credentials, { fetchImpl: opts.fetchImpl, baseUrl: opts.baseUrl });
-  } catch (e) {
-    return { ok: false, error: String(e?.message || e) };
-  }
-
-  const verify = provider === "cloudflare" ? await api.verifyToken() : await api.verify();
-  if (!verify?.ok) {
-    return { ok: false, error: verify?.error || `${provider} 登录校验失败`, advice: verify?.advice || "" };
-  }
-
-  let zones = [];
-  try {
-    const zRes = await api.listZones();
-    if (zRes?.ok && Array.isArray(zRes.result)) zones = zRes.result;
-  } catch {}
-
-  const scopes = provider === "cloudflare"
-    ? ["Zone:Read", "DNS:Edit", "Cloudflare Tunnel:Edit", "SSL and Certificates:Edit"]
-    : provider === "clouddns"
-      ? ["DNS 记录读写", "Zone / NS 查询"]
-      : provider === "dnspod"
-        ? ["DNS 记录读写", "域名列表"]
-        : provider === "aliyun"
-          ? ["DNS 记录读写", "域名列表"]
-          : ["DNS 记录读写", "域名列表"];
-
-  const account = accounts.upsertAccount({
-    id: payload.accountId ? String(payload.accountId) : undefined,
-    addNew: payload.addNew === true,
-    provider,
-    authType,
-    label,
-    credentials,
-    status: "connected",
-    zones,
-    scopes,
-    lastVerifiedAt: new Date().toISOString(),
-    error: null,
-  });
-
-  let discovered = null;
-  if (opts.autoDiscover !== false) {
-    try {
-      const cfg = loadConfig();
-      if (cfg.syncConfig?.autofill?.autoFillOnLogin !== false) {
-        discovered = await syncDiscoverAndSuggestNow({ ...opts });
-      }
-    } catch {}
-  }
-
-  return { ok: true, account, discovered: discovered ? sanitizeDiscovery(discovered) : null };
-}
-
-export async function reconnectAccountNow(accountId, opts = {}) {
-  const raw = accounts.getAccountRaw(accountId);
-  if (!raw) return { ok: false, error: "账号不存在" };
-  let api;
-  try {
-    api = createProviderApi(raw.provider, raw.credentials, { fetchImpl: opts.fetchImpl, baseUrl: opts.baseUrl });
-  } catch (e) {
-    return { ok: false, error: String(e?.message || e) };
-  }
-  const verify = raw.provider === "cloudflare" ? await api.verifyToken() : await api.verify();
-  if (!verify?.ok) {
-    const updated = accounts.updateAccountStatus(raw.id, "expired", { error: verify?.error || "重新校验失败" });
-    return { ok: false, error: verify?.error || "重新校验失败", account: updated };
-  }
-  let zones = raw.zones || [];
-  try {
-    const zRes = await api.listZones();
-    if (zRes?.ok && Array.isArray(zRes.result)) zones = zRes.result;
-  } catch {}
-  const updated = accounts.updateAccountStatus(raw.id, "connected", {
-    zones,
-    lastVerifiedAt: new Date().toISOString(),
-    error: null,
-  });
-  return { ok: true, account: updated };
-}
-
-export async function disconnectAccountNow(accountId, opts = {}) {
-  const raw = accounts.getAccountRaw(accountId);
-  if (!raw) return { ok: false, error: "账号不存在" };
-  if (opts.cleanup === true) {
-    const plan = syncPlanAccountCleanup(accountId);
-    if (opts.cleanupConfirm !== true) {
-      return {
-        ok: true,
-        account: accounts.sanitizeAccount(raw),
-        cleanup: { requested: true, stage: "plan", needsConfirm: true, items: plan.items, note: plan.note },
-        note: "清理计划已生成（仅列出 Hub 托管记录）；请携带 cleanupConfirm:true 二次确认后执行断开与清理",
-      };
-    }
-    const cleanupRes = await syncCleanupAccountResources(raw, {
-      fetchImpl: opts.fetchImpl,
-      cfApi: opts.cfApi,
-      dnsApi: opts.dnsApi,
-    });
-    if (!cleanupRes.ok) {
-      return {
-        ok: false,
-        error: cleanupRes.message || cleanupRes.errors?.[0]?.message || "清理托管资源失败，账号未断开",
-        cleanup: { ...cleanupRes, stage: "failed" },
-      };
-    }
-    const removed = accounts.removeAccount(accountId);
-    return {
-      ok: true,
-      account: removed,
-      cleanup: { ...cleanupRes, stage: "done" },
-      note: `已断开账号并清理 ${cleanupRes.deleted.length} 项托管记录`,
-    };
-  }
-  const removed = accounts.removeAccount(accountId);
-  return { ok: true, account: removed, cleanup: null, note: "已断开账号并删除本机凭据；远端 DNS 记录与台账保留" };
-}
-
-export async function discoverAutoFillNow(opts = {}) {
-  const res = await syncDiscoverAndSuggestNow(opts);
-  return sanitizeDiscovery(res) || { ok: false, error: "未发现可填充配置" };
-}
-
-export async function applyAutoFillNowControl(opts = {}) {
-  return syncApplyAutoFillNow(opts);
-}
-
-export function getSyncStateNow() {
-  return syncGetOverview();
-}
-
-export async function previewSyncPlanNow(opts = {}) {
-  const res = await syncPreviewNow(opts);
-  if (!res.ok) return res;
-  return {
-    ok: true,
-    status: res.status,
-    plan: res.plan,
-    overview: res.overview,
-    message: res.plan?.count ? `发现 ${res.plan.count} 项待同步变更` : "已一致，无需变更",
-  };
-}
-
-export async function applySyncPlanNow(planId, confirmations = [], opts = {}) {
-  const res = await syncApplyPlanNow(planId, confirmations, opts);
-  return {
-    ...res,
-    message: res.message || (res.ok ? "同步完成" : (res.error || "同步失败")),
-  };
-}
-
-export async function runSyncNow(opts = {}) {
-  const res = await syncRunNow(opts);
-  return {
-    ...res,
-    message: res.message || (res.ok === false ? (res.error || "同步失败") : (res.status === "synced" ? "已一致" : "同步完成")),
-  };
-}
-
-export function saveSyncConfigNow(patch = {}) {
-  const next = syncSaveConfigPatch(patch);
-  return { ok: true, syncConfig: next, overview: syncGetOverview() };
-}
-
-export async function syncResourceNow(payload = {}, opts = {}) {
-  const key = String(payload.key || "");
-  if (!key) return { ok: false, error: "缺少资源 key" };
-  if (payload.op === "release") {
-    const r = syncReleaseResource(key);
-    return r.ok ? { ok: true, message: "已释放托管（不删除远端记录）", overview: syncGetOverview() } : r;
-  }
-  if (payload.op === "policy") {
-    const r = syncSetResourcePolicy(key, payload.policy);
-    if (!r.ok) return r;
-    const label = r.policy === "notify" ? "仅提示" : (r.policy === "manual" ? "手动（暂停自动写入）" : "自动同步");
-    return { ok: true, message: `该资源同步策略已设为：${label}`, policy: r.policy, overview: syncGetOverview() };
-  }
-  if (payload.op === "sync") {
-    const res = await syncReconcileNow({ ...opts, force: true, confirmations: [key], trigger: "manual" });
-    return {
-      ...res,
-      message: res.message || (res.ok ? "已同步该资源" : (res.error || "同步失败")),
-    };
-  }
-  return { ok: false, error: "不支持的操作" };
-}
-
-export function getSyncHistoryNow(limit = 20) {
-  return syncLoadHistory(limit);
-}
-
-export async function rollbackSyncRunNow(runId, opts = {}) {
-  return syncRollbackRun(runId, opts);
-}
-
-export function startSyncSchedulerNow(opts = {}) {
-  return syncStartScheduler(opts);
-}
-
-export function stopSyncSchedulerNow() {
-  syncStopScheduler();
-}
-
-export function resetSyncRuntimeNow() {
-  syncResetRuntime();
-}
-
-export function getSyncRuntimeNow() {
-  return syncGetRuntime();
-}
-
-export function setSyncNotifierNow(fn) {
-  syncSetNotifier(fn);
-}
-
-export function getSyncNotificationsNow(limit = 20) {
-  return syncGetNotificationsState(limit);
-}
-
-export function markSyncNotificationsReadNow(opts = {}) {
-  return syncMarkNotificationsRead(opts);
-}
-
-export function getSyncTopologyNow(opts = {}) {
-  return generateTopologyDoc(opts);
 }

@@ -28,25 +28,6 @@ import { recentCalls, clearRequests, installIcon, setAgentIcon, renameAgent, fil
 import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret, detectLanIp } from "./lan.mjs";
 import { serviceStatus, refreshServiceStatus, controlService, repairService, replaceCfBinaryWithService, checkAutostart, getAutostartStatus, getNamedTunnelGuide } from "./cfservice.mjs";
 import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck, checkDomainConfig, applyEdgeConfig, applyIngressRules, runNetworkDiagnoseNow, runClientEdgeScanNow, savePreferredIpsNow, checkPreferredIpsNow, benchmarkEntriesNow } from "./control.mjs";
-import {
-  getAccountsOverviewNow,
-  connectAccountCredentialsNow,
-  reconnectAccountNow,
-  disconnectAccountNow,
-  discoverAutoFillNow,
-  applyAutoFillNowControl,
-  getSyncStateNow,
-  previewSyncPlanNow,
-  applySyncPlanNow,
-  runSyncNow,
-  saveSyncConfigNow,
-  syncResourceNow,
-  rollbackSyncRunNow,
-  getSyncNotificationsNow,
-  markSyncNotificationsReadNow,
-  getSyncTopologyNow,
-  getSyncHistoryNow,
-} from "./control.mjs";
 import { runEdgeSpeedTest, getEdgeOverview } from "./edge.mjs";
 import { getIngressOverview } from "./ingress.mjs";
 import { getClientEdgeState, getPreferredIpsConfig, getLastBenchmark } from "./client-edge.mjs";
@@ -476,7 +457,7 @@ async function handleApi(req, res, url) {
       install: cfSnapshot(),
       gradio: gradioStatus(),
       lan: getLanStatus(),
-      config: { permanentDomain: cfg.permanentDomain, enforceWhitelist: cfg.enforceWhitelist, tunnelMode: cfg.tunnelMode, modelAliases: cfg.modelAliases || {}, lanProxy: cfg.lanProxy === true, ipAllowlist: cfg.ipAllowlist || [], corsEnabled: cfg.corsEnabled === true, keepAwake: cfg.keepAwake === true, edgeConfig: cfg.edgeConfig, ingressRules: cfg.ingressRules || [], syncConfig: cfg.syncConfig || {} },
+      config: { permanentDomain: cfg.permanentDomain, enforceWhitelist: cfg.enforceWhitelist, tunnelMode: cfg.tunnelMode, modelAliases: cfg.modelAliases || {}, lanProxy: cfg.lanProxy === true, ipAllowlist: cfg.ipAllowlist || [], corsEnabled: cfg.corsEnabled === true, keepAwake: cfg.keepAwake === true, edgeConfig: cfg.edgeConfig, ingressRules: cfg.ingressRules || [] },
       keys: listKeys(),
       concurrency: getConcurrencyStatus(),
       edge: getEdgeOverview(),
@@ -486,8 +467,6 @@ async function handleApi(req, res, url) {
       autostart: getAutostartStatus(),
       tunnelCli: getNamedTunnelGuide(),
       pinggy: getPinggyStatus(),
-      accounts: getAccountsOverviewNow(),
-      sync: getSyncStateNow(),
     });
   }
 
@@ -710,14 +689,6 @@ async function handleApi(req, res, url) {
         corsEnabled: cfg.corsEnabled === true,
         ingressRules: cfg.ingressRules || [],
         preferredIps: cfg.preferredIps || {},
-        syncConfig: {
-          enabled: cfg.syncConfig?.enabled !== false,
-          mode: cfg.syncConfig?.mode === "notify" ? "notify" : "auto",
-          intervalSec: cfg.syncConfig?.intervalSec || 300,
-          autoRefreshPreferred: cfg.syncConfig?.autoRefreshPreferred === true,
-          autofill: cfg.syncConfig?.autofill || { autoFillOnLogin: true, adoptMatching: true },
-          scopes: cfg.syncConfig?.scopes || {},
-        },
       },
       keys: listKeys().map((k) => ({
         name: k.name, enabled: k.enabled, expiresAt: k.expiresAt,
@@ -750,19 +721,6 @@ async function handleApi(req, res, url) {
     if (typeof src.corsEnabled === "boolean") cfg.corsEnabled = src.corsEnabled;
     if (Array.isArray(src.ingressRules)) cfg.ingressRules = src.ingressRules;
     if (src.preferredIps && typeof src.preferredIps === "object") cfg.preferredIps = { ...cfg.preferredIps, ...src.preferredIps };
-    if (src.syncConfig && typeof src.syncConfig === "object" && !Array.isArray(src.syncConfig)) {
-      const cur = cfg.syncConfig || {};
-      const sc = src.syncConfig;
-      cfg.syncConfig = {
-        ...cur,
-        ...(typeof sc.enabled === "boolean" ? { enabled: sc.enabled } : {}),
-        ...(sc.mode === "auto" || sc.mode === "notify" ? { mode: sc.mode } : {}),
-        ...(Number.isFinite(Number(sc.intervalSec)) ? { intervalSec: Number(sc.intervalSec) } : {}),
-        ...(typeof sc.autoRefreshPreferred === "boolean" ? { autoRefreshPreferred: sc.autoRefreshPreferred } : {}),
-        ...(sc.autofill && typeof sc.autofill === "object" ? { autofill: { ...(cur.autofill || {}), ...sc.autofill } } : {}),
-        ...(sc.scopes && typeof sc.scopes === "object" ? { scopes: { ...(cur.scopes || {}), ...sc.scopes } } : {}),
-      };
-    }
     saveConfig(cfg);
     try { ensureKeepAwake(); } catch {}
     return json(res, { ok: true, config: cfg });
@@ -933,133 +891,6 @@ async function handleApi(req, res, url) {
   }
   if (method === "POST" && p === "/api/tunnel/pinggy/stop") {
     return json(res, stopPinggyTunnel());
-  }
-
-  // 账号与自动同步（v3.2.0）— 仅回环访问、同源或显式 X-Portal-Hub 头，响应不缓存
-  if (p.startsWith("/api/accounts") || p.startsWith("/api/sync")) {
-    const host = String(req.headers?.host || "");
-    if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(host)) {
-      res.writeHead(403, { "content-type": "application/json", "cache-control": "no-store" });
-      return res.end(JSON.stringify({ ok: false, error: "forbidden host" }));
-    }
-    if (method !== "GET" && method !== "HEAD") {
-      const origin = String(req.headers?.origin || "");
-      let originOk = false;
-      if (origin) {
-        try { originOk = new URL(origin).host.toLowerCase() === host.toLowerCase(); } catch {}
-      }
-      const hubHeader = String(req.headers?.["x-portal-hub"] || "");
-      if (!originOk && hubHeader !== "1") {
-        res.writeHead(403, { "content-type": "application/json", "cache-control": "no-store" });
-        return res.end(JSON.stringify({ ok: false, error: "forbidden origin (require same-origin or X-Portal-Hub: 1)" }));
-      }
-    }
-    if (typeof res.setHeader === "function") res.setHeader("cache-control", "no-store");
-  }
-
-  if (method === "GET" && p === "/api/accounts") {
-    return json(res, { ok: true, ...getAccountsOverviewNow() });
-  }
-  if (method === "POST" && p === "/api/accounts/connect/credentials") {
-    const body = await readJsonBody(req);
-    const provider = String(body.provider || "");
-    const payload = { provider, label: body.label };
-    if (provider === "cloudflare") {
-      if (body.token) payload.token = body.token;
-    } else if (provider === "clouddns") {
-      if (body.subAuthId) {
-        payload.subAuthId = body.subAuthId;
-        payload.subAuthPassword = body.subAuthPassword;
-      } else {
-        payload.authId = body.authId;
-        payload.authPassword = body.authPassword;
-      }
-    } else if (provider === "dnspod") {
-      if (body.token) payload.token = body.token;
-      else if (body.authId || body.authToken) {
-        payload.authId = body.authId;
-        payload.authToken = body.authToken;
-      }
-    } else if (provider === "aliyun") {
-      payload.accessKeyId = body.accessKeyId;
-      payload.accessKeySecret = body.accessKeySecret;
-    } else if (provider === "digitalocean") {
-      payload.token = body.token;
-    }
-    if (body.accountId) payload.accountId = String(body.accountId);
-    if (body.addNew === true) payload.addNew = true;
-    const r = await connectAccountCredentialsNow(payload);
-    return json(res, r);
-  }
-  const accReconnectMatch = p.match(/^\/api\/accounts\/([^/]+)\/reconnect$/);
-  if (method === "POST" && accReconnectMatch) {
-    return json(res, await reconnectAccountNow(decodeURIComponent(accReconnectMatch[1])));
-  }
-  const accDeleteMatch = p.match(/^\/api\/accounts\/([^/]+)$/);
-  if (method === "DELETE" && accDeleteMatch) {
-    const body = await readJsonBody(req);
-    return json(res, await disconnectAccountNow(decodeURIComponent(accDeleteMatch[1]), {
-      cleanup: body.cleanup === true,
-      cleanupConfirm: body.cleanupConfirm === true,
-    }));
-  }
-  if (method === "GET" && p === "/api/sync/state") {
-    return json(res, { ok: true, ...getSyncStateNow() });
-  }
-  if (method === "POST" && p === "/api/sync/discover") {
-    const body = await readJsonBody(req);
-    return json(res, await discoverAutoFillNow(body || {}));
-  }
-  if (method === "POST" && p === "/api/sync/autofill") {
-    const body = await readJsonBody(req);
-    return json(res, await applyAutoFillNowControl({
-      selection: body.selection,
-      confirmations: Array.isArray(body.confirmations) ? body.confirmations : [],
-      fresh: body.fresh === true,
-    }));
-  }
-  if (method === "POST" && p === "/api/sync/preview") {
-    const body = await readJsonBody(req);
-    return json(res, await previewSyncPlanNow(body || {}));
-  }
-  if (method === "POST" && p === "/api/sync/apply") {
-    const body = await readJsonBody(req);
-    return json(res, await applySyncPlanNow(body.planId, Array.isArray(body.confirmations) ? body.confirmations : [], body || {}));
-  }
-  if (method === "POST" && p === "/api/sync/run") {
-    const body = await readJsonBody(req);
-    return json(res, await runSyncNow({
-      confirmations: Array.isArray(body.confirmations) ? body.confirmations : [],
-      force: true,
-    }));
-  }
-  if (method === "POST" && p === "/api/sync/config") {
-    const body = await readJsonBody(req);
-    return json(res, saveSyncConfigNow(body || {}));
-  }
-  if (method === "GET" && p === "/api/sync/history") {
-    return json(res, { ok: true, history: getSyncHistoryNow(50) });
-  }
-  if (method === "POST" && p === "/api/sync/resource") {
-    const body = await readJsonBody(req);
-    return json(res, await syncResourceNow(body || {}));
-  }
-  if (method === "POST" && p === "/api/sync/rollback") {
-    const body = await readJsonBody(req);
-    const runId = String(body?.runId || "").trim();
-    if (!/^run_[A-Za-z0-9_-]{4,80}$/.test(runId)) return json(res, { ok: false, error: "runId 无效" });
-    return json(res, await rollbackSyncRunNow(runId));
-  }
-  if (method === "GET" && p === "/api/sync/notifications") {
-    return json(res, { ok: true, ...getSyncNotificationsNow(50) });
-  }
-  if (method === "POST" && p === "/api/sync/notifications/read") {
-    const body = await readJsonBody(req);
-    return json(res, { ok: true, ...markSyncNotificationsReadNow({ all: body?.all === true, id: body?.id }) });
-  }
-  if (method === "GET" && p === "/api/sync/topology") {
-    const doc = getSyncTopologyNow();
-    return json(res, { ok: true, markdown: doc.markdown, filename: doc.filename, generatedAt: doc.generatedAt });
   }
 
   res.writeHead(404, { "content-type": "application/json" });
@@ -1475,7 +1306,7 @@ html[data-theme="dark"] .tab.on { background: #2b2b31; box-shadow: 0 3px 10px rg
 .bento-2.wide-left { grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr); }
 
 /* ---------- 快捷状态磁贴 ---------- */
-.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
 .tile {
   display: flex; flex-direction: column; gap: 12px; padding: 16px; min-width: 0;
   border-radius: 22px; border: 1px solid var(--line); background: var(--card);
@@ -1544,61 +1375,8 @@ html[data-theme="dark"] .tab.on { background: #2b2b31; box-shadow: 0 3px 10px rg
 .shortcut-main span { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shortcut > .icon { color: var(--muted); }
 
-/* ---------- 账号与自动同步 ---------- */
-.account-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.account-grid > .hint { grid-column: 1 / -1; }
-.account-card { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 20px; background: var(--fill); border: 1px solid var(--line); min-width: 0; }
-.account-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.account-id { display: flex; align-items: center; gap: 11px; min-width: 0; }
-.account-id > div { min-width: 0; }
-.account-id b { display: block; font-size: 14px; font-weight: 690; line-height: 1.35; word-break: break-word; }
-.account-id span { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
-.account-line { font-size: 12.5px; color: var(--fg-2); line-height: 1.55; word-break: break-all; }
-.account-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: auto; padding-top: 2px; }
-
-.provider-seg { display: flex; flex-wrap: wrap; gap: 4px; padding: 5px; border-radius: 18px; background: var(--fill); border: 1px solid var(--line); margin-bottom: 14px; }
-.provider-seg button { height: 34px; padding: 0 13px; border: 0; border-radius: 12px; background: transparent; color: var(--fg-2); font: inherit; font-size: 12.5px; font-weight: 620; cursor: pointer; transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease; }
-.provider-seg button:hover { color: var(--fg); }
-.provider-seg button.on { background: var(--card); color: var(--orange-text); box-shadow: 0 2px 8px rgba(20, 20, 24, 0.08), inset 0 0 0 1px var(--line); }
-html[data-theme="dark"] .provider-seg button.on { background: #2d2d33; }
-.prov-form { display: flex; flex-direction: column; gap: 10px; }
-.cap-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .note-strip { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 16px; background: var(--fill); border: 1px solid var(--line); font-size: 12.5px; color: var(--fg-2); line-height: 1.6; }
 .note-strip .icon { color: var(--orange-text); margin-top: 2px; }
-
-/* 动态同步盒（自动填充 / 托管资源 / 通知 / 同步历史） */
-.as-box > h4 { margin: 0 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 16px; font-weight: 720; letter-spacing: -0.01em; }
-.as-box .as-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border-radius: 16px; background: var(--fill); border: 1px solid var(--line); font-size: 12.5px; }
-.as-box .as-row + .as-row { margin-top: 8px; }
-.as-box .as-row > div:first-child { flex: 1; min-width: 220px; }
-.as-box .as-row > span { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.as-box .as-row b { font-size: 13px; font-weight: 650; }
-.as-box .as-row .mono { display: block; margin-top: 3px; font-family: var(--mono); font-size: 12px; color: var(--muted); line-height: 1.55; word-break: break-all; }
-.as-box .as-row > span.mono { display: inline-flex; margin-top: 0; }
-.as-box .as-row .acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.as-box .as-row .btn.act { height: 30px; padding: 0 10px; font-size: 12px; background: var(--card); border-color: var(--line-2); color: var(--fg); }
-.as-box .as-row .btn.act.primary { background: linear-gradient(180deg, var(--orange-hi), var(--orange)); border-color: transparent; color: #fff; }
-.as-box .as-row .btn.act.ghost { background: transparent; border-color: transparent; color: var(--fg-2); }
-.as-pill { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: var(--fill); color: var(--fg-2); font-size: 12px; font-weight: 600; white-space: nowrap; }
-.as-pill.ok { background: var(--green-soft); color: var(--green); }
-.as-pill.warn { background: var(--orange-soft); color: var(--orange-text); }
-.as-pill.danger { background: var(--red-soft); color: var(--red); }
-.as-box-title { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.as-box-title .icon { width: 18px; height: 18px; color: var(--orange-text); }
-.as-empty { padding: 14px; border-radius: 16px; background: var(--fill); border: 1px dashed var(--line-2); color: var(--muted); font-size: 12.5px; line-height: 1.6; text-align: center; }
-.as-box .as-row.unread { border-color: color-mix(in srgb, var(--orange) 32%, var(--line)); }
-
-/* 同步规则 */
-.rule-group { padding: 14px 0; border-top: 1px solid var(--line); }
-.rule-group:first-child { border-top: 0; padding-top: 0; }
-.rule-group:last-child { padding-bottom: 0; }
-.rule-title { margin-bottom: 10px; font-size: 13px; font-weight: 680; color: var(--fg); }
-.check-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.check-tile { display: flex; align-items: flex-start; gap: 9px; padding: 11px 12px; border-radius: 14px; background: var(--fill); border: 1px solid var(--line); cursor: pointer; transition: border-color 150ms ease, background 150ms ease; }
-.check-tile:hover { border-color: var(--line-2); }
-.check-tile input { width: 16px; height: 16px; margin: 2px 0 0; flex: none; accent-color: var(--orange); }
-.check-tile b { display: block; font-size: 12.5px; font-weight: 650; }
-.check-tile span { display: block; margin-top: 1px; font-size: 12px; color: var(--muted); line-height: 1.45; }
 .check-line { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--fg-2); cursor: pointer; }
 .check-line > input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--orange); flex: none; }
 
@@ -1799,7 +1577,7 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bento-2, .bento-2.wide-left { grid-template-columns: 1fr; }
   .shortcut-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .account-grid, .lan-grid { grid-template-columns: 1fr; }
+  .lan-grid { grid-template-columns: 1fr; }
   .stats-5, .stats-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .conc-item { grid-template-columns: minmax(90px, 1fr) minmax(120px, 1.2fr) minmax(80px, 1fr) 48px; }
   .conc-item .conc-path { display: none; }
@@ -1818,7 +1596,6 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
   .tab { height: 36px; padding: 0 12px; font-size: 12.5px; }
   .endpoint-line { align-items: stretch; }
   .action-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .check-grid { grid-template-columns: 1fr; }
   .stats-5, .stats-6, .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stat b { font-size: 20px; }
   .filter-input, .filter-input.wide { flex: 1 1 140px; }
@@ -1945,8 +1722,6 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
   <div class="tabs-wrap">
     <nav class="tabs" id="panel-tabs" role="tablist" aria-label="本地面板分区">
       <button class="tab on" type="button" role="tab" aria-selected="true" data-tab="overview"><svg class="icon"><use href="#i-grid"/></svg>概览</button>
-      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="sync"><svg class="icon"><use href="#i-sync"/></svg>账号与同步<span class="count" id="tab-sync-count" hidden></span></button>
-      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="activity"><svg class="icon"><use href="#i-bell"/></svg>通知与历史<span class="count" id="tab-activity-count" hidden></span></button>
       <button class="tab" type="button" role="tab" aria-selected="false" data-tab="keys"><svg class="icon"><use href="#i-key"/></svg>密钥<span class="count" id="tab-keys-count" hidden></span></button>
       <button class="tab" type="button" role="tab" aria-selected="false" data-tab="models"><svg class="icon"><use href="#i-chip"/></svg>模型<span class="count" id="tab-models-count" hidden></span></button>
       <button class="tab" type="button" role="tab" aria-selected="false" data-tab="lan"><svg class="icon"><use href="#i-wifi"/></svg>局域网</button>
@@ -1970,10 +1745,6 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
         <button class="tile" type="button" data-goto="overview" data-scroll="automation-card">
           <div class="tile-top"><span class="orb purple"><svg class="icon lg"><use href="#i-moon"/></svg></span><span class="pill sm" id="tile-awake-pill">检测中…</span></div>
           <div><div class="tile-title">防休眠保活</div><div class="tile-sub" id="tile-awake-sub">读取保活状态…</div></div>
-        </button>
-        <button class="tile" type="button" data-goto="sync">
-          <div class="tile-top"><span class="orb green"><svg class="icon lg"><use href="#i-sync"/></svg></span><span class="pill sm" id="tile-sync-pill">读取中…</span></div>
-          <div><div class="tile-title">账号与自动同步</div><div class="tile-sub" id="tile-sync-sub">读取同步状态…</div></div>
         </button>
       </div>
 
@@ -2002,7 +1773,7 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
               <button class="btn primary" id="pd-save" type="button"><svg class="icon"><use href="#i-check"/></svg>启用永久隧道</button>
               <button class="btn outline" id="pd-clear" type="button">改用临时隧道</button>
             </div>
-            <p class="hint">域名需已在 Cloudflare Zero Trust 中指向命名隧道；修改后会自动同步 DNS 解析。</p>
+            <p class="hint">域名需已在 Cloudflare Zero Trust 中指向命名隧道。</p>
           </div>
           <div class="subpanel">
             <div class="subpanel-title">当前隧道详情</div>
@@ -2114,182 +1885,6 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
           </button>
         </div>
       </section>
-    </div>
-
-    <!-- ============ 账号与同步 ============ -->
-    <div class="panel" data-panel="sync" role="tabpanel" hidden>
-      <div id="accounts-sync-card">
-        <section class="card">
-          <div class="card-head">
-            <div class="card-title-wrap">
-              <span class="card-icon green"><svg class="icon lg"><use href="#i-shield"/></svg></span>
-              <div>
-                <h2 class="card-title" id="h-accounts-sync">账号与自动同步 <span class="tag" id="as-status-tag">未连接</span></h2>
-                <div class="card-sub">登录 Cloudflare 与 ClouDNS 后自动填充域名、隧道与优选 IP，并持续同步 DNS 解析；<b>登录凭据只保存在本机 ~/.config/magpie/portal-hub-accounts.json（0600），不上传云端、不保存云端配置备份。</b></div>
-              </div>
-            </div>
-            <div class="card-actions">
-              <button class="btn outline sm" type="button" id="as-topology"><svg class="icon sm"><use href="#i-file"/></svg>导出拓扑 / 排障文档</button>
-            </div>
-          </div>
-          <div class="row" style="margin-bottom:10px">
-            <button class="btn tonal sm" type="button" id="as-discover"><svg class="icon sm"><use href="#i-wand"/></svg>预览自动填充</button>
-            <button class="btn primary sm" type="button" id="as-run"><svg class="icon sm"><use href="#i-sync"/></svg>立即同步</button>
-          </div>
-          <div class="hint" id="as-sync-meta">尚未同步</div>
-        </section>
-
-        <section class="card">
-          <div class="card-head">
-            <div class="card-title-wrap">
-              <span class="card-icon blue"><svg class="icon lg"><use href="#i-link"/></svg></span>
-              <div>
-                <h3 class="card-title">已连接账号与登录</h3>
-                <div class="card-sub">连接后只读发现 zone、隧道与 DNS 记录并自动填充本机配置；凭据只保存在本机。</div>
-              </div>
-            </div>
-            <label class="check-line"><input type="checkbox" id="as-add-new">连接时追加为新账号（不覆盖同服务商已有账号，支持多账号 / 多 zone 绑定）</label>
-          </div>
-          <div id="as-accounts" class="account-grid" style="margin-bottom:14px"><div class="hint">尚未登录任何账号。登录后自动读取 zone、隧道与 DNS 记录并填充本机配置（凭据只保存在本机）。</div></div>
-
-          <div class="provider-seg" role="tablist" aria-label="选择服务商">
-            <button type="button" class="on" data-provider-target="cloudflare">Cloudflare</button>
-            <button type="button" data-provider-target="clouddns">ClouDNS</button>
-            <button type="button" data-provider-target="dnspod">DNSPod</button>
-            <button type="button" data-provider-target="aliyun">阿里云 DNS</button>
-            <button type="button" data-provider-target="digitalocean">DigitalOcean</button>
-          </div>
-
-          <div class="prov-form" data-provider-form="cloudflare">
-            <span class="field-label">登录 Cloudflare（最小权限 API Token）</span>
-            <div class="row" style="align-items:stretch">
-              <input class="input mono grow" id="as-cf-token" type="password" placeholder="粘贴最小权限 API Token" aria-label="Cloudflare API Token" autocomplete="off">
-              <button class="btn primary" type="button" id="as-cf-save">连接 Cloudflare</button>
-            </div>
-            <div class="cap-row">
-              <span class="pill blue sm">Zone:Read</span>
-              <span class="pill blue sm">DNS:Edit</span>
-              <span class="pill blue sm">Cloudflare Tunnel:Edit</span>
-              <span class="pill blue sm">SSL and Certificates:Edit</span>
-            </div>
-            <p class="hint">权限：Zone:Read、DNS:Edit、Cloudflare Tunnel:Edit、SSL and Certificates:Edit（启用优选时）。凭据仅提交到本机 127.0.0.1 面板，不会经过 Magpie 页面或上传云端。</p>
-          </div>
-
-          <div class="prov-form" data-provider-form="clouddns" hidden>
-            <span class="field-label">登录 ClouDNS（主账号 / 子账号 API 凭据）</span>
-            <div class="row" style="align-items:stretch">
-              <select class="input" id="as-cd-type" aria-label="ClouDNS 凭据类型" style="width:auto"><option value="main">主账号</option><option value="sub">子账号</option></select>
-              <input class="input mono grow" id="as-cd-id" type="password" placeholder="auth-id / sub-auth-id" aria-label="ClouDNS auth-id" autocomplete="off">
-              <input class="input grow" id="as-cd-pass" type="password" placeholder="API 密码" aria-label="ClouDNS API 密码" autocomplete="off">
-              <button class="btn primary" type="button" id="as-cd-save">连接 ClouDNS</button>
-            </div>
-            <p class="hint">凭据仅提交到本机 127.0.0.1 面板，不会经过 Magpie 页面或上传云端。</p>
-          </div>
-
-          <div class="prov-form" data-provider-form="dnspod" hidden>
-            <span class="field-label">登录 DNSPod（API Token，格式 ID,Token）</span>
-            <div class="row" style="align-items:stretch">
-              <input class="input mono grow" id="as-dp-token" type="password" placeholder="API Token（ID,Token）" aria-label="DNSPod API Token" autocomplete="off">
-              <button class="btn primary" type="button" id="as-dp-save">连接 DNSPod</button>
-            </div>
-            <p class="hint">DNSPod 免费版最低 TTL 600 秒（同步时自动钳制）；凭据仅保存在本机配置文件。</p>
-          </div>
-
-          <div class="prov-form" data-provider-form="aliyun" hidden>
-            <span class="field-label">登录阿里云 DNS（RAM AccessKey）</span>
-            <div class="row" style="align-items:stretch">
-              <input class="input mono grow" id="as-ali-id" type="password" placeholder="AccessKey ID" aria-label="阿里云 AccessKey ID" autocomplete="off">
-              <input class="input grow" id="as-ali-secret" type="password" placeholder="AccessKey Secret" aria-label="阿里云 AccessKey Secret" autocomplete="off">
-              <button class="btn primary" type="button" id="as-ali-save">连接阿里云 DNS</button>
-            </div>
-            <p class="hint">需要云解析 DNS 读写权限（最低 TTL 600 秒）；凭据仅保存在本机配置文件。</p>
-          </div>
-
-          <div class="prov-form" data-provider-form="digitalocean" hidden>
-            <span class="field-label">登录 DigitalOcean DNS（Personal Access Token）</span>
-            <div class="row" style="align-items:stretch">
-              <input class="input mono grow" id="as-do-token" type="password" placeholder="Personal Access Token" aria-label="DigitalOcean Token" autocomplete="off">
-              <button class="btn primary" type="button" id="as-do-save">连接 DigitalOcean</button>
-            </div>
-            <p class="hint">需要 read/write 权限；最低 TTL 30 秒；凭据仅保存在本机配置文件。</p>
-          </div>
-        </section>
-
-        <section class="card as-box" id="as-autofill-box" hidden></section>
-        <section class="card as-box" id="as-resources" hidden></section>
-
-        <section class="card">
-          <div class="card-head">
-            <div class="card-title-wrap">
-              <span class="card-icon purple"><svg class="icon lg"><use href="#i-sliders"/></svg></span>
-              <div>
-                <h3 class="card-title">同步规则</h3>
-                <div class="card-sub">定义巡检节奏、同步范围、自动填充、同步窗口与写入限速。</div>
-              </div>
-            </div>
-            <div class="card-actions">
-              <button class="btn primary sm" type="button" id="as-save-rules"><svg class="icon sm"><use href="#i-check"/></svg>保存同步设置</button>
-            </div>
-          </div>
-          <div class="grid-2">
-            <div class="subpanel">
-              <div class="subpanel-title">基础策略</div>
-              <div class="sw-list">
-                <div class="sw-row">
-                  <div class="sw-row-info"><b>自动同步总开关</b><span class="desc">本机配置变更后自动写入远端 DNS / SaaS。</span></div>
-                  <label class="switch" title="自动同步总开关"><input type="checkbox" id="as-enabled" aria-label="自动同步总开关"><span class="track"><span class="thumb"></span></span></label>
-                </div>
-                <div class="sw-row">
-                  <div class="sw-row-info"><b>仅提示模式（不自动写入）</b><span class="desc">发现差异只通知，不自动写入远端。</span></div>
-                  <label class="switch" title="仅提示模式"><input type="checkbox" id="as-notify-mode" aria-label="仅提示模式"><span class="track"><span class="thumb"></span></span></label>
-                </div>
-                <div class="sw-row">
-                  <div class="sw-row-info"><b>巡检发现更优 IP 自动刷新</b><span class="desc">延迟明显优于基线时自动刷新优选 IP 并同步。</span></div>
-                  <label class="switch" title="自动刷新更优 IP"><input type="checkbox" id="as-auto-refresh" aria-label="自动刷新更优 IP"><span class="track"><span class="thumb"></span></span></label>
-                </div>
-                <div class="sw-row">
-                  <div class="sw-row-info"><b>巡检间隔</b></div>
-                  <select class="input sm" id="as-interval" aria-label="巡检间隔" style="width:auto">
-                    <option value="60">1 分钟</option>
-                    <option value="300">5 分钟</option>
-                    <option value="900">15 分钟</option>
-                    <option value="1800">30 分钟</option>
-                    <option value="3600">60 分钟</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-            <div class="subpanel">
-              <div class="subpanel-title">同步范围与自动填充</div>
-              <div class="check-grid">
-                <label class="check-tile"><input type="checkbox" id="as-scope-primary"><div><b>主域名解析</b><span>主域名指向当前 Cloudflare 隧道</span></div></label>
-                <label class="check-tile"><input type="checkbox" id="as-scope-ingress"><div><b>多入口 ingress</b><span>显式 ingress 主机名 CNAME</span></div></label>
-                <label class="check-tile"><input type="checkbox" id="as-scope-saas"><div><b>Cloudflare for SaaS</b><span>回退源与自定义主机名证书</span></div></label>
-                <label class="check-tile"><input type="checkbox" id="as-scope-ip"><div><b>优选 IP → DNS</b><span>A 集合严格替换（TTL 60，先加后删）</span></div></label>
-                <label class="check-tile"><input type="checkbox" id="as-af-login"><div><b>登录后自动发现并填充</b><span>连接账号后只读发现可填充项</span></div></label>
-                <label class="check-tile"><input type="checkbox" id="as-af-adopt"><div><b>匹配记录自动标记为 Hub 托管</b><span>与期望一致的记录自动托管</span></div></label>
-              </div>
-            </div>
-          </div>
-          <div class="subpanel" style="margin-top:14px">
-            <div class="subpanel-title">同步窗口与写入限速</div>
-            <div class="row" style="gap:12px 18px">
-              <label class="check-line"><input type="checkbox" id="as-window-enabled">启用同步窗口</label>
-              <label class="check-line">开始 <input class="input sm mono" id="as-window-start" type="time" value="00:00" aria-label="同步窗口开始时间" style="width:auto"></label>
-              <label class="check-line">结束 <input class="input sm mono" id="as-window-end" type="time" value="23:59" aria-label="同步窗口结束时间" style="width:auto"></label>
-              <label class="check-line">写入限速间隔 <input class="input sm mono" id="as-write-gap" type="number" min="0" max="5000" step="10" value="60" aria-label="写入限速间隔（毫秒）" style="width:92px;margin:0 4px"> ms</label>
-            </div>
-          </div>
-        </section>
-      </div>
-    </div>
-
-    <!-- ============ 通知与历史 ============ -->
-    <div class="panel" data-panel="activity" role="tabpanel" hidden>
-      <div id="sync-activity-card">
-        <section class="card as-box" id="as-notifications"><div class="as-empty">加载通知中…</div></section>
-        <section class="card as-box" id="as-history"><div class="as-empty">加载同步历史中…</div></section>
-      </div>
     </div>
 
     <!-- ============ 固定密钥 ============ -->
@@ -2875,17 +2470,6 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
       if (!scrollTarget) window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
-    const prov = target.closest("[data-provider-target]");
-    if (prov) {
-      const key = prov.getAttribute("data-provider-target");
-      Array.prototype.forEach.call(document.querySelectorAll("[data-provider-target]"), function (b) {
-        b.classList.toggle("on", b === prov);
-      });
-      Array.prototype.forEach.call(document.querySelectorAll("[data-provider-form]"), function (f) {
-        f.hidden = f.getAttribute("data-provider-form") !== key;
-      });
-      return;
-    }
     const dismiss = target.closest("[data-dismiss]");
     if (dismiss) {
       const box = $(dismiss.getAttribute("data-dismiss"));
@@ -3350,211 +2934,6 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
     }
   }
 
-  function renderAccountsSync(s) {
-    s = s || {};
-    const acc = s.accounts || {};
-    const sync = s.sync || {};
-    const cfg = sync.config || {};
-    const tag = $("as-status-tag");
-    const statusMap = {
-      synced: ["已同步", "ok"],
-      pending: ["待同步", "warn"],
-      syncing: ["同步中", "warn"],
-      discovering: ["发现中", "warn"],
-      drift: ["发现漂移", "warn"],
-      conflict: ["需确认接管", "warn"],
-      waiting: ["等待证书", "warn"],
-      propagating: ["等待解析生效", "warn"],
-      auth_expired: ["登录失效", "danger"],
-      error: ["同步失败", "danger"],
-      paused: ["自动同步已关闭", ""],
-      unlinked: ["未连接", ""],
-    };
-    const stMeta = statusMap[sync.status] || [sync.status || "未连接", ""];
-    if (tag) {
-      tag.textContent = stMeta[0];
-      tag.className = "tag" + (stMeta[1] ? " " + stMeta[1] : "");
-    }
-    const metaEl = $("as-sync-meta");
-    if (metaEl) {
-      const parts = [];
-      parts.push("状态：" + (sync.headline || stMeta[0]));
-      if (sync.lastSyncAt) parts.push("上次同步 " + new Date(sync.lastSyncAt).toLocaleString());
-      if (sync.nextCheckAt) parts.push("下次巡检 " + new Date(sync.nextCheckAt).toLocaleTimeString());
-      if (sync.resources && sync.resources.length) parts.push("资源 " + sync.resources.length + " 项");
-      if (sync.lastError) parts.push("错误：" + sync.lastError);
-      metaEl.textContent = parts.join(" · ");
-    }
-    const accCount = Array.isArray(acc.accounts) ? acc.accounts.length : 0;
-    const resCount = Array.isArray(sync.resources) ? sync.resources.length : 0;
-    const tileSyncPill = $("tile-sync-pill");
-    if (tileSyncPill) {
-      tileSyncPill.className = "pill sm" + (stMeta[1] ? " " + stMeta[1] : "");
-      tileSyncPill.textContent = stMeta[0];
-    }
-    const tileSyncSub = $("tile-sync-sub");
-    if (tileSyncSub) tileSyncSub.textContent = (accCount || resCount) ? (accCount + " 个账号 · " + resCount + " 项托管资源") : "未连接账号，登录后自动同步";
-    const tabSyncCount = $("tab-sync-count");
-    if (tabSyncCount) {
-      const cn = resCount || accCount;
-      tabSyncCount.textContent = cn ? String(cn) : "";
-      tabSyncCount.hidden = !cn;
-    }
-    const accBox = $("as-accounts");
-    if (accBox) {
-      const list = Array.isArray(acc.accounts) ? acc.accounts : [];
-      if (!list.length) {
-        accBox.innerHTML = '<div class="hint">尚未登录任何账号。登录后自动读取 zone、隧道与 DNS 记录并填充本机配置（凭据只保存在本机）。</div>';
-      } else {
-        accBox.innerHTML = list.map(function (a) {
-          const statusText = a.status === "connected" ? "已连接" : (a.status === "expired" ? "登录已失效" : "异常");
-          const cls = a.status === "connected" ? "ok" : "danger";
-          const zones = (a.zones || []).map(function (z) { return z.name; }).join(" / ") || "无 zone";
-          const name = a.provider === "cloudflare" ? "Cloudflare" : (a.provider === "clouddns" ? "ClouDNS" : (a.provider === "dnspod" ? "DNSPod" : (a.provider === "aliyun" ? "阿里云 DNS" : a.provider)));
-          const provCls = a.provider === "cloudflare" ? "orange" : (a.provider === "clouddns" ? "blue" : (a.provider === "dnspod" ? "green" : (a.provider === "aliyun" ? "purple" : "blue")));
-          const iconId = a.provider === "cloudflare" ? "i-cloud" : "i-globe";
-          const safeName = a.provider === "digitalocean" ? "DigitalOcean" : (name || a.provider || "账号");
-          return '<div class="account-card">' +
-            '<div class="account-head"><div class="account-id"><span class="orb ' + provCls + '"><svg class="icon lg"><use href="#' + iconId + '"/></svg></span>' +
-            '<div><b>' + esc(safeName) + ' · ' + esc(a.label || "") + '</b><span>' + esc(a.authType || "API") + ' · zone：' + esc(zones) + '</span></div></div>' +
-            '<span class="pill ' + cls + ' sm"><i class="dot"></i>' + statusText + '</span></div>' +
-            '<div class="account-line">校验：' + esc(a.lastVerifiedAt ? new Date(a.lastVerifiedAt).toLocaleString() : "—") + (a.error ? ' · ' + esc(a.error) : "") + '</div>' +
-            '<div class="account-actions">' +
-            '<button class="btn outline sm" type="button" data-as-acc-reconnect="' + esc(a.id) + '">重新登录</button>' +
-            '<button class="btn ghost sm" type="button" data-as-acc-disconnect="' + esc(a.id) + '">断开</button>' +
-            '</div></div>';
-        }).join("");
-      }
-    }
-    const afBox = $("as-autofill-box");
-    if (afBox) {
-      const af = sync.autofill || {};
-      const items = Array.isArray(af.items) ? af.items : [];
-      if (af.hasSuggestion || items.length) {
-        let html = '<h4>发现可自动填充的配置（只读发现，确认后写入本机）</h4>';
-        if (items.length) {
-          html += items.map(function (it) {
-            const local = Array.isArray(it.local) ? (it.local.join(", ") || "未配置") : (it.local || "未配置");
-            const disc = Array.isArray(it.discovered) ? (it.discovered.join(", ") || "未发现") : (it.discovered || "未发现");
-            const st = it.status === "same" ? "一致" : it.status === "new" ? "可填充" : it.status === "diff" ? "与本机不同" : "仅本机";
-            return '<div class="as-row"><span>' + esc(it.label || it.field) + ' <span class="as-pill ' + (it.status === "same" ? "ok" : "warn") + '">' + st + '</span></span>' +
-              '<span class="mono">本机：' + esc(local) + ' → 发现：' + esc(disc) + '</span></div>';
-          }).join("");
-        }
-        html += '<div class="line" style="margin-top:8px"><button class="btn act primary" type="button" id="as-apply-autofill">填充本机配置并同步</button></div>';
-        afBox.innerHTML = html;
-        afBox.hidden = false;
-      } else {
-        afBox.hidden = true;
-        afBox.innerHTML = "";
-      }
-    }
-    const resBox = $("as-resources");
-    if (resBox) {
-      const list = Array.isArray(sync.resources) ? sync.resources : [];
-      if (!list.length) {
-        resBox.hidden = true;
-        resBox.innerHTML = "";
-      } else {
-        let html = '<h4>托管资源与解析同步（' + list.length + ' 项）</h4>';
-        html += list.map(function (r) {
-          const cls = r.status === "synced" ? "ok" : (r.status === "conflict" || r.status === "drift" || r.status === "pending" || r.status === "waiting" ? "warn" : "danger");
-          const btn = (r.status === "conflict" || r.status === "drift" || r.status === "pending")
-            ? '<button class="btn act" type="button" data-as-sync-key="' + esc(r.key) + '">修复 / 确认</button>'
-            : (r.managed ? '<button class="btn act" type="button" data-as-release-key="' + esc(r.key) + '">释放</button>' : '');
-          return '<div class="as-row"><div><b>' + esc(r.name || "") + '</b> <span class="as-pill ' + cls + '">' + esc(r.statusText || r.status || "") + '</span>' +
-            '<div class="mono">期望：' + esc(r.desired || "—") + ' · 实际：' + esc(r.actual || "—") + (r.message ? ' · ' + esc(r.message) : '') + '</div></div>' +
-            '<div class="acts">' +
-            '<select class="input sm" data-as-policy-key="' + esc(r.key) + '" aria-label="资源同步策略" style="width:auto">' +
-            '<option value="auto"' + ((r.policy || "auto") === "auto" ? " selected" : "") + '>自动</option>' +
-            '<option value="notify"' + (r.policy === "notify" ? " selected" : "") + '>仅提示</option>' +
-            '<option value="manual"' + (r.policy === "manual" ? " selected" : "") + '>暂停自动</option>' +
-            '</select>' + btn + '</div></div>';
-        }).join("");
-        resBox.innerHTML = html;
-        resBox.hidden = false;
-      }
-    }
-    const nf = sync.notifications || {};
-    const notifItems = Array.isArray(nf.items) ? nf.items : [];
-    const notifUnread = Number(nf.unread) || 0;
-    const tabActivityCount = $("tab-activity-count");
-    if (tabActivityCount) {
-      tabActivityCount.textContent = notifUnread > 0 ? String(notifUnread) : "";
-      tabActivityCount.hidden = !(notifUnread > 0);
-    }
-    const notifBox = $("as-notifications");
-    if (notifBox) {
-      let html = '<h4><span class="as-box-title"><svg class="icon"><use href="#i-bell"/></svg>通知' +
-        (notifItems.length ? ' <span class="as-pill ' + (notifUnread > 0 ? "warn" : "ok") + '">' + (notifUnread > 0 ? notifUnread + " 条未读" : "全部已读") + '</span>' : '') +
-        '</span>' +
-        (notifUnread > 0 ? '<button class="btn act" type="button" id="as-notify-read-all">全部标为已读</button>' : '') + '</h4>';
-      if (!notifItems.length) {
-        html += '<div class="as-empty">暂无通知。账号连接、DNS 同步或优选巡检出现异常时会在这里提醒。</div>';
-      } else {
-        html += notifItems.slice(0, 8).map(function (n) {
-          const lv = n.level === "error" ? "danger" : (n.level === "warn" ? "warn" : "ok");
-          return '<div class="as-row' + (n.read ? "" : " unread") + '"><div><b>' + esc(n.title || "") + '</b> <span class="as-pill ' + lv + '">' + (n.read ? "已读" : "未读") + '</span>' +
-            '<div class="mono">' + esc(n.message || "") + (n.at ? ' · ' + esc(new Date(n.at).toLocaleString()) : '') + '</div></div>' +
-            (n.read ? '' : '<div class="acts"><button class="btn act" type="button" data-as-notify-read="' + esc(n.id) + '">标为已读</button></div>') +
-            '</div>';
-        }).join("");
-      }
-      notifBox.innerHTML = html;
-      notifBox.hidden = false;
-    }
-    const histBox = $("as-history");
-    if (histBox) {
-      const list = Array.isArray(sync.history) ? sync.history : [];
-      const shown = list.slice(0, 8);
-      let html = '<h4><span class="as-box-title"><svg class="icon"><use href="#i-clock"/></svg>同步历史' +
-        (list.length ? ' <span class="as-pill">' + (list.length > shown.length ? '最近 ' + shown.length + ' 次 / 共 ' + list.length + ' 次' : '最近 ' + shown.length + ' 次') + '</span>' : '') +
-        '</span></h4>';
-      if (!shown.length) {
-        html += '<div class="as-empty">暂无同步历史。连接 DNS 账号并执行同步后，记录会显示在这里。</div>';
-      } else {
-        html += shown.map(function (h) {
-          const st = h.status === "synced" ? "ok" : (h.status === "conflict" || h.status === "waiting" || h.status === "blocked" ? "warn" : "danger");
-          let btn = "";
-          if (h.rolledBackAt) btn = '<span class="as-pill">已回滚</span>';
-          else if (h.rollbackable && /^run_/.test(h.id || "")) btn = '<button class="btn act" type="button" data-as-rollback="' + esc(h.id) + '">回滚</button>';
-          else if (h.rollbackReason) btn = '<span class="as-pill" title="' + esc(h.rollbackReason) + '">不可回滚</span>';
-          return '<div class="as-row"><div><b>' + esc(new Date(h.at || h.startedAt || Date.now()).toLocaleString()) + '</b> ' +
-            '<span class="as-pill ' + st + '">' + esc(h.status || "") + '</span>' +
-            '<div class="mono">' + esc(h.trigger || "") + (h.message ? ' · ' + esc(h.message) : '') + (h.rollbackOf ? ' · 回滚自 ' + esc(h.rollbackOf) : '') + '</div></div>' +
-            '<div class="acts">' + btn + '</div></div>';
-        }).join("");
-      }
-      histBox.innerHTML = html;
-      histBox.hidden = false;
-    }
-    const setChk = function (id, val) {
-      const el = $(id);
-      if (el && document.activeElement !== el) el.checked = !!val;
-    };
-    setChk("as-enabled", cfg.enabled !== false);
-    setChk("as-notify-mode", cfg.mode === "notify");
-    setChk("as-auto-refresh", cfg.autoRefreshPreferred === true);
-    const intervalEl = $("as-interval");
-    if (intervalEl && document.activeElement !== intervalEl) intervalEl.value = String(cfg.intervalSec || 300);
-    const scopes = cfg.scopes || {};
-    setChk("as-scope-primary", scopes.primaryDns !== false);
-    setChk("as-scope-ingress", scopes.ingressDns !== false);
-    setChk("as-scope-saas", scopes.saasPreferred !== false);
-    setChk("as-scope-ip", scopes.syncPreferredIps !== false);
-    const afCfg = cfg.autofill || {};
-    setChk("as-af-login", afCfg.autoFillOnLogin !== false);
-    setChk("as-af-adopt", afCfg.adoptMatching !== false);
-    const winCfg = cfg.window || {};
-    setChk("as-window-enabled", winCfg.enabled === true);
-    const wsEl = $("as-window-start");
-    if (wsEl && document.activeElement !== wsEl) wsEl.value = winCfg.start || "00:00";
-    const weEl = $("as-window-end");
-    if (weEl && document.activeElement !== weEl) weEl.value = winCfg.end || "23:59";
-    const wgEl = $("as-write-gap");
-    if (wgEl && document.activeElement !== wgEl) wgEl.value = String(Number.isFinite(Number(cfg.writeGapMs)) ? Number(cfg.writeGapMs) : 60);
-  }
-
   function renderRobustness(autostart, cli, pinggy) {
     autostart = autostart || {};
     cli = cli || {};
@@ -3758,7 +3137,6 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
     renderIngress(s.ingress, s.config && s.config.ingressRules);
     renderDiagnose(s.diagnose);
     renderClientEdge(s.clientEdge);
-    renderAccountsSync(s);
     renderRobustness(s.autostart, s.tunnelCli, s.pinggy);
     renderConcurrency(s.concurrency);
     if (callUrl) qr($("t-qr"), callUrl);
@@ -4432,259 +3810,6 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
       await refresh();
     };
   }
-  const asCfSave = $("as-cf-save");
-  if (asCfSave) asCfSave.onclick = async function () {
-    const token = (($("as-cf-token") && $("as-cf-token").value) || "").trim();
-    if (!token) { toast("请粘贴 Cloudflare API Token"); return; }
-    asCfSave.disabled = true;
-    toast("正在校验 Cloudflare 凭据…");
-    try {
-      const addNew = !!($("as-add-new") && $("as-add-new").checked);
-      const r = await post("/api/accounts/connect/credentials", { provider: "cloudflare", token: token, addNew: addNew });
-      if ($("as-cf-token")) $("as-cf-token").value = "";
-      toast(r.ok ? "Cloudflare 已连接（凭据仅保存在本机）" : (r.error || "连接失败"));
-      await refresh();
-    } catch (e) { toast("连接失败：" + String((e && e.message) || e)); }
-    finally { asCfSave.disabled = false; }
-  };
-  const asCdSave = $("as-cd-save");
-  if (asCdSave) asCdSave.onclick = async function () {
-    const type = ($("as-cd-type") && $("as-cd-type").value) || "main";
-    const id = (($("as-cd-id") && $("as-cd-id").value) || "").trim();
-    const pass = (($("as-cd-pass") && $("as-cd-pass").value) || "").trim();
-    if (!id || !pass) { toast("请填写 ClouDNS auth-id 与 API 密码"); return; }
-    asCdSave.disabled = true;
-    toast("正在校验 ClouDNS 凭据…");
-    try {
-      const payload = { provider: "clouddns", addNew: !!($("as-add-new") && $("as-add-new").checked) };
-      if (type === "sub") { payload.subAuthId = id; payload.subAuthPassword = pass; }
-      else { payload.authId = id; payload.authPassword = pass; }
-      const r = await post("/api/accounts/connect/credentials", payload);
-      if ($("as-cd-id")) $("as-cd-id").value = "";
-      if ($("as-cd-pass")) $("as-cd-pass").value = "";
-      toast(r.ok ? "ClouDNS 已连接（凭据仅保存在本机）" : (r.error || "连接失败"));
-      await refresh();
-    } catch (e) { toast("连接失败：" + String((e && e.message) || e)); }
-    finally { asCdSave.disabled = false; }
-  };
-  const asDpSave = $("as-dp-save");
-  if (asDpSave) asDpSave.onclick = async function () {
-    const token = (($("as-dp-token") && $("as-dp-token").value) || "").trim();
-    if (!token) { toast("请粘贴 DNSPod API Token（ID,Token）"); return; }
-    asDpSave.disabled = true;
-    toast("正在校验 DNSPod 凭据…");
-    try {
-      const r = await post("/api/accounts/connect/credentials", { provider: "dnspod", token: token, addNew: !!($("as-add-new") && $("as-add-new").checked) });
-      if ($("as-dp-token")) $("as-dp-token").value = "";
-      toast(r.ok ? "DNSPod 已连接（凭据仅保存在本机）" : (r.error || "连接失败"));
-      await refresh();
-    } catch (e) { toast("连接失败：" + String((e && e.message) || e)); }
-    finally { asDpSave.disabled = false; }
-  };
-  const asAliSave = $("as-ali-save");
-  if (asAliSave) asAliSave.onclick = async function () {
-    const accessKeyId = (($("as-ali-id") && $("as-ali-id").value) || "").trim();
-    const accessKeySecret = (($("as-ali-secret") && $("as-ali-secret").value) || "").trim();
-    if (!accessKeyId || !accessKeySecret) { toast("请填写阿里云 AccessKey ID 与 Secret"); return; }
-    asAliSave.disabled = true;
-    toast("正在校验阿里云 DNS 凭据…");
-    try {
-      const r = await post("/api/accounts/connect/credentials", { provider: "aliyun", accessKeyId: accessKeyId, accessKeySecret: accessKeySecret, addNew: !!($("as-add-new") && $("as-add-new").checked) });
-      if ($("as-ali-id")) $("as-ali-id").value = "";
-      if ($("as-ali-secret")) $("as-ali-secret").value = "";
-      toast(r.ok ? "阿里云 DNS 已连接（凭据仅保存在本机）" : (r.error || "连接失败"));
-      await refresh();
-    } catch (e) { toast("连接失败：" + String((e && e.message) || e)); }
-    finally { asAliSave.disabled = false; }
-  };
-  const asDoSave = $("as-do-save");
-  if (asDoSave) asDoSave.onclick = async function () {
-    const token = (($("as-do-token") && $("as-do-token").value) || "").trim();
-    if (!token) { toast("请粘贴 DigitalOcean Personal Access Token"); return; }
-    asDoSave.disabled = true;
-    toast("正在校验 DigitalOcean 凭据…");
-    try {
-      const r = await post("/api/accounts/connect/credentials", { provider: "digitalocean", token: token, addNew: !!($("as-add-new") && $("as-add-new").checked) });
-      if ($("as-do-token")) $("as-do-token").value = "";
-      toast(r.ok ? "DigitalOcean 已连接（凭据仅保存在本机）" : (r.error || "连接失败"));
-      await refresh();
-    } catch (e) { toast("连接失败：" + String((e && e.message) || e)); }
-    finally { asDoSave.disabled = false; }
-  };
-  const asTopology = $("as-topology");
-  if (asTopology) asTopology.onclick = async function () {
-    asTopology.disabled = true;
-    try {
-      const res = await fetch("/api/sync/topology", { headers: { "x-portal-hub": "1" }, cache: "no-store" });
-      const r = await res.json();
-      if (!r.ok) { toast(r.error || "生成拓扑文档失败"); return; }
-      try {
-        const blob = new Blob([r.markdown || ""], { type: "text/markdown;charset=utf-8" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = r.filename || "portal-hub-topology.md";
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-      } catch {}
-      toast("已生成拓扑 / 排障文档" + (r.filename ? "：" + r.filename : ""));
-    } catch (e) { toast("生成失败：" + String((e && e.message) || e)); }
-    finally { asTopology.disabled = false; }
-  };
-  const asDiscover = $("as-discover");
-  if (asDiscover) asDiscover.onclick = async function () {
-    asDiscover.disabled = true;
-    toast("正在只读发现账号现有资源…");
-    try {
-      const r = await post("/api/sync/discover", {});
-      toast(r.ok ? "已发现可自动填充配置（" + ((r.diff && r.diff.suggestedCount) || 0) + " 项）" : (r.error || "未发现可填充配置"));
-      await refresh();
-    } catch (e) { toast("发现失败：" + String((e && e.message) || e)); }
-    finally { asDiscover.disabled = false; }
-  };
-  const asRun = $("as-run");
-  if (asRun) asRun.onclick = async function () {
-    asRun.disabled = true;
-    toast("正在对账并同步远端 DNS…");
-    try {
-      const r = await post("/api/sync/run", {});
-      toast(r.message || (r.ok ? "同步完成" : (r.error || "同步失败")));
-      await refresh();
-    } catch (e) { toast("同步失败：" + String((e && e.message) || e)); }
-    finally { asRun.disabled = false; }
-  };
-  const asSaveRules = $("as-save-rules");
-  if (asSaveRules) asSaveRules.onclick = async function () {
-    const payload = {
-      enabled: !!($("as-enabled") && $("as-enabled").checked),
-      mode: ($("as-notify-mode") && $("as-notify-mode").checked) ? "notify" : "auto",
-      intervalSec: Number(($("as-interval") && $("as-interval").value) || 300),
-      autoRefreshPreferred: !!($("as-auto-refresh") && $("as-auto-refresh").checked),
-      scopes: {
-        primaryDns: !!($("as-scope-primary") && $("as-scope-primary").checked),
-        ingressDns: !!($("as-scope-ingress") && $("as-scope-ingress").checked),
-        saasPreferred: !!($("as-scope-saas") && $("as-scope-saas").checked),
-        syncPreferredIps: !!($("as-scope-ip") && $("as-scope-ip").checked),
-      },
-      autofill: {
-        autoFillOnLogin: !!($("as-af-login") && $("as-af-login").checked),
-        adoptMatching: !!($("as-af-adopt") && $("as-af-adopt").checked),
-      },
-      window: {
-        enabled: !!($("as-window-enabled") && $("as-window-enabled").checked),
-        start: ($("as-window-start") && $("as-window-start").value) || "00:00",
-        end: ($("as-window-end") && $("as-window-end").value) || "23:59",
-      },
-      writeGapMs: Number(($("as-write-gap") && $("as-write-gap").value) || 60),
-    };
-    try {
-      const r = await post("/api/sync/config", payload);
-      toast(r.ok ? "同步设置已保存" : (r.error || "保存失败"));
-      await refresh();
-    } catch (e) { toast("保存失败：" + String((e && e.message) || e)); }
-  };
-  const asCard = $("accounts-sync-card");
-  if (asCard) {
-    asCard.addEventListener("change", async function (e) {
-      const sel = e.target && e.target.getAttribute ? e.target.getAttribute("data-as-policy-key") : null;
-      if (!sel) return;
-      try {
-        const r = await post("/api/sync/resource", { key: sel, op: "policy", policy: e.target.value });
-        toast(r.message || (r.ok ? "资源同步策略已保存" : (r.error || "保存策略失败")));
-        await refresh();
-      } catch (err) { toast("保存策略失败：" + String((err && err.message) || err)); }
-    });
-  }
-  const syncAreaClick = async function (e) {
-      const target = e.target && e.target.closest ? e.target.closest("button") : null;
-      if (!target) return;
-      try {
-        if (target.id === "as-apply-autofill") {
-          target.disabled = true;
-          toast("正在填充本机配置并同步 DNS…");
-          const r = await post("/api/sync/autofill", {});
-          toast(r.ok ? ("已填充本机配置" + (r.sync && r.sync.message ? "：" + r.sync.message : "")) : (r.error || "填充失败"));
-          await refresh();
-          return;
-        }
-        const recId = target.getAttribute("data-as-acc-reconnect");
-        if (recId) {
-          const r = await post("/api/accounts/" + encodeURIComponent(recId) + "/reconnect", {});
-          toast(r.ok ? "账号校验通过" : (r.error || "重新校验失败"));
-          await refresh();
-          return;
-        }
-        if (target.id === "as-notify-read-all") {
-          const r = await post("/api/sync/notifications/read", { all: true });
-          toast(r.ok ? "全部通知已标为已读" : (r.error || "操作失败"));
-          await refresh();
-          return;
-        }
-        const notifyReadId = target.getAttribute("data-as-notify-read");
-        if (notifyReadId) {
-          const r = await post("/api/sync/notifications/read", { id: notifyReadId });
-          toast(r.ok ? "已标为已读" : (r.error || "操作失败"));
-          await refresh();
-          return;
-        }
-        const rollbackRunId = target.getAttribute("data-as-rollback");
-        if (rollbackRunId) {
-          if (!confirm("回滚将把该次同步写入的 DNS 变更恢复为同步前状态，继续？")) return;
-          target.disabled = true;
-          toast("正在回滚上次同步…");
-          const r = await post("/api/sync/rollback", { runId: rollbackRunId });
-          toast(r.ok ? (r.message || "回滚完成") : (r.error || "回滚失败"));
-          await refresh();
-          return;
-        }
-        const disId = target.getAttribute("data-as-acc-disconnect");
-        if (disId) {
-          if (!confirm("断开账号将删除本机凭据（远端 DNS 记录与台账保留），继续？")) return;
-          let payload = {};
-          if (confirm("是否同时清理该账号在远端由 Hub 托管的 DNS 记录？（仅列出托管记录，不会触碰未托管记录）")) {
-            const planRes = await fetch("/api/accounts/" + encodeURIComponent(disId), { method: "DELETE", headers: { "content-type": "application/json", "x-portal-hub": "1" }, body: JSON.stringify({ cleanup: true }) });
-            const plan = await planRes.json();
-            if (!plan.ok) { toast(plan.error || "生成清理计划失败"); return; }
-            const items = (plan.cleanup && plan.cleanup.items) || [];
-            if (items.length) {
-              const listText = items.slice(0, 12).map(function (it) { return "· " + (it.name || it.key || ""); }).join("\\n");
-              if (!confirm("将删除以下 Hub 托管记录（未托管记录不受影响）：\\n" + listText + (items.length > 12 ? "\\n… 共 " + items.length + " 项" : "") + "\\n\\n确认断开并清理？")) return;
-              payload = { cleanup: true, cleanupConfirm: true };
-            } else {
-              toast("该账号没有 Hub 托管的远端记录，仅断开账号");
-            }
-          }
-          const res = await fetch("/api/accounts/" + encodeURIComponent(disId), { method: "DELETE", headers: { "content-type": "application/json", "x-portal-hub": "1" }, body: JSON.stringify(payload) });
-          const r = await res.json();
-          toast(r.ok ? (r.note || "已断开账号") : (r.error || "断开失败"));
-          await refresh();
-          return;
-        }
-        const syncKey = target.getAttribute("data-as-sync-key");
-        if (syncKey) {
-          target.disabled = true;
-          toast("正在同步该资源…");
-          const r = await post("/api/sync/resource", { key: syncKey, op: "sync" });
-          toast(r.message || (r.ok ? "已同步" : (r.error || "同步失败")));
-          await refresh();
-          return;
-        }
-        const releaseKey = target.getAttribute("data-as-release-key");
-        if (releaseKey) {
-          if (!confirm("释放托管仅解除本地托管标记，不删除远端记录，继续？")) return;
-          const r = await post("/api/sync/resource", { key: releaseKey, op: "release" });
-          toast(r.message || (r.ok ? "已释放托管" : (r.error || "操作失败")));
-          await refresh();
-          return;
-        }
-      } catch (err) { toast("操作失败：" + String((err && err.message) || err)); }
-  };
-  if (asCard) asCard.addEventListener("click", syncAreaClick);
-  const syncActivityCard = $("sync-activity-card");
-  if (syncActivityCard) syncActivityCard.addEventListener("click", syncAreaClick);
-
   const cfgExport = $("cfgExport");
   if (cfgExport) cfgExport.onclick = function () { window.location.href = "/api/config/export"; };
   const cfgImport = $("cfgImport");

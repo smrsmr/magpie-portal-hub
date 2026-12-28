@@ -60,10 +60,6 @@
     </div>
     <div class="top-actions">
       <span class="pill ok" id="ph-state-pill"><i class="dot"></i><span id="ph-state-text">读取中…</span></span>
-      <button class="btn icon ghost notif-btn" type="button" id="ph-notif-btn" aria-label="同步通知" title="同步通知">
-        <svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg>
-        <span class="notif-badge" id="ph-notif-dot" hidden>0</span>
-      </button>
       <button class="btn icon ghost" type="button" id="ph-refresh" aria-label="刷新快照" title="刷新快照">
         <svg class="icon" aria-hidden="true"><use href="#i-restart"/></svg>
       </button>
@@ -109,13 +105,11 @@
   <div class="tabs-wrap">
     <nav class="tabs" id="ph-tabs" role="tablist" aria-label="Portal Hub 页面">
       <button class="tab on" type="button" role="tab" aria-selected="true" data-tab="board">看板</button>
-      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="sync">同步 <span class="count" id="ph-tab-sync"></span></button>
       <button class="tab" type="button" role="tab" aria-selected="false" data-tab="service">服务 <span class="count" id="ph-tab-service"></span></button>
       <button class="tab" type="button" role="tab" aria-selected="false" data-tab="keys">密钥 <span class="count" id="ph-tab-keys"></span></button>
       <button class="tab" type="button" role="tab" aria-selected="false" data-tab="models">模型 <span class="count" id="ph-tab-models"></span></button>
       <button class="tab" type="button" role="tab" aria-selected="false" data-tab="logs">日志 <span class="count" id="ph-tab-logs"></span></button>
       <button class="tab" type="button" role="tab" aria-selected="false" data-tab="lan">局域网</button>
-      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="settings">设置</button>
     </nav>
   </div>
 
@@ -130,13 +124,11 @@
 
   <main>
     <section class="panel" data-panel="board" role="tabpanel"></section>
-    <section class="panel" data-panel="sync" role="tabpanel" hidden></section>
     <section class="panel" data-panel="service" role="tabpanel" hidden></section>
     <section class="panel" data-panel="keys" role="tabpanel" hidden></section>
     <section class="panel" data-panel="models" role="tabpanel" hidden></section>
     <section class="panel" data-panel="logs" role="tabpanel" hidden></section>
     <section class="panel" data-panel="lan" role="tabpanel" hidden></section>
-    <section class="panel" data-panel="settings" role="tabpanel" hidden></section>
   </main>
 </div>
 
@@ -197,23 +189,6 @@
   </div>
 </div>
 
-
-<div class="modal-backdrop" id="ph-security-modal" hidden>
-  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="ph-security-title">
-    <div id="ph-security-body" class="sync-modal-body"></div>
-    <div class="modal-actions">
-      <button class="btn primary" type="button" id="ph-security-close">知道了</button>
-    </div>
-  </div>
-</div>
-
-<div class="modal-backdrop" id="ph-sync-modal" hidden>
-  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="ph-sync-title">
-    <h3 id="ph-sync-title">自动同步</h3>
-    <div id="ph-sync-body" class="sync-modal-body"></div>
-    <div class="modal-actions" id="ph-sync-actions"></div>
-  </div>
-</div>
 
 <div class="modal-backdrop" id="ph-ai-modal" hidden>
   <div class="modal ai-modal" role="dialog" aria-modal="true" aria-labelledby="ph-ai-title">

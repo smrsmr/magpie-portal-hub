@@ -41,7 +41,7 @@
 
 不用记端口、不用找 URL：打开 Magpie 的 **用量** 页，在 **鹊枢（Portal Hub）卡片** 右下角点 **「打开控制面板」**。
 
-**Magpie 组件页面（侧栏）**：安装并启用插件后，Magpie 侧栏/顶部导航会出现 **鹊枢** 页面（由 `package.json` 的 `magpie.page` 注册，入口文件 `page/index.html`）。页面在 Magpie 无网络沙箱中运行：读取插件生成的 `page/data.js` 快照，并通过 `magpie.options` 提交操作请求；提供看板 / 同步 / 服务 / 密钥 / 模型 / 日志 / 局域网 / 设置八个页签，见下方「Magpie 组件页面」说明。
+**Magpie 组件页面（侧栏）**：安装并启用插件后，Magpie 侧栏/顶部导航会出现 **鹊枢** 页面（由 `package.json` 的 `magpie.page` 注册，入口文件 `page/index.html`）。页面在 Magpie 无网络沙箱中运行：读取插件生成的 `page/data.js` 快照，并通过 `magpie.options` 提交操作请求；提供看板 / 服务 / 密钥 / 模型 / 日志 / 局域网六个页签，见下方「Magpie 组件页面」说明。
 
 <p align="center">
   <img src="assets/usage-card.png" width="560" alt="Magpie 用量页卡片：右下角「打开控制面板」">
@@ -56,8 +56,6 @@
 - **双模隧道** — 填永久域名即直接激活（不拉临时隧道）；留空则自动拉起 `cloudflared` 临时隧道并从日志轮询 `trycloudflare.com` 地址。临时隧道以 detached 模式运行，Magpie 热重载/重启不会杀掉它，下一任宿主按命令行收养，**临时地址保持稳定**。
 - **本地 cloudflared 服务管理** — 面板可查看 Windows 服务 `cloudflared` 状态、启动/停止/重启、一键修复/安装（UAC 提权），并在永久域名模式下自动维护隧道连接。
 - **防休眠保活（v3.1.0）** — 服务区一键开启「防休眠保活」：运行期间持有系统唤醒请求（Windows `SetThreadExecutionState` 同时阻止熄屏与 Modern Standby；macOS `caffeinate`；Linux `systemd-inhibit`），并在 Windows 上临时把锁屏隐藏电源项「控制台锁定显示关闭超时」（VIDEOCONLOCK）设为 0（关闭时恢复原值），锁屏后也不会熄屏待机；避免主机休眠/熄屏导致 cloudflared 隧道断连、公网请求返回 Cloudflare 530；宿主退出时自动释放，不残留孤儿进程。
-- **账号连接、自动填充与 DNS 自动同步（v3.2.0 – v3.5.0）** — 在 Hub 内使用 **API 令牌 / API 凭据**连接账号（Cloudflare 使用最小权限 API Token；DNS 服务商支持 ClouDNS、DNSPod、阿里云 DNS、DigitalOcean）；连接后：只读发现账号下 zone、命名隧道、DNS 记录与 Cloudflare for SaaS 状态，自动填充主域名、隧道绑定、ingress、优选入口与优选 IP（换电脑各自连接同一账号即可恢复配置，**不保存也不拉取任何云端配置备份**）；本地是唯一事实来源，后续 `preferredIps` / 永久域名 / ingress 变更自动同步远端 DNS / SaaS，托管记录漂移自动修复，优选入口 A 集合严格替换（TTL 60，先加后删 + 回读 + DoH 校验）。**登录凭据只保存在本机 `~/.config/magpie/portal-hub-accounts.json`（0600）**，不进入插件目录、页面快照、配置导出、日志、Magpie 页面请求通道或任何云端；`ph-` 密钥、白名单、别名等纯本机配置始终不同步。
-- **同步完善与进阶能力（v3.3.0 / v3.4.0）** — 新增 **DNSPod**、**阿里云 DNS**、**DigitalOcean** 适配器（按服务商自动钳制最低 TTL）；支持 **同步历史回滚**（校验托管与状态后撤销新建 / 恢复旧值）；巡检发现更优 IP 时**自动刷新优选 IP 并同步**（默认关闭，15 分钟冷却 + 15% 提升阈值）；**通知中心**（应用内列表 + Magpie 宿主 toast，顶栏铃铛未读角标）；`429 / 5xx` 指数退避重试、证书 `10s → 30s → 1m → 5m` 退避轮询、`propagating` 解析生效宽限期（写入成功但 DoH 未刷新时 90 秒内不重复写）、24h 内反复被改回暂停自动修复、ClouDNS NS 委派检查（未委派时阻塞该 zone A 记录写入）、断开账号托管资源清理计划二次确认；**同步窗口与写入限速**、**按资源粒度同步策略**（自动 / 仅提示 / 暂停自动）、**多账号 / 多 zone 绑定**（面板可勾选追加新账号，设置页展示附加账号与绑定下拉）、**拓扑 / 排障文档自动生成**（`~/.cache/magpie/portal-hub-topology.md`，绝不含凭据）；首次向导支持从 Cloudflare 选择主域名与内联差异清单一键应用。
 - **Magpie 侧栏组件页面** — `magpie.page` 注册 Magpie 内置页面「鹊枢」，无需打开浏览器：小米 HyperOS 风格看板、真实请求耗时与隧道链路探测双视图、服务启停、固定密钥、模型白名单、请求日志、局域网共享一页搞定；状态通过 `page/data.js` 快照刷新，操作通过 `magpie.options` 请求交接。
 - **真实请求耗时（默认视图）** — 基于最近非噪声请求日志统计端到端延迟（平均 / P50 / P95，仅统计成功且已转发请求）、TTFT（已匹配网关路由台账的成功请求）与成功率（成功 2xx/3xx ÷ 已完成，排除 499 取消与扫描噪声）；看板绘制按时间分布的端到端延迟与 TTFT 曲线、失败红点与悬停详情，支持 60 秒 / 5 分钟 / 15 分钟窗口；空闲或窗口内无请求时如实显示「无请求（空闲）」。
 - **AI 延迟测评（v3.8.0）** — 真实请求耗时卡片右上角「AI 测评」按钮：点击后弹窗展示三步分析进度并生成本地缓存报告（总体评级与结论、延迟构成 TTFT vs 生成阶段、关键因子与上一窗口对比、慢请求归因 Top 3、优化建议）；**自动使用网关默认模型**（读取本机 `/v1/models` 选择首个 `auto/` 路由组，由 Magpie 在组内自动选择实际模型，页面不提供模型选择器），直连 `127.0.0.1:3425/v1/chat/completions`；仅发送脱敏统计摘要（不含密钥 / IP / UA / 请求内容 / 账号），报告数值由本地日志统计得出，模型输出异常时降级为本地统计报告；空闲窗口不调用模型，网关不可用时展示失败降级并保留上次成功报告。结果缓存于 `~/.cache/magpie/portal-hub-ai-review.json`。
@@ -128,9 +126,9 @@ magpie plugin update
 
 ## 登录、凭据与模型
 
-- **登录什么**：Portal Hub 连接本机 Magpie 网关 `127.0.0.1:3425`，通过 Cloudflare 隧道或 LAN 对外提供 OpenAI 兼容端点。v3.2.0 起，可在 Hub 的「设置 / 同步」页或本地面板额外登录 **Cloudflare** 与 **ClouDNS** 账号，用于自动填充本机配置与同步远端 DNS / SaaS（不改变 Magpie 本身的一键启用流程）。
-- **怎么登录**：Magpie 供应商卡片点「启用 Portal Hub（一键）」启用插件；账号同步统一使用 API 令牌 —— Cloudflare 在本地面板粘贴最小权限 API Token，ClouDNS / DNSPod / 阿里云 DNS / DigitalOcean 在本地面板填写 API 凭据或 Token（不进行浏览器 OAuth 授权）。外部客户端使用面板签发的 `ph-…` 固定密钥（`Authorization: Bearer ph-…`、`x-api-key` 等均可）。
-- **凭据存哪**：`ph-` 密钥存放在 `~/.cache/magpie/portal-hub-keys.json`（含明文与 sha256，敏感）；Cloudflare / ClouDNS 账号登录凭据**只存在本机** `~/.config/magpie/portal-hub-accounts.json`（权限 `0600`，原子写），不上传任何云端，也不保存在 `portal-hub-config.json`、页面快照、配置导出、日志或 Magpie 页面请求载荷中。**换电脑不会复制凭据**，需各自登录同一账号后只读发现资源自动填充。
+- **登录什么**：Portal Hub 连接本机 Magpie 网关 `127.0.0.1:3425`，通过 Cloudflare 隧道或 LAN 对外提供 OpenAI 兼容端点；在 Magpie 供应商卡片点「启用 Portal Hub（一键）」启用插件。
+- **怎么登录**：外部客户端使用面板签发的 `ph-…` 固定密钥（`Authorization: Bearer ph-…`、`x-api-key` 等均可）。
+- **凭据存哪**：`ph-` 密钥存放在 `~/.cache/magpie/portal-hub-keys.json`（含明文与 sha256，敏感）。
 - **有哪些模型**：插件不登记自己的模型目录；通过面板「供应商列表」勾选 Magpie 已有模型，作为白名单对外中转。列表显示完整 `provider/model` ID。
 
 **打开面板**
@@ -147,9 +145,8 @@ magpie plugin update
 
 - **沙箱机制**：Magpie 注入 `_magpie/bridge.js`，页面 CSP 不允许访问网络（`connect-src 'none'`），所以不能直接 fetch 面板 API。插件每 5 秒把当前状态写成 `page/data.js`（`globalThis.PORTAL_HUB = {...}`），页面定时重载该快照；点击操作时通过 `magpie.options.set({ ...saved, request: { id, action, at, ... } })` 写入请求，Magpie 重载插件后由 `PortalHubPlugin` 处理并写回执。
 - **界面风格**：采用小米 HyperOS / MIUI 视觉规范——橙色主色与渐变按钮、28px 圆角卡片、Hero 状态概览与边缘连接环（`n/4`）、4 个指标卡、分段胶囊页签与通知横幅；自动跟随 Magpie 的深浅主题 token。
-- **页签**：看板（隧道地址 / 永久域名 / Gradio 模式 / 指标卡 / 真实请求耗时 ↔ 隧道链路探测 / 服务启停 / 摘要 / 同步摘要卡 / 最近请求）、**同步**（状态 Hero 与拓扑、账号与自动填充状态、托管资源与解析同步、规则摘要、同步历史）、服务（cloudflared 状态、启动/停止/重启/修复、自动维护）、密钥（签发 / 查看 / 重命名 / 重新生成 / 删除）、模型（白名单勾选、筛选、强制开关、保存、刷新）、日志（最近 100 条、清空）、局域网（开关、地址/加入链接、掩码密钥、查看/重置）、**设置**（账号与登录、同步规则、自动填充规则；标题栏右上角盾牌图标按钮弹出「本地凭据与同步边界」与「仅留本机（不同步）」弹窗，不在页面平铺这两张卡片）。
-- **账号与自动同步（v3.2.0 – v3.5.0）**：页面里的「登录 / 连接账号」只触发服务端打开本机独立面板（API 令牌 / 凭据只在面板输入），**页面本身不出现密码 / Token 输入框**，`page.mjs` 的同步类动作会拒绝任何凭据字段并丢弃未知字段；快照只包含脱敏账号摘要与同步状态。支持只读发现预览（展示来源证据与逐项选择「采用发现值 / 保留本机」，默认保留本机不同值）、首次冲突确认接管、单资源修复 / 释放 / 按资源策略（自动 / 仅提示 / 暂停自动）、账号重连 / 断开、同步历史回滚、同步通知（顶栏铃铛）、拓扑 / 排障文档弹窗、4 步首次连接向导、同步窗口 / 写入限速 / 多账号与多 Zone 绑定设置。云端与配置导出口径均**不包含登录凭据**，且**不做云端配置备份**。
-- **真实请求耗时 / 隧道链路探测双视图**：看板延迟卡片默认展示「真实请求耗时」，基于非噪声请求日志（快照 `requestLatency`：最近 15 分钟 + 1 分钟缓冲、最多 800 条脱敏计时样本，预计算 `60 / 300 / 900` 窗口统计）绘制按完成时间分布的端到端延迟、TTFT 与失败红点，展示平均 / P50 / P95 端到端延迟、TTFT 均值、成功率与请求数；空闲时如实显示无请求（不回退健康探测数据）。可切换到「隧道链路探测」（原隧道网络实时波动）：后台每 5 秒探测一次 `/portal-hub/health`（配置优选入口时优先探测 `preferredIps.host` / `bindings.preferredHost`，否则回退永久域名 / 隧道地址；成功以 HTTP 200 判定），记录延迟、状态与时间，保留最近 180 个样本并持久化到 `~/.cache/magpie/portal-hub-net.json`；快照 `net` 字段提供样本、采样间隔、来源、暂停状态与统计（当前 / 平均 / 峰值 / 抖动 / 成功率）。看板图表绘制延迟曲线、移动平均、渐变面积与失败点，支持 60 秒 / 5 分钟 / 15 分钟窗口和悬停提示；手动停止隧道服务后自动暂停采样；探测成功时同步隧道在线状态，避免热重载后的离线误报。
+- **页签**：看板（隧道地址 / 永久域名 / Gradio 模式 / 指标卡 / 真实请求耗时 ↔ 隧道链路探测 / 服务启停 / 摘要 / 最近请求）、服务（cloudflared 状态、启动/停止/重启/修复、自动维护）、密钥（签发 / 查看 / 重命名 / 重新生成 / 删除）、模型（白名单勾选、筛选、强制开关、保存、刷新）、日志（最近 100 条、清空）、局域网（开关、地址/加入链接、掩码密钥、查看/重置）。
+- **真实请求耗时 / 隧道链路探测双视图**：看板延迟卡片默认展示「真实请求耗时」，基于非噪声请求日志（快照 `requestLatency`：最近 15 分钟 + 1 分钟缓冲、最多 800 条脱敏计时样本，预计算 `60 / 300 / 900` 窗口统计）绘制按完成时间分布的端到端延迟、TTFT 与失败红点，展示平均 / P50 / P95 端到端延迟、TTFT 均值、成功率与请求数；空闲时如实显示无请求（不回退健康探测数据）。可切换到「隧道链路探测」（原隧道网络实时波动）：后台每 5 秒探测一次 `/portal-hub/health`（配置优选入口时优先探测 `preferredIps.host`，否则回退永久域名 / 隧道地址；成功以 HTTP 200 判定），记录延迟、状态与时间，保留最近 180 个样本并持久化到 `~/.cache/magpie/portal-hub-net.json`；快照 `net` 字段提供样本、采样间隔、来源、暂停状态与统计（当前 / 平均 / 峰值 / 抖动 / 成功率）。看板图表绘制延迟曲线、移动平均、渐变面积与失败点，支持 60 秒 / 5 分钟 / 15 分钟窗口和悬停提示；手动停止隧道服务后自动暂停采样；探测成功时同步隧道在线状态，避免热重载后的离线误报。
 - **AI 延迟测评（v3.8.0）**：真实请求耗时卡片标题栏「AI 测评」按钮提交 `ai-review` 页面动作（固定分析最近 15 分钟窗口，与图表 60 秒 / 5 分钟 / 15 分钟显示窗口独立），弹窗显示 STEP 1 收集请求统计 → STEP 2 调用本地模型分析 → STEP 3 生成测评报告；报告展示评级、延迟构成、关键因子、慢请求 Top 3 与优化建议，支持复制报告 / 重新测评 / 查看上次报告，卡片摘要右侧显示「上次 AI 测评 · X 前 · 评级 Y」。后端 `page.mjs` 仅发送脱敏统计摘要到本机网关默认模型（`/v1/models` 首个 `auto/` 路由组），不经过公网隧道、不进入请求日志；分析状态与报告缓存到 `~/.cache/magpie/portal-hub-ai-review.json`，快照新增 `aiReview`（`running` / `last` / `error`）；无请求 / 网关不可用 / 超时 / 无模型时诚实降级，不影响代理与页面其它功能。
 - **看板服务启停**：`cloudflared 服务` 指标卡内提供「启动 / 停止」按钮，快捷操作区提供通栏服务启停磁贴；沿用确认弹窗与 UAC 提权流程，服务页保留完整的启动 / 停止 / 重启 / 修复磁贴与自动维护开关。
 - **临时明文**：创建/重新生成/查看密钥、重置/查看 LAN 网关密钥的明文只保存在插件进程内存中，合并到快照里最多 60 秒，不写入 `portal-hub-page-state.json`；过期后自动消失。
@@ -159,13 +156,7 @@ magpie plugin update
 
 ## 面板说明
 
-面板采用**小米 HyperOS 设计语言**（暖橙主色 `#FF6900`、MiSans 字阶、28px 连续圆角卡片、4px 栅格、控制中心风状态磁贴与悬浮胶囊页签，1120px 居中布局），支持**浅色 / 深色主题**（右上角太阳 / 月亮按钮切换，选择保存在浏览器本地）。主界面按 7 个胶囊页签组织：**概览**（状态总览 Hero、快捷磁贴、永久域名、cloudflared 服务、自动化与防休眠、更多隧道工具快捷入口）、**账号与同步**、**密钥**、**模型**、**局域网**、**运行与日志**、**高级工具**（多入口 Ingress、网络与安全诊断、客户端入口优选、开机自启与 CLI、Pinggy、Gradio 实验隧道）。
-
-> **账号与自动同步（v3.5.0，本地面板专用凭据表单）**
-> - 账号统一使用 **API 令牌 / API 凭据**连接：Cloudflare 使用最小权限 API Token（`/user/tokens/verify` 校验），DNS 账号支持 ClouDNS（主账号 / 子账号 API 凭据）、DNSPod（API Token `ID,Token`）、阿里云 DNS（RAM AccessKey）与 DigitalOcean（Personal Access Token）。**密码 / Token 表单只在独立面板出现**（不提供浏览器 OAuth 授权），保存前先调用服务商 API 校验，凭据仅写入本机 `~/.config/magpie/portal-hub-accounts.json`（0600）。
-> - 登录后自动只读发现账号资源（zone / 隧道 / DNS / SaaS），展示可填充差异与证据（含 ClouDNS NS 委派检查）；点击「填充本机配置并同步」后写入本机并触发对账。
-> - 显示托管资源（含按资源策略下拉）、当前同步计划、通知列表、同步历史（可回滚）、拓扑 / 排障文档导出与规则（总开关、仅提示模式、巡检间隔、同步范围、自动刷新优选 IP、同步窗口、写入限速、自动填充规则）。支持重新校验 / 断开账号（可选托管资源清理计划 + 二次确认）、勾选「连接时追加为新账号」支持多账号与单资源修复 / 释放。
-> - 新增 API：`GET /api/accounts`、`POST /api/accounts/connect/credentials`、`POST /api/accounts/:id/reconnect`、`DELETE /api/accounts/:id`、`GET /api/sync/state`、`GET /api/sync/history`、`POST /api/sync/{discover,autofill,preview,apply,run,config,resource,rollback}`、`GET /api/sync/notifications`、`POST /api/sync/notifications/read`、`GET /api/sync/topology`。账号/同步接口校验 `Host` 仅回环，写请求要求同源 `Origin` 或 `X-Portal-Hub: 1`，响应 `Cache-Control: no-store`。
+面板采用**小米 HyperOS 设计语言**（暖橙主色 `#FF6900`、MiSans 字阶、28px 连续圆角卡片、4px 栅格、控制中心风状态磁贴与悬浮胶囊页签，1120px 居中布局），支持**浅色 / 深色主题**（右上角太阳 / 月亮按钮切换，选择保存在浏览器本地）。主界面按 6 个胶囊页签组织：**概览**（状态总览 Hero、快捷磁贴、永久域名、cloudflared 服务、自动化与防休眠、更多隧道工具快捷入口）、**密钥**、**模型**、**局域网**、**运行与日志**、**高级工具**（多入口 Ingress、网络与安全诊断、客户端入口优选、开机自启与 CLI、Pinggy、Gradio 实验隧道）。
 
 ### ① 隧道
 
@@ -311,24 +302,6 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 | `PORTAL_HUB_UPSTREAM_TIMEOUT_MS` | `300000` | 反代转发上游网关的空闲超时（ms，最小 1000） |
 | `PORTAL_HUB_MODELS_CACHE_MS` | `5000` | 反代 `/v1/models` 上游原始响应缓存（ms，0 关闭） |
 | `PORTAL_HUB_LAN_PROXY_PORT` | `3487` | 开启 LAN 经反代共享时的监听端口（`0.0.0.0`） |
-| `PORTAL_HUB_ACCOUNTS_FILE` | `~/.config/magpie/portal-hub-accounts.json` | 账号凭据本地存储路径（0600，仅本机；测试 / 高级用） |
-| `PORTAL_HUB_SYNC_FILE` | `~/.cache/magpie/portal-hub-sync.json` | 托管台账路径（无凭据） |
-| `PORTAL_HUB_SYNC_HISTORY` | `~/.cache/magpie/portal-hub-sync-history.jsonl` | 同步历史追加日志路径（无凭据） |
-| `PORTAL_HUB_SYNC_DOH` | `1` | `=0` 关闭优选 A 记录写入后的公共 DoH 校验（隔离测试用） |
-| `PORTAL_HUB_SYNC_STARTUP_MS` | `15000` | 插件启动后延迟多久执行一次完整对账（ms） |
-| `PORTAL_HUB_SYNC_TICK_MS` | `30000` | 调度器检查巡检间隔的节拍（ms，最小 1000） |
-| `PORTAL_HUB_SYNC_INTERVAL_MS` | （取配置 `intervalSec`） | 强制覆盖定时巡检间隔（测试 / 高级用） |
-| `PORTAL_HUB_SYNC_DEBOUNCE_MS` | `1500` | 本地配置变更后去抖同步延迟（ms，最小 10） |
-| `PORTAL_HUB_CF_API_BASE` / `PORTAL_HUB_CLOUDNS_API_BASE` | 官方 API 地址 | 覆盖 Cloudflare / ClouDNS API Base（测试 / 代理） |
-| `PORTAL_HUB_DNSPOD_API_BASE` / `PORTAL_HUB_ALIYUN_DNS_API_BASE` / `PORTAL_HUB_DIGITALOCEAN_API_BASE` | 官方 API 地址 | 覆盖 DNSPod / 阿里云 DNS / DigitalOcean DNS API Base（测试 / 代理） |
-| `PORTAL_HUB_SYNC_NOTIFICATIONS` | `~/.cache/magpie/portal-hub-sync-notifications.json` | 同步通知本机存储路径（无凭据） |
-| `PORTAL_HUB_SYNC_REFRESH_COOLDOWN_MS` | `900000` | 自动刷新优选 IP 冷却时间（ms，15 分钟） |
-| `PORTAL_HUB_SYNC_REFRESH_IMPROVE_RATIO` | `0.85` | 自动刷新优选 IP 的延迟改善阈值（需优于基线比例） |
-| `PORTAL_HUB_SYNC_WAIT_POLL_MS` | （按 10s / 30s / 1m / 5m 退避） | 覆盖等待证书轮询间隔（测试 / 高级用） |
-| `PORTAL_HUB_SYNC_WRITE_GAP_MS` | （取配置 `writeGapMs`，默认 `60`） | 同一轮同步内相邻远端写操作最小间隔（ms，测试 / 高级用） |
-| `PORTAL_HUB_SYNC_PROPAGATE_GRACE_MS` | `90000` | `propagating` 解析生效宽限期（ms，期间不重复写入） |
-| `PORTAL_HUB_SYNC_PROPAGATE_POLL_MS` | `15000` | `propagating` 状态提前轮询间隔（ms） |
-| `PORTAL_HUB_SYNC_NS_CHECK` | `1` | `=0` 关闭同步前的 NS 委派检查（隔离测试 / 高级用） |
 | `PORTAL_HUB_PREFERRED_CHECK_MS` | `1800000` | 客户端优选 IP 后台巡检间隔（ms，最小 60000） |
 | `PORTAL_HUB_PREFERRED_START_MS` | `15000` | 插件启动后延迟多久补查一次超过 5 分钟未巡检的优选 IP（ms，`0` 关闭） |
 | `PORTAL_HUB_AI_REVIEW_STATE` | `~/.cache/magpie/portal-hub-ai-review.json` | AI 测评状态与报告缓存路径（无凭据；测试 / 高级用） |
@@ -349,13 +322,8 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 
 | 文件 | 用途 |
 |---|---|
-| `~/.cache/magpie/portal-hub-config.json` | 模型白名单 + 强制开关 + 永久域名 + 优选 IP + `syncConfig`（同步范围 / 模式 / 绑定元数据，**不含凭据**） |
+| `~/.cache/magpie/portal-hub-config.json` | 模型白名单 + 强制开关 + 永久域名 + 优选 IP |
 | `~/.cache/magpie/portal-hub-keys.json` | 固定密钥（**敏感**，含明文与 sha256 哈希） |
-| `~/.config/magpie/portal-hub-accounts.json` | Cloudflare / ClouDNS / DNSPod / 阿里云 DNS / DigitalOcean 登录凭据（**敏感**，支持多账号，仅本机 `0600`，不进快照 / 导出 / 日志 / 云端） |
-| `~/.cache/magpie/portal-hub-sync.json` | 托管资源台账（remoteId / desired / appliedHash / stage / driftCount / 回滚日志 / 资源策略，无凭据） |
-| `~/.cache/magpie/portal-hub-sync-history.jsonl` | 同步历史（追加写、最多 50 条，脱敏无凭据） |
-| `~/.cache/magpie/portal-hub-sync-notifications.json` | 同步通知（最多 50 条，脱敏无凭据） |
-| `~/.cache/magpie/portal-hub-topology.md` | 最近一次生成的拓扑 / 排障文档（脱敏无凭据） |
 | `~/.cache/magpie/portal-hub-requests.jsonl` | 请求日志（追加写） |
 | `~/.cache/magpie/portal-hub-state.json` | 隧道运行态（地址 / 存活 / 重启次数） |
 | `~/.cache/magpie/portal-hub-net.json` | 页面网络波动采样（时间 / 延迟 / 成败，最近 180 个） |
@@ -374,8 +342,7 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 - **模型白名单是硬门**：反代对 `chat/completions`、`completions`、`messages`、`responses`、`embeddings` 端点校验请求体 `model` 字段，未放行直接 `403`。请求体上限 5 MB。
 - **面板只在 `127.0.0.1` 监听**，不暴露到隧道，且面板自身不需要鉴权——因此不要把面板端口转发到公网。
 - **健康检查端点** `/portal-hub/health` 无需鉴权，仅返回 `{ ok, ts }`，不含任何密钥或配置。
-- **面板 API 无鉴权**：`/api/keys/create`、`/api/keys/regenerate`、`/api/keys/reveal`、`/api/lan/key-secret` 等接口会返回明文密钥。因为面板只监听 `127.0.0.1`，风险限于本机用户——但请勿把面板端口转发到公网，也勿在不受信任的机器上启用本插件。v3.2.0 新增的 `/api/accounts*`、`/api/sync*` 额外校验 `Host` 仅允许回环地址，写请求要求同源 `Origin` 或 `X-Portal-Hub: 1`，响应 `Cache-Control: no-store`，并统一脱敏不回显凭据。
-- **账号凭据只留本机**：Cloudflare / ClouDNS 登录凭据保存在 `~/.config/magpie/portal-hub-accounts.json`（`0600` 原子写），不进入配置导出、页面快照、同步台账 / 历史、错误信息或任何云端。**不提供云端配置备份 / 同步通道**（无 `configDoc` / KV / R2 / Gist）。Magpie 页面同步类动作在 `cleanPayload()` 中显式拒绝任何 token / password / secret 类字段，避免持久化到 Magpie `plugins.json` 的请求载荷中。
+- **面板 API 无鉴权**：`/api/keys/create`、`/api/keys/regenerate`、`/api/keys/reveal`、`/api/lan/key-secret` 等接口会返回明文密钥。因为面板只监听 `127.0.0.1`，风险限于本机用户——但请勿把面板端口转发到公网，也勿在不受信任的机器上启用本插件。
 - **隧道不是密钥的替代品**：临时 `trycloudflare.com` 域名是公开可访问的 URL，安全性完全取决于 `ph-` 密钥强度与白名单范围。建议长期使用配好鉴权的**永久域名**。
 - **一键安装的信任边界**：只从 `cloudflare/cloudflared` 官方 release 下载，SHA256 取自 GitHub API；默认经 `gh-proxy.org` 加速（可用 `PORTAL_HUB_CF_PROXY` 改或清空）。下载失败或校验不符会删除临时文件，不会执行。
 - **Gradio 实验隧道**：经 Gradio/Hugging Face 公共中继，地址随机且约1周失效；Gradio 的 share 机制面向其应用演示，本插件仅把它作为临时备用，不保证可用性。
@@ -409,8 +376,6 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 - 密钥图标上传、复制当前 LAN 网关密钥需要打开独立面板（页面提供「打开独立面板」按钮）；二维码与接入片段已内置到 Magpie 组件页面。
 - 一键安装支持 Windows（x64）与 Linux（x64 / arm64）；**Windows ARM64 与 macOS 暂不支持一键安装**，请手动安装 cloudflared。
 - **Gradio 实验隧道**：地址随机、约1周失效、依赖 Gradio/HF 公共中继，可能被限流（HTTP 503）；首次使用会尝试从 Gradio CDN 下载 `frpc`（可用 `PORTAL_HUB_FRPC_BIN` 指定已有文件）。
-- **账号自动同步**：同步统一使用 API 令牌（Cloudflare API Token、DNS 服务商 API 凭据 / Token），不提供浏览器 OAuth 授权；DNS 服务商支持 ClouDNS、DNSPod、阿里云 DNS、DigitalOcean 与同账号 Cloudflare DNS；首次遇到未托管同名不同值记录（含同名 CNAME 与 A 冲突）必须勾选确认接管，托管删除同样需确认。
-- **远端写入校验**：优选 A 集合替换采用「先加后删」并在写入后回读 API + 公共 DoH 校验（可用 `PORTAL_HUB_SYNC_DOH=0` 关闭 DoH）；Cloudflare for SaaS 采用两阶段（先写验证 TXT / 临时 CNAME 并等待证书 `active`，active 后删除临时 CNAME 再切 A 记录），证书非 active 期间不会写入 A 记录。
 
 ## 故障排查
 
@@ -433,26 +398,21 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
 **项目结构**
 
 ```
-index.mjs      插件入口：启动序列（含同步调度器）、卡片状态行、卡片动作、Plugin options
+index.mjs      插件入口：启动序列、卡片状态行、卡片动作、Plugin options
 tunnel.mjs     隧道看护：双模启动、进程收养、健康探测、退避重排
 cfservice.mjs  本地 cloudflared Windows 服务管理：状态、启停、修复、自动维护
-control.mjs    共享控制编排：永久域名 / 隧道模式 / 立即探测 / 账号与同步控制桥
-page.mjs       Magpie 页面控制器：page/data.js 快照 + options 请求处理（含 sync-* 动作校验）
-accounts.mjs   账号中心：本机凭据文件（0600）、脱敏视图、账号与同步状态汇总
-providers/     Cloudflare（DNS / Tunnel / SaaS）、ClouDNS、DNSPod、阿里云 DNS、DigitalOcean 适配器及注册表
-discover.mjs   账号资源只读发现与自动填充推导 / 差异 / 选择性写入
-sync.mjs       DNS / SaaS 同步引擎：期望状态、计划、两阶段 SaaS、先加后删 A 集合、回读 + DoH、台账 / 历史 / 回滚、通知、退避、窗口与限速、资源策略
-topology.mjs   同步拓扑 / 排障文档自动生成（脱敏 Markdown）
+control.mjs    共享控制编排：永久域名 / 隧道模式 / 立即探测 / 自检 / 诊断 / 入口优选
+page.mjs       Magpie 页面控制器：page/data.js 快照 + options 请求处理
 proxy.mjs      反代：密钥校验、模型白名单、剥头转发、流式 pipe、请求记录
 keys.mjs       固定密钥：签发 / 重新生成 / 掩码 / 校验
-models.mjs     模型扫描（带徽标）+ 白名单校验 + 原生开关叠加 + syncConfig 归一化
+models.mjs     模型扫描（带徽标）+ 白名单校验 + 原生开关叠加
 requests.mjs   请求日志 JSONL + Agent 图标 / 重命名
 lan.mjs        局域网共享读写
 panel.mjs      本地 Web 面板（页面 + /api/* 路由）
 page/          Magpie 组件页面（index.html / style.css / requests.js / app.js / icon.svg）
-docs/design/   账号自动同步设计稿与交互界面稿
+docs/design/   页面与面板设计稿
 assets/        portal-hub.png（图标）、page-*.png（页面截图）、qrcode.js（MIT，二维码生成）
-test/          node:test 自动化测试（页面请求 / 密钥操作 / 网络采样 / 反代重试 / 账号与同步等）
+test/          node:test 自动化测试（页面请求 / 密钥操作 / 网络采样 / 反代重试等）
 ```
 
 **语法检查**（提交前必做；注意：`node --check` 只查语法，**查不出未定义标识符**）
@@ -468,16 +428,6 @@ node --check lan.mjs
 node --check panel.mjs
 node --check control.mjs
 node --check page.mjs
-node --check accounts.mjs
-node --check discover.mjs
-node --check sync.mjs
-node --check topology.mjs
-node --check providers/cloudflare.mjs
-node --check providers/clouddns.mjs
-node --check providers/dnspod.mjs
-node --check providers/aliyun.mjs
-node --check providers/digitalocean.mjs
-node --check providers/registry.mjs
 node --check page/app.js
 node --check page/requests.js
 ```
@@ -486,7 +436,7 @@ node --check page/requests.js
 
 ```bash
 npm test
-# 等价于 node --test test/page.test.mjs test/proxy-retry.test.mjs test/storage.test.mjs test/proxy-forward.test.mjs test/models.test.mjs test/selfcheck.test.mjs test/observability.test.mjs test/advanced.test.mjs test/edge.test.mjs test/ingress-diagnose.test.mjs test/client-edge.test.mjs test/policies-autostart.test.mjs test/awake.test.mjs test/sync-autofill.test.mjs test/sync-p1.test.mjs test/sync-p2.test.mjs
+# 等价于 node --test test/page.test.mjs test/proxy-retry.test.mjs test/storage.test.mjs test/proxy-forward.test.mjs test/models.test.mjs test/selfcheck.test.mjs test/observability.test.mjs test/advanced.test.mjs test/edge.test.mjs test/ingress-diagnose.test.mjs test/client-edge.test.mjs test/policies-autostart.test.mjs test/awake.test.mjs
 ```
 
 **标识符双向核对**（本项目历史上两次宿主级崩溃都源于「调用了从未定义的函数」）
@@ -532,7 +482,6 @@ node --input-type=module -e "import('./index.mjs').then(m => console.log(Object.
 
 It ships a built-in Magpie page **鹊枢** in a Xiaomi HyperOS-inspired style — with a live tunnel latency chart (5-second health probes, 60s / 5m / 15m windows, moving average and failure points), start/stop controls for the local `cloudflared` service on the dashboard, fixed-key management, model allowlist, request logs and LAN sharing — plus a local web panel on `127.0.0.1:3455` (fallback `3456`) for QR codes, key icons and advanced settings.
 
-Since **v3.5.0**, you can also connect **Cloudflare** (a least-privilege API token) and DNS providers (ClouDNS / DNSPod / Aliyun DNS / DigitalOcean API credentials or tokens) inside the plugin's Sync / Settings tabs or local panel. Account credentials are stored **only** in local `~/.config/magpie/portal-hub-accounts.json` (0600) — never uploaded, never synced to any cloud config backup. After connecting, Portal Hub performs read-only discovery of existing Cloudflare zones, tunnels, DNS records and SaaS state to auto-fill local settings (so another computer only needs to connect the same accounts), then continuously reconciles local desired state with ClouDNS / Cloudflare DNS / Cloudflare for SaaS (strict A-record set replacement with add-before-delete, readback + DoH verification, drift repair, and explicit first-time confirmation before adopting unmanaged conflicting records). `ph-` keys, model allowlists and aliases stay local-only.
 
 **Quick start:** install with `magpie plugin add magpie-portal-hub` (or `github:smrsmr/magpie-portal-hub`), enable *鹊枢* in Magpie, open the built-in page or local panel, then use `<tunnel>/v1` plus a `ph-…` key in any OpenAI-compatible client. The key is shown **once** — copy it before closing the dialog.
 
