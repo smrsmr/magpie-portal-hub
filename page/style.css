@@ -625,20 +625,27 @@
   .net-fail-dot { fill: var(--red); stroke: var(--card-solid); stroke-width: 2; }
   .model { position: relative; }
 
-  /* ---------- 最近请求信号河流（SignalRiver） ---------- */
+  /* ---------- 最近请求路由流（RouteFlow / SignalRiver） ---------- */
   .river-card { padding-bottom: 16px; }
   .river-shell { display: block; margin-top: 2px; }
+  .river-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 248px;
+    gap: 14px;
+    align-items: stretch;
+  }
   .river-plate {
     position: relative;
-    height: 320px;
+    height: 288px;
     border-radius: 20px;
     overflow: hidden;
     border: 1px solid var(--line);
     background: var(--bg-soft);
     touch-action: pan-y;
     user-select: none;
+    min-width: 0;
   }
-  .river-compact .river-plate { height: 236px; }
+  .river-compact .river-plate { height: 248px; }
   .river-canvas {
     position: absolute;
     inset: 0;
@@ -656,70 +663,121 @@
     pointer-events: none;
     z-index: 1;
   }
+  /* 右侧独立轮播信息栏（绝不压在流线上） */
   .river-spot {
-    position: absolute;
-    left: 74%;
-    top: calc(42% + 36px);
-    width: 26%;
-    padding-right: 10px;
-    z-index: 2;
-    pointer-events: auto;
+    position: static;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 14px 15px;
+    border-radius: 20px;
+    border: 1px solid var(--line);
+    background: var(--bg-soft);
+    min-width: 0;
+    cursor: pointer;
+    transition: border-color 160ms ease, transform 160ms ease;
   }
-  .river-compact .river-spot { top: calc(42% + 22px); padding-right: 6px; }
+  .river-spot:hover { border-color: var(--orange); }
+  .river-spot-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .river-spot-eyebrow {
+    font-size: 11px;
+    font-weight: 720;
+    color: var(--orange);
+    letter-spacing: 0.04em;
+    line-height: 1.3;
+  }
+  .river-spot-live {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 10.5px; color: var(--muted); flex: none;
+  }
+  .river-spot-live i {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--green); box-shadow: 0 0 0 3px var(--green-soft);
+  }
+  .river-spot-body { min-width: 0; }
   .river-spot-item {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+  }
+  .river-spot-item.enter { animation: riverFadeUp 240ms var(--ease); }
+  .river-spot-asked {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--fg-2);
+    line-height: 1.45;
+    word-break: break-word;
+  }
+  .river-spot-arrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--orange);
+  }
+  .river-spot-arrow[hidden] { display: none; }
+  .river-spot-arrow::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, var(--orange), transparent);
+    opacity: 0.45;
+  }
+  .river-spot-target {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--fg);
+    line-height: 1.45;
+    word-break: break-word;
+  }
+  .river-spot-target.is-unresolved {
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--muted);
+  }
+  .river-spot-badges { display: flex; flex-wrap: wrap; gap: 5px; min-height: 19px; margin-top: 2px; }
+  .river-badge {
+    font-size: 10.5px;
+    font-weight: 650;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--line);
+    color: var(--fg-2);
+    white-space: nowrap;
+  }
+  .river-badge.purple { background: var(--purple-soft); color: var(--purple); }
+  .river-badge.blue { background: var(--blue-soft); color: var(--blue); }
+  .river-badge.green { background: var(--green-soft); color: var(--green); }
+  .river-badge.orange { background: var(--orange-soft); color: var(--orange); }
+  .river-badge.red { background: var(--red-soft); color: var(--red); }
+  .river-badge.gray { background: var(--line); color: var(--fg-2); }
+  .river-spot-meta {
+    border-top: 1px solid var(--line);
+    padding-top: 9px;
     display: flex;
     flex-direction: column;
     gap: 3px;
     min-width: 0;
-  }
-  .river-spot-item.enter {
-    animation: riverFadeUp 240ms var(--ease);
-  }
-  .river-spot-eyebrow {
-    font-size: 10.5px;
-    font-weight: 680;
-    color: var(--orange);
-    letter-spacing: 0.18em;
-    line-height: 1.3;
-  }
-  .river-compact .river-spot-eyebrow { font-size: 10px; letter-spacing: 0.14em; }
-  .river-spot-title {
-    appearance: none;
-    border: 0;
-    background: transparent;
-    padding: 0;
-    margin: 0;
-    font: inherit;
-    font-size: 13.5px;
-    font-weight: 660;
-    line-height: 1.5;
-    color: var(--fg);
-    text-align: left;
-    cursor: pointer;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    min-height: 3em;
-    transition: color 150ms ease;
-  }
-  .river-compact .river-spot-title { font-size: 12.5px; line-height: 1.45; min-height: 2.9em; }
-  .river-spot-title:hover { color: var(--orange); }
-  .river-spot-title:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; border-radius: 4px; }
-  .river-spot-meta {
-    font-size: 11px;
+    font-size: 11.5px;
     color: var(--muted);
-    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+  }
+  .river-spot-meta1, .river-spot-meta2 {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-variant-numeric: tabular-nums;
   }
+  .river-spot-meta2 { font-size: 10.5px; }
   .river-tooltip {
     position: absolute;
     z-index: 4;
     pointer-events: none;
-    max-width: 240px;
+    max-width: 320px;
     padding: 8px 10px;
     border-radius: 10px;
     background: var(--card-solid);
@@ -750,27 +808,70 @@
     text-overflow: ellipsis;
   }
   .river-tip-sub {
-    margin-top: 2px;
+    margin-top: 3px;
     font-size: 11px;
     color: var(--muted);
-    line-height: 1.4;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    line-height: 1.45;
+    white-space: normal;
+    word-break: break-word;
     font-variant-numeric: tabular-nums;
   }
-  .river-spot-mobile {
-    display: none;
-    position: static;
-    width: auto;
-    padding: 10px 2px 2px;
-    border-top: 1px solid var(--line);
-    margin-top: 10px;
-    left: auto;
-    top: auto;
+
+  .river-head-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .river-filter-pills {
+    display: inline-flex;
+    padding: 3px;
+    gap: 2px;
+    border-radius: 999px;
+    background: var(--bg-soft);
+    border: 1px solid var(--line);
   }
-  .river-spot-mobile .river-spot-title { min-height: 0; -webkit-line-clamp: 2; }
-  .river-compact .river-spot-mobile { top: auto; }
+  .river-filter-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--fg-2);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 150ms ease, color 150ms ease;
+  }
+  .river-filter-btn:hover { color: var(--fg); }
+  .river-filter-btn.on {
+    background: var(--card-solid);
+    color: var(--fg);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  }
+
+  /* 路由链展示（明细行 / 日志卡） */
+  .row-route-chain, .log-route-chain {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+    margin-top: 4px;
+    font-size: 11.5px;
+    line-height: 1.45;
+    min-width: 0;
+  }
+  .route-asked { color: var(--fg-2); font-size: 11.5px; word-break: break-all; }
+  .route-arrow { color: var(--orange); font-weight: 700; }
+  .route-arrow.danger { color: var(--red); }
+  .route-target { color: var(--fg); font-weight: 700; font-size: 12px; word-break: break-all; }
+  .route-served { color: var(--muted); font-size: 10.5px; }
+  .route-unresolved { color: var(--muted); font-size: 11px; }
+  .route-alias {
+    font-size: 10.5px;
+    color: var(--muted);
+    background: var(--bg-soft);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 0 6px;
+  }
+  .log-route-chain { margin-top: 5px; }
 
   .river-details-wrap {
     margin-top: 12px;
@@ -815,16 +916,19 @@
   }
 
   @media (max-width: 960px) {
-    .river-plate { height: 264px; }
-    .river-compact .river-plate { height: 214px; }
+    .river-layout { grid-template-columns: minmax(0, 1fr) 220px; }
+    .river-plate { height: 270px; }
+    .river-compact .river-plate { height: 236px; }
+    .log-time { margin-left: auto; color: var(--muted); font-size: 11px; white-space: nowrap; }
   }
   @media (max-width: 820px) {
-    .river-plate > .river-spot { display: none; }
-    .river-spot-mobile { display: block; }
+    .river-layout { grid-template-columns: 1fr; }
+    .river-spot { min-height: 0; }
   }
   @media (max-width: 640px) {
     .river-plate { height: 224px; }
-    .river-compact .river-plate { height: 190px; }
+    .river-compact .river-plate { height: 200px; }
+    .river-head-right { width: 100%; }
   }
 
   /* ---------- v3.2.0 账号与自动同步 / 设置 ---------- */

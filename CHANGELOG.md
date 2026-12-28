@@ -1,5 +1,16 @@
 # 更新记录
 
+## 3.6.0 — 2026-12-28
+
+**「最近请求」改造为当前 Magpie 路由架构（RouteFlow 四段路由流 + 旁路路由台账补全）**
+
+- **视觉与语义重构（`page/signal-river.js`）**：移除按入口模型固定只放行 Top-2 的假闸门；改为四段真实链路：客户端入口 → Hub 准入闸（20%W，仅 `forwarded:false` 的 401/403/413/上传 499 拦截以警示色终止）→ Magpie 路由层（43%W，区分路由组 `auto/` / `group/`、免费路由与直连模型，并展示路由节点）→ 实际上游模型（67%W，从入口色渐变到供应商色并汇聚到新的「上游模型」芯片星芒图标）。未解析路由时诚实降级为「仅入口视角」，不伪造供应商。
+- **右侧独立轮播与防压线（`page/signal-river.js` / `page/style.css`）**：`.river-spot` 改为独立右栏（桌面 248px，窄屏堆叠），双行展示「入口模型 → 实际 `provider/model`」、协议转换 `ep`、TTFT 与「路由组 / 免费 / 粘性 / 尝试 N 次」徽标；移除压在流线上的旧绝对定位。
+- **路由台账旁路补全（新增 `route-ledger.mjs`）**：反代流式转发主链路零阻塞；后台只读拉取网关 `/v1/magpie/usage/requests` 与 `/v1/magpie/trace`（3s 超时，空闲 20s / 活跃 4s 同步，连续失败退避），按显式 `x-magpie-route` 或「入口模型 + 完成时间（≤1.5s）」1:1 独占匹配；严格脱敏（不输出 `who` / `providerAccount` / `account` / `session`），原子写入 `~/.cache/magpie/portal-hub-routes.json` 供重启恢复；网关不可达时降级标注。
+- **反代与快照（`proxy.mjs` / `requests.mjs` / `page.mjs` / `panel.mjs`）**：本地拦截分支记录 `forwarded:false` 与拒绝原因 `error`；响应回调探测 `x-magpie-route`；`recordCall` 持久化 `forwarded` / `routeId`；`buildPageSnapshot()` 与面板 `/api/requests` 合并 `route` 字段并暴露 `stats.routeSync`；CSV 导出追加 `provider` / `targetModel` / `served` 列；`logs-clear` 同步清理路由缓存。
+- **页面交互（`page/app.js`）**：看板与日志新增路由筛选胶囊（全部 / 路由组 / 直连 / 重试切换 / 异常被拒）；明细行与日志卡改为展示 `入口模型 → 实际目标模型` 路由链与 `ep` / TTFT / tokens 信息；副标题汇总路由组命中与重试次数。
+- **测试**：新增 `test/route-ledger.test.mjs`（脱敏、1:1 匹配、本地拦截不误配、持久化幂等、失败降级），更新 `test/page.test.mjs` 覆盖四段布局与新命中语义；`npm test` 共 130 项全部通过；已用本机 Magpie 网关实测关联 12/12 条最近请求。
+
 ## 3.5.3 — 2026-12-27
 
 **隧道网络波动采样改用优选入口地址**

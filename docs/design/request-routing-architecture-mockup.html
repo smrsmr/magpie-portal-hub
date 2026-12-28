@@ -1,0 +1,1524 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>鹊枢 · 最近请求路由架构改造 — 交互设计稿</title>
+<style>
+  [hidden] { display: none !important; }
+  *, *::before, *::after { box-sizing: border-box; }
+  :root {
+    --font: "MiSans", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", "SFMono-Regular", Consolas, ui-monospace, monospace;
+    --bg: #f3f4f7;
+    --plate: #eceef2;
+    --card-solid: #ffffff;
+    --fg: #14161b;
+    --fg-2: rgba(20, 22, 27, .72);
+    --muted: #8b92a1;
+    --line: rgba(18, 23, 38, .08);
+    --line-strong: rgba(18, 23, 38, .15);
+    --orange: #ff6900;
+    --orange-soft: rgba(255, 105, 0, .11);
+    --green: #00a870;
+    --green-soft: rgba(0, 168, 112, .12);
+    --red: #e93b30;
+    --red-soft: rgba(233, 59, 48, .12);
+    --blue: #0d84ff;
+    --blue-soft: rgba(13, 132, 255, .12);
+    --purple: #7357ff;
+    --purple-soft: rgba(115, 87, 255, .12);
+    --shadow-card: 0 12px 34px rgba(26, 32, 54, .06), 0 1px 2px rgba(26, 32, 54, .04);
+    --shadow-float: 0 18px 50px rgba(20, 26, 44, .16);
+    --r-xl: 28px;
+    --r-lg: 20px;
+    --r-md: 14px;
+    --ease: cubic-bezier(.22, .8, .28, 1);
+  }
+  html[data-theme="dark"] {
+    --bg: #121317;
+    --plate: #232429;
+    --card-solid: #1b1c21;
+    --fg: #f4f5f7;
+    --fg-2: rgba(244, 245, 247, .78);
+    --muted: #8f94a3;
+    --line: rgba(255, 255, 255, .08);
+    --line-strong: rgba(255, 255, 255, .15);
+    --orange: #ff7a1a;
+    --orange-soft: rgba(255, 122, 26, .16);
+    --green: #2ad19c;
+    --green-soft: rgba(42, 209, 156, .14);
+    --red: #ff6b62;
+    --red-soft: rgba(255, 107, 98, .15);
+    --blue: #4aa3ff;
+    --blue-soft: rgba(74, 163, 255, .15);
+    --purple: #a18cff;
+    --purple-soft: rgba(161, 140, 255, .16);
+    --shadow-card: 0 18px 46px rgba(0, 0, 0, .36);
+    --shadow-float: 0 24px 64px rgba(0, 0, 0, .55);
+  }
+  body {
+    margin: 0;
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--fg);
+    background: var(--bg);
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); }
+
+  /* 顶部预览工具条 */
+  .mock-bar {
+    position: sticky; top: 0; z-index: 50;
+    display: flex; flex-direction: column; gap: 10px;
+    padding: 12px 24px;
+    background: color-mix(in srgb, var(--card-solid) 88%, transparent);
+    border-bottom: 1px dashed var(--line-strong);
+    backdrop-filter: blur(14px);
+  }
+  .mock-bar-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .mock-title { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--fg-2); }
+  .mock-title b { color: var(--fg); font-size: 14px; }
+  .mock-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--orange); box-shadow: 0 0 0 4px var(--orange-soft); }
+  .tag-pill { font-size: 11px; padding: 2px 9px; border-radius: 999px; background: var(--orange-soft); color: var(--orange); font-weight: 700; }
+  .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--plate); border: 1px solid var(--line); flex-wrap: wrap; }
+  .seg button {
+    appearance: none; border: 0; background: transparent; color: var(--fg-2);
+    font: inherit; font-size: 12.5px; font-weight: 600; padding: 6px 13px; border-radius: 999px;
+    cursor: pointer; transition: all 160ms ease;
+  }
+  .seg button:hover { color: var(--fg); }
+  .seg button.on { background: var(--card-solid); color: var(--fg); box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+  .seg button.on.legacy { background: var(--red); color: #fff; }
+  .btn {
+    appearance: none; border: 1px solid var(--line-strong); background: var(--card-solid); color: var(--fg);
+    font: inherit; font-size: 12.5px; font-weight: 600; padding: 6px 13px; border-radius: 999px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn.primary { background: var(--orange); border-color: var(--orange); color: #fff; }
+  .btn.tonal { background: var(--orange-soft); border-color: transparent; color: var(--orange); }
+
+  .page { max-width: 1180px; margin: 0 auto; padding: 22px 24px 60px; }
+
+  /* 模拟 Magpie 组件页面顶部上下文 */
+  .ctx-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+    margin-bottom: 16px; padding: 0 4px;
+  }
+  .ctx-tabs { display: inline-flex; gap: 6px; background: var(--plate); padding: 4px; border-radius: 999px; }
+  .ctx-tabs button {
+    border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600;
+    padding: 6px 16px; border-radius: 999px; cursor: pointer;
+  }
+  .ctx-tabs button.on { background: var(--card-solid); color: var(--orange); box-shadow: 0 1px 5px rgba(0,0,0,.08); }
+  .ctx-note { font-size: 12.5px; color: var(--muted); }
+
+  /* 对比说明横幅 */
+  .insight {
+    margin-bottom: 18px; padding: 14px 18px; border-radius: var(--r-lg);
+    border: 1px solid var(--line); background: var(--card-solid); box-shadow: var(--shadow-card);
+    display: flex; align-items: flex-start; gap: 12px; font-size: 13px; color: var(--fg-2);
+  }
+  .insight.legacy { border-color: color-mix(in srgb, var(--red) 32%, transparent); background: color-mix(in srgb, var(--red-soft) 45%, var(--card-solid)); }
+  .insight-icon { font-size: 16px; line-height: 1.4; }
+
+  /* 最近请求卡片 */
+  .card {
+    background: var(--card-solid); border: 1px solid var(--line); border-radius: var(--r-xl);
+    box-shadow: var(--shadow-card); padding: 24px;
+  }
+  .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
+  .card-title { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 18px; font-weight: 750; letter-spacing: -.01em; }
+  .card-title svg { width: 20px; height: 20px; stroke: var(--orange); fill: none; stroke-width: 2; stroke-linecap: round; }
+  .card-sub { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+  .head-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .filter-pills { display: inline-flex; padding: 3px; gap: 2px; background: var(--plate); border-radius: 999px; }
+  .filter-pills button { border: 0; background: transparent; color: var(--fg-2); font: inherit; font-size: 12px; font-weight: 600; padding: 5px 11px; border-radius: 999px; cursor: pointer; }
+  .filter-pills button.on { background: var(--card-solid); color: var(--fg); }
+
+  /* 新方案主容器：左画布 + 右信息栏 */
+  .rf-layout {
+    display: grid; grid-template-columns: minmax(0, 1fr) 248px; gap: 14px; align-items: stretch;
+  }
+  .river-plate {
+    position: relative; height: 288px; border-radius: var(--r-lg);
+    background: var(--plate); border: 1px solid var(--line); overflow: hidden; user-select: none;
+  }
+  .river-plate.compact { height: 248px; }
+  .river-plate canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .plate-legend {
+    position: absolute; left: 12px; bottom: 10px; display: flex; gap: 10px; flex-wrap: wrap;
+    font-size: 11px; color: var(--muted); pointer-events: none; z-index: 2;
+  }
+  .plate-legend span { display: inline-flex; align-items: center; gap: 4px; background: color-mix(in srgb, var(--plate) 82%, transparent); padding: 1px 6px; border-radius: 6px; }
+  .dot-sw { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+
+  /* 右侧独立信息栏（绝不与画布流线重叠） */
+  .spot-panel {
+    display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+    border-radius: var(--r-lg); background: var(--plate); border: 1px solid var(--line);
+    padding: 14px 15px; min-height: 248px; cursor: pointer; transition: border-color 160ms ease, transform 160ms ease;
+  }
+  .spot-panel:hover { border-color: var(--orange); }
+  .spot-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .spot-eyebrow { font-size: 11px; font-weight: 750; color: var(--orange); letter-spacing: .06em; }
+  .live-badge { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--muted); }
+  .live-badge i { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px var(--green-soft); }
+  .spot-route { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .spot-asked { font-family: var(--mono); font-size: 12px; color: var(--fg-2); word-break: break-all; line-height: 1.4; }
+  .spot-arrow { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--orange); font-weight: 700; }
+  .spot-arrow::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--orange), transparent); opacity: .5; }
+  .spot-target { font-family: var(--mono); font-size: 13.5px; font-weight: 750; color: var(--fg); word-break: break-all; line-height: 1.4; }
+  .spot-target.unresolved { font-family: var(--font); font-weight: 500; font-size: 12.5px; color: var(--muted); }
+  .spot-badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; min-height: 20px; }
+  .mini-pill { font-size: 10.5px; font-weight: 650; padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
+  .mini-pill.orange { background: var(--orange-soft); color: var(--orange); }
+  .mini-pill.green { background: var(--green-soft); color: var(--green); }
+  .mini-pill.blue { background: var(--blue-soft); color: var(--blue); }
+  .mini-pill.purple { background: var(--purple-soft); color: var(--purple); }
+  .mini-pill.red { background: var(--red-soft); color: var(--red); }
+  .mini-pill.gray { background: var(--line); color: var(--fg-2); }
+  .spot-meta { border-top: 1px solid var(--line); padding-top: 9px; font-size: 11.5px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
+  .spot-meta .ep { font-family: var(--mono); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .spot-item-enter { animation: fadeUp .24s var(--ease); }
+  @keyframes fadeUp { from { opacity: .25; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* 旧版复刻样式（仅 Scenario = legacy 时） */
+  .legacy-stage { position: relative; height: 236px; border-radius: var(--r-lg); background: var(--plate); border: 1px solid var(--line); overflow: hidden; }
+  .legacy-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .legacy-spot { position: absolute; left: 72%; top: 52%; width: 26%; z-index: 2; }
+  .legacy-spot .spot-target { font-family: var(--font); font-size: 13px; }
+
+  /* 图例与链路说明 */
+  .flow-legend { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 12px; font-size: 12px; color: var(--muted); }
+  .flow-legend .lg { display: inline-flex; align-items: center; gap: 6px; }
+  .line-sample { width: 22px; height: 3px; border-radius: 2px; background: linear-gradient(90deg, #c084fc, #60a5fa); }
+  .line-sample.reject { background: linear-gradient(90deg, var(--red), transparent); }
+
+  /* 下方明细 */
+  .details-wrap { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+  .details-bar { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: 12.5px; }
+  .details-bar button { border: 0; background: transparent; color: var(--fg-2); font: inherit; cursor: pointer; }
+  .req-list { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .req-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 11px 14px; border-radius: var(--r-md); background: var(--plate); border: 1px solid transparent;
+    transition: border-color .2s ease, background .2s ease;
+  }
+  .req-row.active { border-color: var(--orange); background: color-mix(in srgb, var(--orange-soft) 40%, var(--plate)); }
+  .req-left { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .req-title { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 13px; font-weight: 700; }
+  .req-chain { font-family: var(--mono); font-size: 12px; color: var(--fg-2); display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+  .req-chain b { color: var(--fg); font-weight: 700; }
+  .req-chain .arr { color: var(--orange); font-weight: 800; }
+  .req-sub { font-size: 11.5px; color: var(--muted); font-family: var(--mono); }
+  .req-side { text-align: right; flex: none; font-size: 12px; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+  .req-side small { display: block; color: var(--muted); margin-top: 3px; }
+
+  /* 设计说明区 */
+  .notes-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 20px; }
+  .note-card { background: var(--card-solid); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px 18px; }
+  .note-card h4 { margin: 0 0 8px; font-size: 13.5px; display: flex; align-items: center; gap: 7px; }
+  .note-card p { margin: 0; font-size: 12.5px; color: var(--fg-2); line-height: 1.65; }
+  .note-num { width: 20px; height: 20px; border-radius: 50%; background: var(--orange-soft); color: var(--orange); font-size: 11px; display: inline-flex; align-items: center; justify-content: center; }
+
+  /* Tooltip */
+  .rf-tip {
+    position: fixed; z-index: 100; pointer-events: none; max-width: 310px;
+    background: var(--card-solid); border: 1px solid var(--line-strong); border-radius: 12px;
+    box-shadow: var(--shadow-float); padding: 9px 12px; color: var(--fg); font-size: 12px;
+  }
+  .rf-tip .t { font-weight: 700; display: flex; align-items: center; gap: 6px; }
+  .rf-tip .s { color: var(--muted); margin-top: 3px; line-height: 1.45; }
+
+  /* Modal */
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.5); backdrop-filter: blur(4px); z-index: 200; display: grid; place-items: center; padding: 20px; }
+  .modal { background: var(--card-solid); border: 1px solid var(--line-strong); border-radius: 24px; width: min(760px, 96vw); max-height: 84vh; display: flex; flex-direction: column; overflow: hidden; }
+  .modal-h { padding: 16px 20px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; font-weight: 750; }
+  .modal-b { padding: 16px 20px; overflow: auto; font-family: var(--mono); font-size: 12px; white-space: pre; background: var(--plate); margin: 0; color: var(--fg); }
+
+  @media (max-width: 880px) {
+    .rf-layout { grid-template-columns: 1fr; }
+    .spot-panel { min-height: 0; }
+    .notes-grid { grid-template-columns: 1fr; }
+    .page { padding: 16px 14px 48px; }
+    .card { padding: 18px 16px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="mock-bar">
+  <div class="mock-bar-row">
+    <div class="mock-title">
+      <span class="mock-dot"></span>
+      <b>鹊枢 Portal Hub · 最近请求路由架构改造</b>
+      <span class="tag-pill">设计稿 v0.1</span>
+      <span style="color:var(--muted)">对照文档：docs/design/request-routing-architecture.md</span>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn" id="btn-contract">查看当前条 route 数据契约</button>
+      <button class="btn" id="btn-theme">☀ 浅色主题</button>
+    </div>
+  </div>
+  <div class="mock-bar-row">
+    <div class="seg" id="scenario-seg">
+      <button data-sc="legacy">0. 现状复刻（假闸门）</button>
+      <button data-sc="mixed" class="on">1. 当前真实混合流量</button>
+      <button data-sc="groups">2. 路由组扇出分流</button>
+      <button data-sc="denied">3. Hub 准入真实拦截</button>
+      <button data-sc="retries">4. 故障重试与切换</button>
+      <button data-sc="fallback">5. 降级：未采集到路由</button>
+    </div>
+  </div>
+</div>
+
+<div class="page">
+  <div class="ctx-bar">
+    <div class="ctx-tabs">
+      <button id="tab-board" class="on">看板 · 最近请求</button>
+      <button id="tab-logs">日志 · 完整路由视图</button>
+    </div>
+    <div class="ctx-note">演示数据取自本机真实路由形态（auto/deepseek、auto/hy4.1-flash、DSH / Codex、/v1/responses 协议转换）</div>
+  </div>
+
+  <div class="insight" id="insight"></div>
+
+  <section class="card" id="main-card">
+    <div class="card-head">
+      <div>
+        <h2 class="card-title">
+          <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+          最近请求
+        </h2>
+        <p class="card-sub" id="card-sub">—</p>
+      </div>
+      <div class="head-right" id="head-right">
+        <div class="filter-pills" id="filter-pills" hidden>
+          <button data-f="all" class="on">全部</button>
+          <button data-f="group">路由组</button>
+          <button data-f="direct">直连</button>
+          <button data-f="retry">重试/切换</button>
+          <button data-f="err">异常被拒</button>
+        </div>
+        <button class="btn tonal" id="btn-view-all">查看全部</button>
+      </div>
+    </div>
+
+    <!-- 新方案：左画布 + 右独立轮播栏 -->
+    <div id="new-view">
+      <div class="rf-layout" id="rf-layout">
+        <div class="river-plate" id="river-plate">
+          <canvas id="rf-canvas"></canvas>
+        </div>
+        <div class="spot-panel" id="spot-panel" title="点击定位下方对应请求明细">
+          <div>
+            <div class="spot-top">
+              <span class="spot-eyebrow" id="spot-eyebrow">最近请求</span>
+              <span class="live-badge"><i></i>实时</span>
+            </div>
+            <div class="spot-route" id="spot-body" style="margin-top:10px">
+              <div class="spot-asked" id="spot-asked">—</div>
+              <div class="spot-arrow" id="spot-arrow">命中上游</div>
+              <div class="spot-target" id="spot-target">—</div>
+              <div class="spot-badges" id="spot-badges"></div>
+            </div>
+          </div>
+          <div class="spot-meta">
+            <div id="spot-meta1">—</div>
+            <div class="ep" id="spot-ep">—</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 旧版复刻视图 -->
+    <div id="legacy-view" hidden>
+      <div class="legacy-stage" id="legacy-stage">
+        <canvas id="legacy-canvas"></canvas>
+        <div class="legacy-spot">
+          <div class="spot-eyebrow">最近请求</div>
+          <div style="font-weight:700;margin-top:6px;font-size:13px" id="legacy-title">auto/deepseek-v4.1-flash · /v1/responses</div>
+          <div class="muted" style="font-size:11.5px;margin-top:8px" id="legacy-meta">DSH · 200 · 3.11s · 1 分钟前</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="flow-legend" id="flow-legend"></div>
+
+    <div class="details-wrap">
+      <div class="details-bar">
+        <span id="details-title">最近请求明细（前 5 条）</span>
+        <button id="btn-toggle-details">收起明细 ⌃</button>
+      </div>
+      <div class="req-list" id="req-list"></div>
+    </div>
+  </section>
+
+  <div class="notes-grid" id="notes-grid"></div>
+</div>
+
+<div class="rf-tip" id="rf-tip" hidden><div class="t" id="tip-t"></div><div class="s" id="tip-s"></div></div>
+<div class="modal-backdrop" id="contract-modal" hidden>
+  <div class="modal">
+    <div class="modal-h">
+      <span id="contract-title">route 字段数据契约（脱敏后进入 page/data.js 快照）</span>
+      <button class="btn" id="btn-close-modal">关闭</button>
+    </div>
+    <pre class="modal-b" id="contract-json"></pre>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- 色板与基础工具 ----------
+  const MODEL_PALETTE_DARK = ["#c084fc", "#34d399", "#60a5fa", "#fb7185", "#22d3ee", "#facc15", "#a3e635"];
+  const MODEL_PALETTE_LIGHT = ["#9333ea", "#16a34a", "#2563eb", "#e11d48", "#0891b2", "#ca8a04", "#65a30d"];
+  const PROV_COLORS = {
+    "tencent": { r: 52, g: 211, b: 153 },
+    "deepseek-ai": { r: 96, g: 165, b: 250 },
+    "wps-lingxi": { r: 192, g: 132, b: 252 },
+    "raccoon": { r: 34, g: 211, b: 238 },
+    "autoclaw-cn": { r: 255, g: 122, b: 26 },
+    "deepseek": { r: 167, g: 139, b: 250 },
+    "opencode-go": { r: 250, g: 204, b: 21 }
+  };
+  const PROV_NAMES = {
+    "tencent": "腾讯云",
+    "deepseek-ai": "DeepSeek AI",
+    "wps-lingxi": "WPS 灵犀",
+    "raccoon": "商汤小浣熊",
+    "autoclaw-cn": "AutoClaw",
+    "deepseek": "DeepSeek",
+    "opencode-go": "OpenCode Go"
+  };
+
+  function hexRgb(h) {
+    const n = parseInt(h.slice(1), 16);
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+  }
+  function rgba(c, a) { return "rgba(" + c.r + "," + c.g + "," + c.b + "," + a + ")"; }
+  function mixRgb(a, b, t) { return { r: Math.round(a.r + (b.r - a.r) * t), g: Math.round(a.g + (b.g - a.g) * t), b: Math.round(a.b + (b.b - a.b) * t) }; }
+  function provRgb(p) { return PROV_COLORS[p] || { r: 148, g: 163, b: 184 }; }
+  function fmtMs(ms) { const n = Number(ms) || 0; return n >= 1000 ? (n / 1000).toFixed(2) + "s" : Math.round(n) + "ms"; }
+  function fmtAgo(min) { return min < 1 ? "刚刚" : min < 60 ? Math.round(min) + " 分钟前" : Math.round(min / 60) + " 小时前"; }
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+  // ---------- 构造演示请求（基于本机真实数据形态） ----------
+  const GROUP_DS_MEMBERS = ["raccoon/sn-deepseek-v4-1-flash-1214", "deepseek-ai/deepseek-v4.1-flash", "deepseek-ai/deepseek-v4.1-flash-sg", "tencent/deepseek-v4.1-flash", "wps-lingxi/deepseek-v4.1-flash-1214", "autoclaw-cn/zai_auto-fast"];
+  const GROUP_HY_MEMBERS = ["deepseek-ai/hy4.1-flash", "deepseek/hy4.1-flash"];
+
+  function makeReq(i, spec) {
+    const t = new Date(Date.now() - i * 21000).toISOString();
+    return Object.assign({
+      t, ms: 3111, in: 45000, out: 160, path: "/v1/responses",
+      keyName: i % 3 === 0 ? "DSH" : "Codex",
+      status: 200, forwarded: true, route: null
+    }, spec, { t });
+  }
+
+  function rtGroup(asked, groupId, groupName, routing, provider, targetModel, opts) {
+    return Object.assign({
+      enrichStatus: "ok", source: "ledger+trace", routeId: 1798418650400,
+      kind: "group", asked,
+      group: { id: groupId, ref: asked, name: groupName, routing: routing || "" },
+      provider, providerName: PROV_NAMES[provider] || provider,
+      targetModel, served: targetModel.split("/")[1],
+      swapped: false, ep: "/v1/responses → /v1/chat/completions",
+      ttftMs: 1390, retries: 0,
+      tries: [{ provider, model: targetModel.split("/")[1], status: 200, ms: 3000 }],
+      affinity: { kept: true, why: "turn" }
+    }, opts || {});
+  }
+  function rtDirect(asked, provider, targetModel, opts) {
+    return Object.assign({
+      enrichStatus: "ok", source: "ledger+trace", routeId: 1798418650500,
+      kind: "model", asked,
+      provider, providerName: PROV_NAMES[provider] || provider,
+      targetModel, served: targetModel.split("/")[1],
+      swapped: false, ep: "/v1/responses → /v1/chat/completions",
+      ttftMs: 1859, retries: 0,
+      tries: [{ provider, model: targetModel.split("/")[1], status: 200, ms: 2100 }],
+      affinity: { kept: true, why: "turn" }
+    }, opts || {});
+  }
+
+  const SCENARIOS = {
+    legacy: {
+      title: "现状复刻：为什么「假 Top-2 闸门」会误导用户",
+      legacy: true,
+      desc: "当前线上代码按入口 model 分束后，硬编码 keptCount = Math.min(bundles.length - 1, 2) 只放行 2 个束；其余大量 HTTP 200 成功的流线被画成「过闸后截断 / 未入选」。而右侧唯一的日志图标无法告诉你 auto/... 到底路由到了哪家供应商。",
+      reqs: []
+    },
+    mixed: {
+      title: "新方案：入口 → Hub 准入 → Magpie 路由层 → 实际上游",
+      desc: "左侧按入口模型聚色，穿过 20%W 的真实 Hub 准入闸（正常请求全部通过），在 43%W 显示路由组/直连节点，再分流到 68%W 的真实上游供应商色带。右侧独立信息栏显示「入口模型 → 实际 provider/model」与协议转换，彻底不再与流线重叠。",
+      reqs: [
+        makeReq(0, { model: "auto/deepseek-v4.1-flash", ms: 3111, route: rtGroup("auto/deepseek-v4.1-flash", "auto-deepseek-v4-1-flash", "DeepSeek V4.1 Flash", "", "tencent", "tencent/deepseek-v4.1-flash") }),
+        makeReq(1, { model: "auto/hy4.1-flash", ms: 2130, in: 33135, out: 31, route: rtGroup("auto/hy4.1-flash", "auto-hy4-1-flash", "Hy4.1 flash", "free", "deepseek-ai", "deepseek-ai/hy4.1-flash", { served: "hy4.1-flash-free" }) }),
+        makeReq(2, { model: "deepseek-v4.1-flash-1214", ms: 4720, keyName: "DSH", route: rtDirect("deepseek-v4.1-flash-1214", "wps-lingxi", "wps-lingxi/deepseek-v4.1-flash-1214") }),
+        makeReq(3, { model: "auto/deepseek-v4.1-flash", ms: 2858, route: rtGroup("auto/deepseek-v4.1-flash", "auto-deepseek-v4-1-flash", "DeepSeek V4.1 Flash", "", "deepseek-ai", "deepseek-ai/deepseek-v4.1-flash", { affinity: { kept: false, why: "turn" } }) }),
+        makeReq(4, { model: "auto/hy4.1-flash", ms: 3097, keyName: "Codex", route: rtGroup("auto/hy4.1-flash", "auto-hy4-1-flash", "Hy4.1 flash", "free", "deepseek", "deepseek/hy4.1-flash", { ep: "/v1/responses", served: "hy4.1-flash-free" }) }),
+        makeReq(5, { model: "auto/deepseek-v4.1-flash", ms: 6118, route: rtGroup("auto/deepseek-v4.1-flash", "auto-deepseek-v4-1-flash", "DeepSeek V4.1 Flash", "", "raccoon", "raccoon/sn-deepseek-v4-1-flash-1214", { served: "sn-deepseek-v4-1-flash-1214", affinity: { kept: false, why: "first" } }) }),
+        makeReq(6, { model: "deepseek-v4.1-flash-1214", ms: 4450, keyName: "DSH", route: rtDirect("deepseek-v4.1-flash-1214", "wps-lingxi", "wps-lingxi/deepseek-v4.1-flash-1214", { affinity: { kept: true, why: "turn" } }) }),
+        makeReq(7, { model: "auto/hy4.1-flash", ms: 1729, route: rtGroup("auto/hy4.1-flash", "auto-hy4-1-flash", "Hy4.1 flash", "free", "deepseek-ai", "deepseek-ai/hy4.1-flash", { served: "hy4.1-flash-free" }) }),
+        makeReq(8, { model: "auto/deepseek-v4.1-flash", ms: 9512, route: rtGroup("auto/deepseek-v4.1-flash", "auto-deepseek-v4-1-flash", "DeepSeek V4.1 Flash", "", "wps-lingxi", "wps-lingxi/deepseek-v4.1-flash-1214") }),
+        makeReq(9, { model: "auto/deepseek-v4.1-flash", ms: 2280, route: rtGroup("auto/deepseek-v4.1-flash", "auto-deepseek-v4-1-flash", "DeepSeek V4.1 Flash", "", "tencent", "tencent/deepseek-v4.1-flash") })
+      ]
+    },
+    groups: {
+      title: "路由组扇出：看清一个 auto 组如何把流量分给多家上游",
+      desc: "一个紫色/青色的路由组束在穿过 Magpie 路由节点后，通过「入口色 → 供应商色」平滑渐变扇出到腾讯云、DeepSeek AI、WPS 灵犀、商汤小浣熊等不同供应商束；免费路由组带绿色「免费」徽标。",
+      reqs: [
+        makeReq(0, { model: "auto/deepseek-v4.1-flash", ms: 2680, route: rtGroup("auto/deepseek-v4.1-flash", "auto-deepseek-v4-1-flash", "DeepSeek V4.1 Flash", "", "tencent", "tencent/deepseek-v4.1-flash") }),
+        makeReq(1, { model: "auto/deepseek-v4.1-flash", ms: 3120, route: rtGroup("auto/deepseek-v4.1-flash", "auto-deepseek-v4-1-flash", "DeepSeek V4.1 Flash", "", "deepseek-ai", "deepseek-ai/deepseek-v4.1-flash") }),
+        makeReq(2, { model: "auto/hy4.1-flash", ms: 2050, route: rtGroup("auto/hy4.1-flash", "auto-hy4-1-flash", "Hy4.1 flash", "free", "deepseek", "deepseek/hy4.1-flash") }),
+        makeReq(3, { model: "group/deepseek-v4-1-flash", modelLabel: "额度消耗", ms: 4220, route: rtGroup("group/deepseek-v4-1-flash", "deepseek-v4-1-flash", "额度消耗", "", "wps-lingxi", "wps-lingxi/deepseek-v4.1-flash-1214") }),
+        makeReq(4, { model: "auto/deepseek-v4.1-flash", ms: 2950, route: rtGroup("auto/deepseek-v4.1-flash", "auto-deepseek-v4-1-flash", "DeepSeek V4.1 Flash", "", "raccoon", "raccoon/sn-deepseek-v4-1-flash-1214") }),
+        makeReq(5, { model: "auto/hy4.1-flash", ms: 1980, route: rtGroup("auto/hy4.1-flash", "auto-hy4-1-flash", "Hy4.1 flash", "free", "deepseek-ai", "deepseek-ai/hy4.1-flash") }),
+        makeReq(6, { model: "auto/deepseek-v4.1-flash", ms: 3410, route: rtGroup("auto/deepseek-v4.1-flash", "auto-deepseek-v4-1-flash", "DeepSeek V4.1 Flash", "", "autoclaw-cn", "autoclaw-cn/zai_auto-fast", { targetModel: "autoclaw-cn/zai_auto-fast", served: "zai_auto-fast" }) }),
+        makeReq(7, { model: "group/deepseek-v4-1-flash", ms: 3890, route: rtGroup("group/deepseek-v4-1-flash", "deepseek-v4-1-flash", "额度消耗", "", "deepseek-ai", "deepseek-ai/deepseek-v4.1-flash-sg", { targetModel: "deepseek-ai/deepseek-v4.1-flash-sg" }) })
+      ]
+    },
+    denied: {
+      title: "准入闸语义真实：只有被 Hub 拒绝的请求才会在闸口终止",
+      desc: "无权限密钥（401）、模型不在白名单（403 model_not_allowed）、来源 IP 被拒（403 ip_not_allowed）的请求在 x=0.20W 处以警示色渐隐，Tooltip 明确写明「未过 Hub 准入」，且绝不占用 Magpie 网关的路由台账。其余成功请求 100% 到达右侧供应商。",
+      reqs: [
+        makeReq(0, { model: "auto/deepseek-v4.1-flash", ms: 2650, route: rtGroup("auto/deepseek-v4.1-flash", "auto-deepseek-v4-1-flash", "DeepSeek V4.1 Flash", "", "tencent", "tencent/deepseek-v4.1-flash") }),
+        makeReq(1, { model: "gpt-5.3-codex", status: 403, ms: 8, forwarded: false, keyName: "旧手机", error: "model_not_allowed" }),
+        makeReq(2, { model: "auto/hy4.1-flash", ms: 2210, route: rtGroup("auto/hy4.1-flash", "auto-hy4-1-flash", "Hy4.1 flash", "free", "deepseek-ai", "deepseek-ai/hy4.1-flash") }),
+        makeReq(3, { model: "deepseek/deepseek-r1", status: 401, ms: 3, forwarded: false, keyName: "(无效key)", error: "invalid_api_key" }),
+        makeReq(4, { model: "deepseek-v4.1-flash-1214", ms: 3980, keyName: "DSH", route: rtDirect("deepseek-v4.1-flash-1214", "wps-lingxi", "wps-lingxi/deepseek-v4.1-flash-1214") }),
+        makeReq(5, { model: "claude-opus-4-6", status: 403, ms: 6, forwarded: false, keyName: "临时脚本", error: "model_not_allowed" }),
+        makeReq(6, { model: "auto/hy4.1-flash", ms: 1930, route: rtGroup("auto/hy4.1-flash", "auto-hy4-1-flash", "Hy4.1 flash", "free", "deepseek", "deepseek/hy4.1-flash") }),
+        makeReq(7, { model: "auto/deepseek-v4.1-flash", ms: 5210, status: 502, keyName: "DSH", route: rtGroup("auto/deepseek-v4.1-flash", "auto-deepseek-v4-1-flash", "DeepSeek V4.1 Flash", "", "raccoon", "raccoon/sn-deepseek-v4-1-flash-1214", { tries: [{ provider: "raccoon", model: "sn-deepseek-v4-1-flash-1214", status: 502, ms: 5100 }], retries: 0 }) })
+      ]
+    },
+    retries: {
+      title: "重试与切换可观测：不只看到最后结果，还看到尝试过程",
+      desc: "当首选供应商返回 429 限流或 5xx，Magpie 网关会按 order 序列尝试后续账号/成员。路由流在右半段用橙色「尝试 N 次」徽标与折点提示，明细与右侧卡片展示最终是谁回答了。",
+      reqs: [
+        makeReq(0, { model: "auto/deepseek-v4.1-flash", ms: 4820, route: rtGroup("auto/deepseek-v4.1-flash", "auto-deepseek-v4-1-flash", "DeepSeek V4.1 Flash", "", "tencent", "tencent/deepseek-v4.1-flash", {
+          retries: 1,
+          tries: [
+            { provider: "wps-lingxi", model: "deepseek-v4.1-flash-1214", status: 429, ms: 640 },
+            { provider: "tencent", model: "deepseek-v4.1-flash", status: 200, ms: 4080 }
+          ]
+        }) }),
+        makeReq(1, { model: "auto/hy4.1-flash", ms: 2190, route: rtGroup("auto/hy4.1-flash", "auto-hy4-1-flash", "Hy4.1 flash", "free", "deepseek-ai", "deepseek-ai/hy4.1-flash", { retries: 1, tries: [{ provider: "deepseek", model: "hy4.1-flash", status: 503, ms: 380 }, { provider: "deepseek-ai", model: "hy4.1-flash", status: 200, ms: 1790 }] }) }),
+        makeReq(2, { model: "auto/deepseek-v4.1-flash", ms: 2870, route: rtGroup("auto/deepseek-v4.1-flash", "auto-deepseek-v4-1-flash", "DeepSeek V4.1 Flash", "", "deepseek-ai", "deepseek-ai/deepseek-v4.1-flash", { retries: 2, tries: [{ provider: "raccoon", model: "x", status: 429, ms: 210 }, { provider: "wps-lingxi", model: "y", status: 429, ms: 300 }, { provider: "deepseek-ai", model: "z", status: 200, ms: 2300 }] }) }),
+        makeReq(3, { model: "deepseek-v4.1-flash-1214", ms: 3600, route: rtDirect("deepseek-v4.1-flash-1214", "wps-lingxi", "wps-lingxi/deepseek-v4.1-flash-1214") })
+      ]
+    },
+    fallback: {
+      title: "诚实降级：拿不到网关路由台账时，绝不编造上游",
+      desc: "历史 JSONL 日志没有 route 字段，或网关 3425 暂时不可达时，河流自动切到「入口视角」降级模式：正常请求穿过 Hub 准入闸后汇入日志落账图标，线条保持单色半透明，右侧卡片与明细明确提示「未解析到上游路由详情」。",
+      reqs: [
+        makeReq(0, { model: "auto/deepseek-v4.1-flash", ms: 3111, route: { enrichStatus: "unmatched" } }),
+        makeReq(1, { model: "auto/hy4.1-flash", ms: 2130, route: null }),
+        makeReq(2, { model: "deepseek-v4.1-flash-1214", ms: 4720, route: null }),
+        makeReq(3, { model: "auto/deepseek-v4.1-flash", ms: 2858, route: { enrichStatus: "unavailable" } }),
+        makeReq(4, { model: "auto/hy4.1-flash", ms: 1930, route: null })
+      ]
+    }
+  };
+
+  // ---------- 状态 ----------
+  const state = {
+    sc: "mixed",
+    view: "board",       // board | logs
+    theme: "dark",
+    filter: "all",
+    detailsOpen: true,
+    spotIdx: 0,
+    hoverIdx: -1,
+    selectedKey: "",
+    layout: null,
+    particles: [],
+    lastTs: 0,
+    spotTimer: 0
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const tipEl = $("rf-tip"), tipT = $("tip-t"), tipS = $("tip-s");
+
+  function currentReqs() {
+    const all = SCENARIOS[state.sc].reqs.slice();
+    if (state.view !== "logs" || state.filter === "all") return all;
+    return all.filter((r) => {
+      const isG = r.route && r.route.kind === "group";
+      if (state.filter === "group") return isG;
+      if (state.filter === "direct") return r.forwarded !== false && !isG && !!r.route && !!r.route.provider;
+      if (state.filter === "retry") return r.route && r.route.retries > 0;
+      if (state.filter === "err") return r.status >= 400;
+      return true;
+    });
+  }
+
+  function entryColorIdx(model) {
+    const s = String(model || "");
+    let h = 0;
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return h % MODEL_PALETTE_DARK.length;
+  }
+
+  // ---------- 新方案模型与布局 ----------
+  function buildFlowModel(reqs) {
+    const groups = new Map();
+    for (const r of reqs) {
+      const key = r.model || "未指定";
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(r);
+    }
+    const entries = Array.from(groups.entries()).map(([label, list]) => ({
+      label,
+      count: list.length,
+      colorIndex: entryColorIdx(label),
+      reqs: list
+    })).sort((a, b) => b.count - a.count).slice(0, 6);
+
+    // 计算下游 provider 聚合束
+    const provMap = new Map();
+    for (const r of reqs) {
+      const rt = r.route;
+      const known = r.forwarded !== false && rt && rt.provider;
+      const pk = known ? rt.provider : "__direct_to_log__";
+      if (!provMap.has(pk)) provMap.set(pk, { key: pk, provider: known ? rt.provider : "", count: 0, ok: 0, reqs: [] });
+      const p = provMap.get(pk);
+      p.count++;
+      if (r.status < 400) p.ok++;
+      p.reqs.push(r);
+    }
+    const providers = Array.from(provMap.values()).sort((a, b) => b.count - a.count).slice(0, 6);
+    return { entries, providers, total: reqs.length };
+  }
+
+  function buildFlowLayout(W, H, reqs, compact) {
+    const model = buildFlowModel(reqs);
+    const gateX = W * 0.20;
+    const dropEndX = W * 0.255;
+    const routeX = W * 0.43;
+    const provX = W * 0.67;
+    const outX = W * 0.725;
+    const iconX = W * 0.755;
+    const iconW = clamp(Math.round(W * 0.036), 26, 38);
+    const iconH = Math.round(iconW * 1.32);
+    const iconY = H * 0.44;
+    const iconRect = { x: iconX, y: iconY - iconH / 2, w: iconW, h: iconH };
+
+    const hasKnownProv = model.providers.some((p) => p.key !== "__direct_to_log__");
+    const nodesIn = model.entries.map((e) => {
+      // 为该入口模型下各请求找出目标节点键
+      const routeGroups = new Map();
+      for (const r of e.reqs) {
+        const rt = r.route;
+        const isGroup = r.forwarded !== false && rt && (rt.kind === "group" || /^(auto|group)\//.test(r.model));
+        const rk = r.forwarded === false ? "__denied__" : (isGroup ? (rt.group?.ref || rt.asked || r.model) : (rt && rt.provider ? (rt.targetModel || r.model) : "__unknown_route__"));
+        if (!routeGroups.has(rk)) routeGroups.set(rk, []);
+        routeGroups.get(rk).push(r);
+      }
+      return Object.assign({}, e, { routeGroups: Array.from(routeGroups.entries()).map(([k, list]) => ({ key: k, reqs: list })) });
+    });
+
+    // 扁平化每个 entry 的子流束，用于在 routeX 层排布节点槽位
+    const routeNodesMap = new Map();
+    for (const en of nodesIn) {
+      for (const rg of en.routeGroups) {
+        const isDen = rg.key === "__denied__";
+        const firstRt = rg.reqs[0].route;
+        let label = rg.key;
+        if (isDen) label = "未过准入";
+        else if (rg.key === "__unknown_route__") label = en.label + "（未解析）";
+        const kind = isDen ? "denied" : (rg.reqs[0].forwarded !== false && firstRt && firstRt.kind === "group") || /^(auto|group)\//.test(rg.key) && rg.key !== "__unknown_route__" ? "group" : (rg.key === "__unknown_route__" ? "unknown" : "model");
+        if (!routeNodesMap.has(rg.key)) {
+          routeNodesMap.set(rg.key, { key: rg.key, label, kind, routing: firstRt?.group?.routing || "", count: 0, membersCount: isDen ? 0 : (kind === "group" ? (firstRt?.group?.members?.length || (rg.key.includes("hy4") ? 2 : 6)) : 1), items: [] });
+        }
+        const node = routeNodesMap.get(rg.key);
+        node.count += rg.reqs.length;
+        for (const r of rg.reqs) {
+          node.items.push({ entry: en, req: r });
+        }
+      }
+    }
+
+    const nodes = Array.from(routeNodesMap.values());
+    // 排序：正常路由组、直连、unknown，denied 放最下或按入口位置（不单独建节点，denied 在 gateX 就断了）
+    const activeNodes = nodes.filter((n) => n.kind !== "denied");
+    activeNodes.sort((a, b) => b.count - a.count);
+    const N = Math.max(1, activeNodes.length);
+    const spanTop = H * 0.17, spanBot = H * (compact ? 0.74 : 0.76);
+    activeNodes.forEach((n, i) => {
+      n.slotY = N === 1 ? (spanTop + spanBot) / 2 : spanTop + (spanBot - spanTop) * (i / (N - 1));
+      n.halfSpan = Math.min(13, ((spanBot - spanTop) / N) * 0.34);
+    });
+
+    // Provider 槽位 Y
+    const P = Math.max(1, model.providers.length);
+    const provTop = H * 0.20, provBot = H * (compact ? 0.70 : 0.72);
+    model.providers.forEach((p, i) => {
+      p.slotY = model.providers.length === 1 ? iconY : provTop + (provBot - provTop) * (i / (P - 1));
+      p.halfSpan = Math.min(10, ((provBot - provTop) / P) * 0.3);
+    });
+
+    // 生成单请求流线（每请求 1-3 根细丝，最多 110 根）
+    const strands = [];
+    const totalWeight = activeNodes.reduce((a, n) => a + n.items.length, 0) || 1;
+    let sid = 0;
+
+    // 1) 被拒绝的流线：按入口分散，终止在 dropEndX
+    for (const en of nodesIn) {
+      const deniedList = (en.routeGroups.find((g) => g.key === "__denied__")?.reqs) || [];
+      const eIdx = nodesIn.indexOf(en);
+      const baseY = H * (0.18 + (eIdx / Math.max(1, nodesIn.length - 1)) * 0.62);
+      for (const r of deniedList) {
+        const sy = baseY + (sid % 5 - 2) * 4;
+        const prePts = makeCurvePts(0, gateX, sy + (fracHash(sid) - .5) * H * 0.18, sy, 24, H);
+        const postPts = makeCurvePts(gateX, dropEndX, sy, sy, 10, H);
+        strands.push({ id: sid++, req: r, entry: en, colorIndex: en.colorIndex, admitted: false, reachedUpstream: false, prePts, postPts, yEnd: sy, targetY: sy, prov: null, routeNode: null, retries: 0 });
+      }
+    }
+
+    // 2) 正常流线：按 activeNodes 分配密度
+    for (const n of activeNodes) {
+      const cnt = n.items.length;
+      // 每个 item 根据权重产生 2~5 根丝，保证视觉丰盈
+      const totalSilk = clamp(Math.round(12 + (cnt / totalWeight) * 42), 12, 34);
+      for (let k = 0; k < totalSilk; k++) {
+        const item = n.items[k % cnt];
+        const r = item.req;
+        const frac = (k + 0.5) / totalSilk - 0.5;
+        const yTrack = n.slotY + frac * (n.halfSpan * 2);
+        const srcY = clamp(n.slotY + (fracHash(sid * 3 + 1) - 0.5) * H * 0.48 + frac * H * 0.14, H * 0.08, H * 0.80);
+        const prePts = makeCurvePts(0, routeX, srcY, yTrack, 34, H, gateX);
+        // 找到该 item 对应的 provider 槽位
+        const pk = r.route && r.route.provider ? r.route.provider : "__direct_to_log__";
+        const prov = model.providers.find((p) => p.key === pk) || model.providers[0];
+        const targetY = prov ? prov.slotY + frac * (prov.halfSpan * 1.8) : iconY;
+        // 两段平滑曲线拼接：routeX -> provX 扇出到供应商槽位，provX -> outX 继续收拢进终点图标，杜绝丝带悬空截断
+        const seg1 = makeCurvePts(routeX, provX, yTrack, targetY, 22, H);
+        const seg2 = makeCurvePts(provX, outX, targetY, hasKnownProv ? iconY + (prov ? (targetY - prov.slotY) * 0.12 : 0) : iconY + frac * 6, 16, H);
+        const merged = new Float32Array((seg1.length - 2) + seg2.length);
+        merged.set(seg1.subarray(0, seg1.length - 2), 0);
+        merged.set(seg2, seg1.length - 2);
+        const postPts = merged;
+        strands.push({
+          id: sid++, req: r, entry: item.entry, colorIndex: item.entry.colorIndex,
+          admitted: true, reachedUpstream: r.status < 400,
+          prePts, postPts, yEnd: yTrack, targetY: targetY, prov, routeNode: n, retries: (r.route && r.route.retries) || 0
+        });
+      }
+    }
+
+    // Provider 到图标短汇聚线 + outX 到 iconX 主干线
+    return {
+      w: W, h: H, compact, gateX, dropEndX, routeX, provX, outX, iconX, iconY, iconRect,
+      model, entries: nodesIn, routeNodes: activeNodes, providers: model.providers,
+      hasKnownProv, strands,
+      keptStrands: strands.filter((s) => s.admitted),
+      nonKeptStrands: strands.filter((s) => !s.admitted)
+    };
+  }
+
+  function fracHash(n) { const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x); }
+
+  function makeCurvePts(x0, x1, y0, y1, count, H, passThroughX) {
+    const pts = [];
+    for (let i = 0; i < count; i++) {
+      const u = i / (count - 1);
+      // smoothstep 让两端水平
+      const s = u * u * (3 - 2 * u);
+      let y = y0 + (y1 - y0) * s;
+      // 如果有 passThroughX（准入闸），让闸门处更收敛平直
+      if (passThroughX != null && x1 > passThroughX) {
+        const gateU = (passThroughX - x0) / (x1 - x0);
+        if (u < gateU) {
+          const localU = u / Math.max(0.001, gateU);
+          const gateY = y0 + (y1 - y0) * (gateU * 0.65);
+          y = y0 + (gateY - y0) * (localU * localU * (3 - 2 * localU));
+        } else {
+          const localU = (u - gateU) / (1 - gateU);
+          const gateY = y0 + (y1 - y0) * (gateU * 0.65);
+          y = gateY + (y1 - gateY) * (localU * localU * (3 - 2 * localU));
+        }
+      }
+      pts.push(x0 + (x1 - x0) * u, clamp(y, 8, H - 28));
+    }
+    return new Float32Array(pts);
+  }
+
+  function samplePts(pts, x) {
+    const n = pts.length / 2;
+    if (x <= pts[0]) return pts[1];
+    if (x >= pts[pts.length - 2]) return pts[pts.length - 1];
+    // 二分或线性（n 很小）
+    for (let i = 0; i < n - 1; i++) {
+      const x0 = pts[i * 2], x1 = pts[i * 2 + 2];
+      if (x >= x0 && x <= x1) {
+        const t = (x - x0) / Math.max(1e-6, x1 - x0);
+        return pts[i * 2 + 1] * (1 - t) + pts[i * 2 + 3] * t;
+      }
+    }
+    return pts[1];
+  }
+
+  // ---------- 新方案绘制 ----------
+  const canvas = $("rf-canvas"), ctx = canvas.getContext("2d");
+  let dpr = 1, cw = 800, ch = 248, layout = null, baseCanvas = null, baseCtx = null;
+
+  function themeColors() {
+    const dark = state.theme === "dark";
+    return {
+      dark,
+      plate: dark ? "#232429" : "#eceef2",
+      fg: dark ? "#f4f5f7" : "#14161b",
+      muted: dark ? "rgba(244,245,247,.32)" : "rgba(20,22,27,.28)",
+      card: dark ? "#1b1c21" : "#ffffff",
+      orange: dark ? { r: 255, g: 122, b: 26 } : { r: 255, g: 105, b: 0 },
+      red: dark ? { r: 255, g: 107, b: 98 } : { r: 233, g: 59, b: 48 },
+      modelPal: (dark ? MODEL_PALETTE_DARK : MODEL_PALETTE_LIGHT).map(hexRgb)
+    };
+  }
+
+  function roundRect(c, x, y, w, h, r) {
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  function strokePts(c, pts) {
+    c.beginPath();
+    c.moveTo(pts[0], pts[1]);
+    for (let i = 1; i < pts.length / 2; i++) c.lineTo(pts[i * 2], pts[i * 2 + 1]);
+    c.stroke();
+  }
+
+  function drawIcon(c, rect, tc, pulse, rgb, variant) {
+    roundRect(c, rect.x, rect.y, rect.w, rect.h, 9);
+    c.fillStyle = tc.card; c.fill();
+    if (pulse > 0.02) { c.save(); c.shadowColor = rgba(rgb || tc.orange, 0.6); c.shadowBlur = 16 * pulse; }
+    c.lineWidth = 1.4;
+    c.strokeStyle = pulse > 0.02 ? rgba(rgb || tc.orange, 0.95) : rgba(tc.orange, 0.72);
+    c.stroke();
+    if (pulse > 0.02) c.restore();
+
+    const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
+    if (variant === "model") {
+      // 上游模型 / 推理核心图标：圆角芯片底座 + 四角星芒（Spark）+ 四向引脚
+      c.strokeStyle = rgba(tc.orange, 0.72);
+      c.lineWidth = 1.4;
+      const pinL = 4;
+      for (const s of [-1, 1]) {
+        c.beginPath(); c.moveTo(cx + s * (rect.w * 0.30), cy); c.lineTo(cx + s * (rect.w * 0.30 + pinL), cy); c.stroke();
+        c.beginPath(); c.moveTo(cx, cy + s * (rect.h * 0.30)); c.lineTo(cx, cy + s * (rect.h * 0.30 + pinL)); c.stroke();
+      }
+      const R = Math.min(rect.w, rect.h) * 0.25;
+      const r = R * 0.36;
+      c.beginPath();
+      c.moveTo(cx, cy - R);
+      c.quadraticCurveTo(cx + r * 0.5, cy - r * 0.5, cx + R, cy);
+      c.quadraticCurveTo(cx + r * 0.5, cy + r * 0.5, cx, cy + R);
+      c.quadraticCurveTo(cx - r * 0.5, cy + r * 0.5, cx - R, cy);
+      c.quadraticCurveTo(cx - r * 0.5, cy - r * 0.5, cx, cy - R);
+      c.closePath();
+      c.fillStyle = rgba(tc.orange, 0.95);
+      c.fill();
+      c.beginPath(); c.arc(rect.x + rect.w - 7, rect.y + 7, 2.2, 0, Math.PI * 2);
+      c.fillStyle = rgba(rgb || tc.orange, 0.9); c.fill();
+      return;
+    }
+    const px = rect.x + rect.w * 0.18, iw = rect.w * 0.64;
+    c.fillStyle = rgba(tc.orange, 1);
+    roundRect(c, px, rect.y + 7, iw * 0.36, 2, 1); c.fill();
+    c.fillStyle = tc.muted;
+    roundRect(c, px, rect.y + 12, iw * 0.8, 2, 1); c.fill();
+    for (let i = 0; i < 4; i++) {
+      const yy = rect.y + 19 + i * Math.max(4, (rect.h - 27) / 4);
+      c.fillStyle = i === 0 ? rgba(tc.orange, .85) : tc.muted;
+      roundRect(c, px, yy, iw * 0.42, 1.6, 1); c.fill();
+      roundRect(c, px + iw * 0.54, yy, iw * 0.4, 1.6, 1); c.fill();
+    }
+  }
+
+  function rebuildBase() {
+    if (!layout) return;
+    const tc = themeColors();
+    baseCanvas = document.createElement("canvas");
+    baseCanvas.width = Math.round(cw * dpr); baseCanvas.height = Math.round(ch * dpr);
+    baseCtx = baseCanvas.getContext("2d");
+    baseCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const b = baseCtx, L = layout;
+    b.lineJoin = "round"; b.lineCap = "round";
+
+    // 0. 柔和阶段背景带（非常轻的分区感）
+    const zones = [
+      [0, L.gateX, "rgba(150,160,180,0.025)"],
+      [L.gateX, L.routeX, "rgba(150,160,180,0.035)"],
+      [L.routeX, L.provX, "rgba(150,160,180,0.05)"]
+    ];
+    for (const z of zones) { b.fillStyle = z[2]; b.fillRect(z[0], 0, z[1] - z[0], L.h); }
+
+    // 1. 左半段流线（入口 -> 路由节点）
+    b.lineWidth = 1;
+    for (const s of L.strands) {
+      const rgb = tc.modelPal[s.colorIndex % tc.modelPal.length];
+      b.strokeStyle = rgba(rgb, s.admitted ? (tc.dark ? 0.36 : 0.34) : 0.55);
+      strokePts(b, s.prePts);
+    }
+
+    // 2. 未过闸（真实拒绝）尾段：警示色渐隐 + 小圆点
+    for (const s of L.nonKeptStrands) {
+      const col = s.req.status === 499 ? tc.muted : tc.red;
+      const g = b.createLinearGradient(L.gateX, s.yEnd, L.dropEndX, s.yEnd);
+      g.addColorStop(0, rgba(col, 0.78)); g.addColorStop(1, rgba(col, 0));
+      b.strokeStyle = g; b.lineWidth = 1.2;
+      strokePts(b, s.postPts);
+      b.fillStyle = rgba(col, 0.65);
+      b.beginPath(); b.arc(L.dropEndX - 3, s.postPts[s.postPts.length - 1], 1.6, 0, Math.PI * 2); b.fill();
+    }
+
+    // 3. 右半段分流：从路由节点色渐变到目标供应商色（连续延伸到汇聚点 outX，无悬空截断）
+    for (const s of L.keptStrands) {
+      const fromRgb = tc.modelPal[s.colorIndex % tc.modelPal.length];
+      let toRgb = s.prov && s.prov.key !== "__direct_to_log__" ? provRgb(s.prov.provider) : fromRgb;
+      if (s.req.status >= 400) toRgb = tc.red;
+      const g = b.createLinearGradient(L.routeX, s.yEnd, L.outX, L.iconY);
+      const alpha = L.hasKnownProv ? (s.req.status >= 400 ? 0.80 : (tc.dark ? 0.84 : 0.78)) : 0.42;
+      g.addColorStop(0, rgba(fromRgb, alpha));
+      g.addColorStop(Math.max(0.05, (L.provX - L.routeX) / (L.outX - L.routeX)), rgba(toRgb, alpha));
+      g.addColorStop(1, rgba(toRgb, alpha * 0.55));
+      b.strokeStyle = g; b.lineWidth = L.hasKnownProv ? 1.35 : 1.1;
+      strokePts(b, s.postPts);
+    }
+
+    // 4. 供应商束 -> 汇聚点 -> 图标主干（每个供应商从 provX 弯向 outX/iconY 的柔和细线）
+    for (const p of L.providers) {
+      if (p.key === "__direct_to_log__") continue;
+      const cRgb = provRgb(p.provider);
+      const pts = makeCurvePts(L.provX, L.outX, p.slotY, L.iconY, 18, L.h);
+      const g = b.createLinearGradient(L.provX, p.slotY, L.outX, L.iconY);
+      g.addColorStop(0, rgba(cRgb, 0.72)); g.addColorStop(1, rgba(tc.orange, 0.55));
+      b.strokeStyle = g; b.lineWidth = 1.8;
+      strokePts(b, pts);
+    }
+
+    // 5. 路由层节点小胶囊/刻度（画在 routeX，提供清晰的“分层节点”视觉锚点）
+    for (const n of L.routeNodes) {
+      const col = n.routing === "free" ? hexRgb(state.theme === "dark" ? "#2ad19c" : "#00a870") : tc.muted;
+      const x = L.routeX;
+      b.fillStyle = state.theme === "dark" ? "rgba(35,36,41,0.88)" : "rgba(236,238,242,0.88)";
+      roundRect(b, x - 5, n.slotY - Math.max(8, n.halfSpan + 2), 10, Math.max(16, (n.halfSpan + 2) * 2), 4);
+      b.fill();
+      b.strokeStyle = n.kind === "group" ? rgba(col, 0.7) : "rgba(150,155,170,0.35)";
+      b.lineWidth = 1.2;
+      b.stroke();
+      // 顶部小标签（只标最主要的 2-3 个或空间够时）
+      if (L.routeNodes.length <= 5 && !L.compact) {
+        b.font = "600 10px " + getComputedStyle(document.body).fontFamily;
+        b.textAlign = "center";
+        b.fillStyle = tc.muted;
+        const short = n.key === "__unknown_route__" ? "未解析路由" : (n.label.length > 15 ? n.label.slice(0, 14) + "…" : n.label);
+        b.fillText(short, x, Math.max(12, n.slotY - n.halfSpan - 9));
+      }
+    }
+
+    // 6. 准入闸竖线与刻度（x = 0.20W，只标范围：顶部到底部 82%）
+    b.strokeStyle = "rgba(150,155,170,0.35)";
+    b.lineWidth = 1;
+    b.beginPath();
+    b.moveTo(L.gateX, L.h * 0.13); b.lineTo(L.gateX, L.h * 0.78);
+    b.moveTo(L.gateX - 3, L.h * 0.13); b.lineTo(L.gateX + 3, L.h * 0.13);
+    b.moveTo(L.gateX - 3, L.h * 0.78); b.lineTo(L.gateX + 3, L.h * 0.78);
+    b.stroke();
+
+    // 4. 汇聚终点连线 + 上游模型图标
+    b.strokeStyle = rgba(tc.orange, 0.85); b.lineWidth = 2;
+    b.beginPath(); b.moveTo(L.outX, L.iconY); b.lineTo(L.iconRect.x, L.iconY); b.stroke();
+    drawIcon(b, L.iconRect, tc, 0, null, "model");
+    b.font = "600 10px " + getComputedStyle(document.body).fontFamily;
+    b.textAlign = "center";
+    b.fillStyle = "rgba(145,150,165,0.85)";
+    b.fillText("上游模型", L.iconRect.x + L.iconRect.w / 2, L.iconRect.y + L.iconRect.h + 13);
+
+    // 8. 底部 4 阶段刻度文字
+    b.font = "600 10.5px " + getComputedStyle(document.body).fontFamily;
+    b.textAlign = "center";
+    b.fillStyle = "rgba(145,150,165,0.85)";
+    const stageY = L.h - 9;
+    b.fillText("① 客户端入口", L.w * 0.085, stageY);
+    b.fillText("② Hub 准入校验", L.w * 0.25, stageY);
+    b.fillText("③ Magpie 路由分发", L.w * 0.46, stageY);
+    b.fillText("④ 上游模型响应", L.w * 0.68, stageY);
+
+    // 9. 左缘渐隐
+    b.save();
+    b.globalCompositeOperation = "destination-out";
+    const lg = b.createLinearGradient(0, 0, L.w * 0.06, 0);
+    lg.addColorStop(0, "rgba(0,0,0,0.9)"); lg.addColorStop(1, "rgba(0,0,0,0)");
+    b.fillStyle = lg; b.fillRect(0, 0, L.w * 0.06, L.h);
+    b.restore();
+  }
+
+  let iconPulse = 0;
+  function drawFrame(ts) {
+    if (state.sc === "legacy") { requestAnimationFrame(drawFrame); return; }
+    const dt = state.lastTs ? Math.min(0.05, (ts - state.lastTs) / 1000) : 0.016;
+    state.lastTs = ts;
+    if (!baseCanvas) return;
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.drawImage(baseCanvas, 0, 0, cw, ch);
+    const L = layout, tc = themeColors();
+
+    // 悬停高亮对应流线或节点
+    if (state.hoverIdx >= 0) {
+      const hr = currentReqs()[state.hoverIdx];
+      ctx.save();
+      for (const s of L.strands) {
+        if (s.req === hr || (state.hoverIdx >= 0 && state.hoverTargetProv && s.prov && s.prov.provider === state.hoverTargetProv)) {
+          ctx.strokeStyle = rgba(tc.modelPal[s.colorIndex % tc.modelPal.length], 0.95);
+          ctx.lineWidth = 2;
+          strokePts(ctx, s.prePts);
+          if (s.admitted) {
+            const c2 = s.prov && s.prov.key !== "__direct_to_log__" ? provRgb(s.prov.provider) : tc.modelPal[s.colorIndex % tc.modelPal.length];
+            ctx.strokeStyle = rgba(c2, 1); ctx.lineWidth = 2.2;
+            strokePts(ctx, s.postPts);
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    // 粒子动画
+    if (L.strands.length) {
+      state.spawnAcc = (state.spawnAcc || 0) + dt * 6;
+      while (state.spawnAcc >= 1 && state.particles.length < 40) {
+        state.spawnAcc -= 1;
+        const idx = Math.floor(Math.random() * L.strands.length);
+        state.particles.push({ idx, x: -10, speed: L.w * (0.16 + Math.random() * 0.08) });
+      }
+      const keep = [];
+      for (const p of state.particles) {
+        p.x += p.speed * dt;
+        const s = L.strands[p.idx];
+        if (!s) continue;
+        const maxX = s.admitted ? L.iconRect.x : L.dropEndX;
+        if (p.x >= maxX) {
+          if (s.admitted) iconPulse = 1;
+          continue;
+        }
+        const x0 = Math.max(0, p.x - 26), x1 = p.x;
+        const yFn = (x) => x <= L.routeX ? samplePts(s.prePts, x) : samplePts(s.postPts, x);
+        const y0 = yFn(x0), y1 = yFn(x1);
+        const rgb = s.admitted && x0 > L.routeX && s.prov && s.prov.key !== "__direct_to_log__" ? provRgb(s.prov.provider) : tc.modelPal[s.colorIndex % tc.modelPal.length];
+        const g = ctx.createLinearGradient(x0, y0, x1, y1);
+        g.addColorStop(0, rgba(rgb, 0)); g.addColorStop(1, rgba(rgb, 0.95));
+        ctx.strokeStyle = g; ctx.lineWidth = 2; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+        keep.push(p);
+      }
+      state.particles = keep;
+    }
+
+    if (iconPulse > 0.01) {
+      drawIcon(ctx, L.iconRect, tc, iconPulse, null, "model");
+      iconPulse = Math.max(0, iconPulse - dt * 2.4);
+    }
+    ctx.restore();
+    requestAnimationFrame(drawFrame);
+  }
+
+  // ---------- 悬停命中 ----------
+  canvas.addEventListener("pointermove", (e) => {
+    if (!layout) return;
+    const rect = canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left, py = e.clientY - rect.top;
+    const L = layout;
+    // 图标命中
+    if (px >= L.iconRect.x - 6 && px <= L.iconRect.x + L.iconRect.w + 6 && py >= L.iconRect.y - 6 && py <= L.iconRect.y + L.iconRect.h + 6) {
+      const matched = currentReqs().filter((r) => r.route && r.route.provider).length;
+      showTip(e, "上游模型响应", "已通过 Hub 准入并到达上游模型 · 已关联路由 " + matched + " / " + currentReqs().length + " 条");
+      state.hoverIdx = -1; state.hoverTargetProv = "";
+      return;
+    }
+    // 路由节点命中
+    for (const n of L.routeNodes) {
+      if (Math.abs(px - L.routeX) <= 10 && Math.abs(py - n.slotY) <= Math.max(10, n.halfSpan + 5)) {
+        const provs = {};
+        n.items.forEach((it) => { if (it.req.route && it.req.route.provider) provs[it.req.route.provider] = (provs[it.req.route.provider] || 0) + 1; });
+        const ptxt = Object.entries(provs).map(([k, v]) => (PROV_NAMES[k] || k) + " " + v).join("、") || "—";
+        const firstR = n.items[0]?.req;
+        state.hoverIdx = firstR ? currentReqs().indexOf(firstR) : -1;
+        state.hoverTargetProv = "";
+        showTip(e, (n.kind === "group" ? "路由组 · " : "直连模型 · ") + n.label,
+          n.count + " 次入口请求" + (n.kind === "group" ? " · 成员约 " + n.membersCount + " 个" : "") + (n.routing === "free" ? " · 免费路由" : "") + "\n分发去向：" + ptxt);
+        return;
+      }
+    }
+    // 流线最近距离命中
+    let best = null, bestD = 10;
+    for (const s of L.strands) {
+      if (px < 0 || px > L.outX + 10) continue;
+      let sy;
+      if (px <= L.routeX) sy = samplePts(s.prePts, px);
+      else {
+        if (!s.admitted || px > L.outX) continue;
+        sy = samplePts(s.postPts, px);
+      }
+      const d = Math.abs(sy - py);
+      if (d < bestD) { bestD = d; best = s; }
+    }
+    if (best) {
+      state.hoverIdx = currentReqs().indexOf(best.req);
+      state.hoverTargetProv = "";
+      showTip(e, strandTipTitle(best), strandTipSub(best));
+    } else {
+      state.hoverIdx = -1; state.hoverTargetProv = "";
+      hideTip();
+    }
+  });
+  canvas.addEventListener("pointerleave", () => { state.hoverIdx = -1; state.hoverTargetProv = ""; hideTip(); });
+  canvas.addEventListener("click", () => {
+    const reqs = currentReqs();
+    if (state.hoverIdx >= 0 && reqs[state.hoverIdx]) {
+      state.selectedKey = reqKeyOf(reqs[state.hoverIdx]);
+      state.spotIdx = Math.max(0, reqs.findIndex((r) => reqKeyOf(r) === state.selectedKey));
+      renderSpot(false);
+      renderDetails();
+    }
+  });
+
+  function rejectReason(r) {
+    if (r.error === "model_not_allowed") return "模型未在白名单放行";
+    if (r.error === "invalid_api_key") return "密钥无效或已停用";
+    return "Hub 本地策略拒绝";
+  }
+  function strandTipTitle(s) {
+    if (!s.admitted) return "未过 Hub 准入 · " + (s.req.keyName || "客户端");
+    if (s.req.status >= 400) return "上游请求失败 · HTTP " + s.req.status;
+    const rt = s.req.route;
+    if (rt && rt.provider) return "已落地 · " + rt.targetModel;
+    return "已过准入 · " + s.req.model + "（上游未解析）";
+  }
+  function strandTipSub(s) {
+    const r = s.req;
+    if (!s.admitted) return "HTTP " + r.status + " · " + rejectReason(r) + "（未进入 Magpie 网关路由）";
+    const rt = r.route;
+    const base = "客户端 " + (r.keyName || "—") + " · 状态 " + r.status + " · 耗时 " + fmtMs(r.ms);
+    if (rt && rt.provider) return base + "\n" + (rt.ep || r.path) + (rt.retries ? " · 尝试 " + (rt.retries + 1) + " 次后成功" : "");
+    return base + " · 路由详情未采集";
+  }
+  function showTip(e, title, sub) {
+    tipT.textContent = title;
+    tipS.style.whiteSpace = "pre-line";
+    tipS.textContent = sub;
+    tipEl.hidden = false;
+    const w = tipEl.offsetWidth || 240, h = tipEl.offsetHeight || 48;
+    tipEl.style.left = Math.min(window.innerWidth - w - 10, e.clientX + 14) + "px";
+    tipEl.style.top = Math.min(window.innerHeight - h - 10, e.clientY + 14) + "px";
+  }
+  function hideTip() { tipEl.hidden = true; }
+
+  // ---------- 右侧轮播与明细渲染 ----------
+  function reqKeyOf(r) { return [r.t, r.model, r.keyName, r.path, r.status].join("|"); }
+
+  function routeBadgeHtml(r) {
+    const rt = r.route;
+    if (r.forwarded === false || r.status === 401 || (r.status === 403 && !rt?.provider)) {
+      return '<span class="mini-pill red">准入被拒 ' + r.status + '</span>';
+    }
+    if (!rt || !rt.provider) return '<span class="mini-pill gray">路由未解析</span>';
+    let html = "";
+    if (rt.kind === "group") html += '<span class="mini-pill purple">路由组</span>';
+    else html += '<span class="mini-pill blue">直连</span>';
+    if (rt.group && rt.group.routing === "free") html += '<span class="mini-pill green">免费</span>';
+    if (rt.retries > 0) html += '<span class="mini-pill orange">尝试 ' + (rt.retries + 1) + ' 次</span>';
+    else if (rt.affinity && rt.affinity.kept) html += '<span class="mini-pill gray">粘性</span>';
+    return html;
+  }
+
+  function renderSpot(animate) {
+    const reqs = currentReqs();
+    const okList = reqs.filter((r) => r.status >= 200 && r.status < 400);
+    const pool = okList.length ? okList : reqs;
+    if (!pool.length) {
+      $("spot-eyebrow").textContent = "最近请求";
+      $("spot-asked").textContent = "暂无符合条件的请求";
+      $("spot-arrow").style.display = "none";
+      $("spot-target").textContent = "";
+      $("spot-badges").innerHTML = "";
+      $("spot-meta1").textContent = "—";
+      $("spot-ep").textContent = "—";
+      return;
+    }
+    const r = pool[state.spotIdx % pool.length];
+    state.currentSpotReq = r;
+    const rt = r.route;
+    let eyebrow = "最近请求";
+    if (r.forwarded === false || (r.status >= 400 && (!rt || !rt.provider))) eyebrow = "最近请求 · 准入拦截";
+    else if (rt && rt.retries > 0) eyebrow = "最近请求 · 重试后命中";
+    else if (rt && rt.kind === "group") eyebrow = "最近请求 · 路由组命中";
+    else if (rt && rt.provider) eyebrow = "最近请求 · 直连模型";
+    $("spot-eyebrow").textContent = eyebrow;
+    $("spot-asked").textContent = r.model + (r.requestedModel ? "（别名 " + r.requestedModel + "）" : "");
+
+    const targetEl = $("spot-target"), arrowEl = $("spot-arrow");
+    if (rt && rt.provider) {
+      arrowEl.style.display = "flex";
+      arrowEl.textContent = rt.kind === "group" ? "Magpie 路由命中" : "转发上游";
+      targetEl.className = "spot-target";
+      targetEl.textContent = rt.targetModel;
+    } else if (r.forwarded === false) {
+      arrowEl.style.display = "none";
+      targetEl.className = "spot-target unresolved";
+      targetEl.textContent = "✕ 被 Portal Hub 拦截，未进网关";
+    } else {
+      arrowEl.style.display = "none";
+      targetEl.className = "spot-target unresolved";
+      targetEl.textContent = "上游路由详情未采集（仅入口视角）";
+    }
+    $("spot-badges").innerHTML = routeBadgeHtml(r);
+    const mins = Math.max(0, (Date.now() - Date.parse(r.t)) / 60000);
+    $("spot-meta1").textContent = (r.keyName || "客户端") + " · " + r.status + " · " + fmtMs(r.ms) + " · " + fmtAgo(mins);
+    const epText = rt && rt.ep ? rt.ep : r.path;
+    const ttft = rt && rt.ttftMs ? " · TTFT " + fmtMs(rt.ttftMs) : "";
+    $("spot-ep").textContent = epText + ttft;
+    $("spot-ep").title = epText + ttft;
+
+    if (animate) {
+      const b = $("spot-body");
+      b.classList.remove("spot-item-enter"); void b.offsetWidth; b.classList.add("spot-item-enter");
+    }
+  }
+
+  function renderDetails() {
+    const wrap = $("req-list");
+    wrap.innerHTML = "";
+    if (!state.detailsOpen) { wrap.hidden = true; return; }
+    wrap.hidden = false;
+    const all = state.view === "logs" ? currentReqs() : SCENARIOS[state.sc].reqs;
+    const rows = state.view === "logs" ? all : all.filter((r) => state.filter === "all" || currentReqs().includes(r));
+    const limit = state.view === "logs" ? rows.slice(0, 100) : rows.slice(0, 5);
+    $("details-title").textContent = state.view === "logs"
+      ? "请求路由明细（" + limit.length + " 条）"
+      : "最近请求明细（前 " + limit.length + " 条 · 点击行查看路由详情）";
+
+    if (!limit.length) { wrap.innerHTML = '<div class="muted" style="padding:16px;text-align:center">暂无符合条件的记录</div>'; return; }
+    const tcPal = MODEL_PALETTE_DARK;
+    limit.forEach((r, idx) => {
+      const row = document.createElement("div");
+      row.className = "req-row" + (reqKeyOf(r) === state.selectedKey ? " active" : "");
+      const rt = r.route;
+      const subParts = [];
+      if (rt && rt.ep) subParts.push(rt.ep.replace("/v1/chat/completions", "chat/completions").replace("/v1/responses", "responses"));
+      else subParts.push(r.path);
+      if (rt && rt.ttftMs) subParts.push("TTFT " + fmtMs(rt.ttftMs));
+      if (r.in || r.out) subParts.push("tokens " + ((r.in || 0) / 1000).toFixed(1) + "k→" + (r.out || 0));
+      if (rt && rt.served && rt.targetModel && !rt.targetModel.endsWith(rt.served)) subParts.push("served=" + rt.served);
+      if (!rt || !rt.provider) subParts.push(r.forwarded === false ? rejectReason(r) : "上游未解析");
+      subParts.push("IP " + (r.keyName === "DSH" ? "81.71.*.*" : "127.0.0.1"));
+
+      let chainHtml;
+      if (rt && rt.provider) {
+        chainHtml = '<span>' + escapeHtml(r.model) + '</span><span class="arr">→</span><b>' + escapeHtml(rt.targetModel) + '</b>';
+      } else if (r.forwarded === false) {
+        chainHtml = '<span>' + escapeHtml(r.model) + '</span><span class="arr" style="color:var(--red)">✕ 未进网关</span>';
+      } else {
+        chainHtml = '<span>' + escapeHtml(r.model) + '</span><span class="muted" style="font-family:var(--font);font-size:11px">（上游待补全）</span>';
+      }
+
+      const mins = Math.max(0, (Date.now() - Date.parse(r.t)) / 60000);
+      row.innerHTML =
+        '<div class="req-left">' +
+          '<div class="req-title">' +
+            '<span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:7px;background:var(--orange-soft);color:var(--orange);font-size:11px">' + escapeHtml((r.keyName || "?").slice(0, 1)) + '</span>' +
+            '<span>' + escapeHtml(r.keyName || "未命名密钥") + '</span>' +
+            '<span class="mini-pill ' + (r.status < 400 ? "green" : (r.status === 499 ? "gray" : "red")) + '">' + r.status + '</span>' +
+            routeBadgeHtml(r) +
+          '</div>' +
+          '<div class="req-chain">' + chainHtml + '</div>' +
+          '<div class="req-sub">' + escapeHtml(subParts.join(" · ")) + '</div>' +
+        '</div>' +
+        '<div class="req-side"><div>' + fmtMs(r.ms) + '</div><small>' + fmtAgo(mins) + '</small></div>';
+      row.style.cursor = "pointer";
+      row.addEventListener("click", () => {
+        state.selectedKey = reqKeyOf(r);
+        state.spotIdx = 0;
+        // 让轮播定位到这一条（若它在 featured 池中）
+        renderSpotForReq(r);
+        renderDetails();
+      });
+      wrap.append(row);
+    });
+  }
+
+  function renderSpotForReq(r) {
+    // 直接以该请求临时填充右侧卡（把 spotIdx 调到对应索引）
+    const okList = currentReqs().filter((x) => x.status >= 200 && x.status < 400);
+    const pool = okList.length ? okList : currentReqs();
+    const idx = pool.findIndex((x) => reqKeyOf(x) === reqKeyOf(r));
+    if (idx >= 0) { state.spotIdx = idx; renderSpot(true); }
+    else {
+      // 直接渲染指定 r（例如点击了一条未过准入的请求）
+      const backup = state.spotIdx;
+      state.currentSpotReq = r;
+      // 简化：直接更新 DOM
+      const rt = r.route;
+      $("spot-eyebrow").textContent = "最近请求 · 选中明细";
+      $("spot-asked").textContent = r.model;
+      $("spot-arrow").style.display = rt && rt.provider ? "flex" : "none";
+      $("spot-target").className = "spot-target" + (rt && rt.provider ? "" : " unresolved");
+      $("spot-target").textContent = rt && rt.provider ? rt.targetModel : (r.forwarded === false ? "✕ 被 Portal Hub 拦截" : "上游未解析");
+      $("spot-badges").innerHTML = routeBadgeHtml(r);
+      $("spot-meta1").textContent = (r.keyName || "客户端") + " · " + r.status + " · " + fmtMs(r.ms);
+      $("spot-ep").textContent = rt && rt.ep ? rt.ep : r.path;
+      state.customSpot = r;
+    }
+  }
+
+  function escapeHtml(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+  // ---------- 旧版复刻绘制 ----------
+  const lCanvas = $("legacy-canvas"), lCtx = lCanvas.getContext("2d");
+  let lBase = null;
+  function drawLegacyScene() {
+    const sc = SCENARIOS.legacy;
+    const reqs = [];
+    const models = ["auto/hy4.1-flash", "auto/deepseek-v4.1-flash", "deepseek-v4.1-flash-1214", "kimi-k3.2-flash", "hy4.1-flash"];
+    for (let i = 0; i < 80; i++) reqs.push({ model: models[i % 5], status: 200, ms: 3000 });
+    const counts = [28, 22, 14, 10, 6];
+    // 按现有 signal-river.js 的几何参数复刻：kept 只有 Top2 色束
+    const stage = $("legacy-stage");
+    const W = stage.clientWidth || 800, H = 236;
+    lCanvas.width = W * dpr; lCanvas.height = H * dpr;
+    lCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const tc = themeColors();
+    lCtx.fillStyle = tc.plate; lCtx.fillRect(0, 0, W, H);
+    const gateX = W * 0.625, outX = W * 0.80, outY = H * 0.42, iconX = W * 0.875;
+    const keptIdx = [1, 4]; // 对应绿色与紫色的两个假放行束
+    const cols = ["#9ca3af", "#34d399", "#60a5fa", "#94a3b8", "#c084fc"];
+    const slotY = (s) => H * (0.14 + (s / 4) * 0.72);
+    lCtx.lineWidth = 1;
+    keptIdx.forEach(() => {});
+    for (let b = 0; b < 5; b++) {
+      const yb = slotY(b), kept = keptIdx.includes(b);
+      const n = Math.round(16 + counts[b] * 0.8);
+      for (let k = 0; k < n; k++) {
+        const off = (k - (n - 1) / 2) * 1.1;
+        const srcY = yb + off + (fracHash(b * 99 + k) - 0.5) * H * 0.34;
+        const yt = yb + off;
+        lCtx.strokeStyle = hexToRgbaStr(cols[b], 0.45);
+        lCtx.beginPath(); lCtx.moveTo(0, srcY);
+        lCtx.bezierCurveTo(gateX * 0.4, srcY, gateX * 0.7, yt, gateX, yt);
+        lCtx.stroke();
+        if (kept) {
+          const ty = outY + off * 0.18;
+          lCtx.strokeStyle = hexToRgbaStr(cols[b], 0.85); lCtx.lineWidth = 1.25;
+          lCtx.beginPath(); lCtx.moveTo(gateX, yt);
+          lCtx.bezierCurveTo(gateX + (outX - gateX) * 0.5, yt, outX - 20, ty, outX, ty);
+          lCtx.stroke(); lCtx.lineWidth = 1;
+        } else {
+          const g = lCtx.createLinearGradient(gateX, yt, gateX + W * 0.045, yt);
+          g.addColorStop(0, hexToRgbaStr(cols[b], 0.55)); g.addColorStop(1, hexToRgbaStr(cols[b], 0));
+          lCtx.strokeStyle = g; lCtx.beginPath(); lCtx.moveTo(gateX, yt); lCtx.lineTo(gateX + W * 0.045, yt); lCtx.stroke();
+        }
+      }
+    }
+    // gate line & icon
+    lCtx.strokeStyle = "rgba(150,155,170,.3)"; lCtx.beginPath(); lCtx.moveTo(gateX, H * 0.2); lCtx.lineTo(gateX, H * 0.86); lCtx.stroke();
+    lCtx.strokeStyle = rgba(tc.orange, .9); lCtx.lineWidth = 2; lCtx.beginPath(); lCtx.moveTo(outX, outY); lCtx.lineTo(iconX, outY); lCtx.stroke();
+    drawIcon(lCtx, { x: iconX, y: outY - 22, w: 34, h: 44 }, tc, 0, null, "doc");
+  }
+  function hexToRgbaStr(h, a) { const c = hexRgb(h); return rgba(c, a); }
+
+  // ---------- 渲染总控 ----------
+  function renderAll() {
+    const sc = SCENARIOS[state.sc];
+    $("btn-theme").textContent = state.theme === "dark" ? "☀ 浅色主题" : "☾ 深色主题";
+    document.documentElement.setAttribute("data-theme", state.theme);
+
+    document.querySelectorAll("#scenario-seg button").forEach((b) => {
+      b.classList.toggle("on", b.dataset.sc === state.sc);
+      b.classList.toggle("legacy", b.dataset.sc === "legacy" && state.sc === "legacy");
+    });
+
+    const ins = $("insight");
+    ins.className = "insight" + (sc.legacy ? " legacy" : "");
+    ins.innerHTML = '<div class="insight-icon">' + (sc.legacy ? "⚠" : "✦") + '</div><div><b style="color:var(--fg)">' + escapeHtml(sc.title) + '</b><br>' + escapeHtml(sc.desc) + '</div>';
+
+    $("tab-board").classList.toggle("on", state.view === "board");
+    $("tab-logs").classList.toggle("on", state.view === "logs");
+    $("btn-view-all").textContent = state.view === "logs" ? "返回看板" : "查看全部";
+    $("filter-pills").hidden = !(state.view === "logs" && !sc.legacy);
+    document.querySelectorAll("#filter-pills button").forEach((b) => b.classList.toggle("on", b.dataset.f === state.filter));
+
+    const isLegacy = state.sc === "legacy" || state.view === "legacyOld";
+    $("new-view").hidden = !!sc.legacy;
+    $("legacy-view").hidden = !sc.legacy;
+
+    if (sc.legacy) {
+      $("card-sub").textContent = "最近 100 条 · 成功 57 · 平均 3.97s（当前线上真实效果）";
+      drawLegacyScene();
+      $("flow-legend").innerHTML = '<span style="color:var(--red)">痛点：① 只放行 Top-2 束（绿色/紫色），其余 HTTP 200 流线全被画成「未入选」截断；② 右侧文字压在弯折粗流线上；③ 只显示入口 auto/...，看不到真实落到哪家供应商。</span>';
+      renderLegacyDetails();
+      renderNotes("legacy");
+      return;
+    }
+
+    $("river-plate").classList.toggle("compact", state.view === "board");
+    const reqs = currentReqs();
+    const allSc = sc.reqs;
+    const ok = allSc.filter((r) => r.status < 400).length;
+    const avgMs = allSc.length ? Math.round(allSc.reduce((a, r) => a + r.ms, 0) / allSc.length) : 0;
+    const groupHits = allSc.filter((r) => r.route && r.kind !== "model" && r.route.kind === "group" && r.route.provider).length;
+    const retryCnt = allSc.reduce((a, r) => a + ((r.route && r.route.retries) || 0), 0);
+    const enrichCnt = allSc.filter((r) => r.route && r.route.provider).length;
+
+    let sub = "最近 " + allSc.length + " 条 · 成功 " + ok + " · 平均 " + fmtMs(avgMs);
+    if (state.sc !== "fallback") sub += " · 路由组命中 " + groupHits + " · 重试 " + retryCnt + " 次";
+    else sub += " · 网关路由同步暂不可用（仅入口视角）";
+    $("card-sub").textContent = sub;
+
+    // 构建布局并绘制
+    cw = $("river-plate").clientWidth || 800;
+    ch = state.view === "board" ? 248 : 288;
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);
+    layout = buildFlowLayout(cw, ch, reqs, state.view === "board");
+    state.layout = layout;
+    state.particles = [];
+    rebuildBase();
+
+    $("flow-legend").innerHTML =
+      '<span class="lg"><span class="dot-sw" style="background:var(--green)"></span>准入通过</span>' +
+      '<span class="lg"><span class="dot-sw" style="background:var(--red)"></span>准入拒绝 / 上游失败</span>' +
+      '<span class="lg"><i class="line-sample"></i>渐变 = 入口模型色流向真实供应商色</span>' +
+      '<span class="lg">终点「上游模型」图标 = 实际回答的模型推理节点</span>' +
+      (enrichCnt < allSc.length && state.sc !== "fallback" ? '<span class="lg muted">（已补全 ' + enrichCnt + '/' + allSc.length + ' 条）</span>' : "");
+
+    // 重置轮播索引越界
+    if (state.spotIdx >= reqs.length) state.spotIdx = 0;
+    state.customSpot = null;
+    renderSpot(false);
+    renderDetails();
+    renderNotes("new");
+  }
+
+  function renderLegacyDetails() {
+    const wrap = $("req-list");
+    wrap.innerHTML = "";
+    const rows = [
+      { key: "DSH", model: "deepseek-v4.1-flash-1214", path: "/v1/responses", ms: "4.72s", status: 200 },
+      { key: "DSH", model: "auto/deepseek-v4.1-flash", path: "/v1/responses", ms: "3.11s", status: 200 },
+      { key: "Codex", model: "auto/deepseek-v4.1-flash", path: "/v1/responses", ms: "1.91s", status: 200 },
+      { key: "DSH", model: "auto/hy4.1-flash", path: "/v1/responses", ms: "2.03s", status: 200 },
+      { key: "Codex", model: "auto/hy4.1-flash", path: "/v1/responses", ms: "3.06s", status: 200 }
+    ];
+    rows.forEach((r, i) => {
+      const d = document.createElement("div");
+      d.className = "req-row";
+      d.innerHTML = '<div class="req-left"><div class="req-title"><b>' + r.key + '</b><span class="mini-pill green">200</span><span>' + r.model + '</span></div><div class="req-sub">81.71.2.246 · ' + r.path + '</div></div><div class="req-side">' + r.ms + '<small>1 分钟前</small></div>';
+      wrap.append(d);
+    });
+    $("details-title").textContent = "最近请求明细（前 5 条）";
+  }
+
+  function renderNotes(mode) {
+    const items = mode === "legacy" ? [
+      ["假闸门误导", "clusterRequests() 写死只挑 2 个束 kept=true，其余束在 62.5%W 处截断。用户看到大片流线“断了”，实际日志状态码是 200 成功。"],
+      ["看不见 Magpie 路由", "所有 auto/hy4.1-flash 请求只知道进了 auto 组，完全看不到最终由 DeepSeek AI、腾讯云、WPS 灵犀还是商汤回答。"],
+      ["文字与流线打架", ".river-spot 用绝对定位放在 left:74%、top:42%+36px，正好是过闸束弯折汇聚区，紫色粗流线直接压在标题后。"]
+    ] : [
+      ["1 · 真实准入闸（20%W）", "Hub 只在本地鉴权/白名单拒绝时截断流线（401/403 显式 forwarded:false），成功请求 100% 继续向右流动，消灭假淘汰。"],
+      ["2 · 显式路由层（43%W）", "区分 auto/ 与 group/ 路由组及直连模型，标注免费路由（routing=free）、成员规模与分发去向，扇出关系一目了然。"],
+      ["3 · 旁路台账补全（0 延迟）", "反代流式转发主链路不改；后台 4s 只读拉取网关 /v1/magpie/usage/requests 与 /v1/magpie/trace，按「模型+完成时间(误差5~15ms)」1:1 匹配，脱敏邮箱后写入快照。"]
+    ];
+    $("notes-grid").innerHTML = items.map((it, i) => '<div class="note-card"><h4><span class="note-num">' + (i + 1) + '</span>' + escapeHtml(it[0]) + '</h4><p>' + escapeHtml(it[1]) + '</p></div>').join("");
+  }
+
+  // ---------- 定时轮播（非悬停时自动切换，复刻线上节流轮播感） ----------
+  setInterval(() => {
+    if (state.sc === "legacy" || document.hidden || state.customSpot || state.hoverIdx >= 0) return;
+    state.spotIdx = (state.spotIdx + 1) % Math.max(1, currentReqs().filter((r) => r.status < 400).length);
+    renderSpot(true);
+  }, 3200);
+
+  // ---------- 事件绑定 ----------
+  document.querySelectorAll("#scenario-seg button").forEach((b) => {
+    b.addEventListener("click", () => { state.sc = b.dataset.sc; state.filter = "all"; state.spotIdx = 0; state.selectedKey = ""; state.customSpot = null; renderAll(); });
+  });
+  $("btn-theme").addEventListener("click", () => { state.theme = state.theme === "dark" ? "light" : "dark"; renderAll(); });
+  $("btn-view-all").addEventListener("click", () => { state.view = state.view === "board" ? "logs" : "board"; state.filter = "all"; renderAll(); });
+  $("tab-board").addEventListener("click", () => { state.view = "board"; state.filter = "all"; renderAll(); });
+  $("tab-logs").addEventListener("click", () => { state.view = "logs"; state.filter = "all"; renderAll(); });
+  document.querySelectorAll("#filter-pills button").forEach((b) => {
+    b.addEventListener("click", () => { state.filter = b.dataset.f; state.spotIdx = 0; state.customSpot = null; renderAll(); });
+  });
+  $("btn-toggle-details").addEventListener("click", () => {
+    state.detailsOpen = !state.detailsOpen;
+    $("btn-toggle-details").textContent = state.detailsOpen ? "收起明细 ⌃" : "展开明细 ⌄";
+    renderDetails();
+  });
+  $("spot-panel").addEventListener("click", () => {
+    const r = state.customSpot || state.currentSpotReq;
+    if (!r) return;
+    state.selectedKey = reqKeyOf(r);
+    if (state.sc !== "mixed") renderDetails();
+    const rows = $("req-list").querySelectorAll(".req-row");
+    rows.forEach((rowEl) => rowEl.classList.remove("active"));
+    // 高亮第一个匹配文本的行
+    const list = state.view === "logs" ? currentReqs() : SCENARIOS[state.sc].reqs;
+    const idx = list.findIndex((x) => reqKeyOf(x) === state.selectedKey);
+    if (idx >= 0 && rows[idx]) {
+      rows[idx].classList.add("active");
+      rows[idx].scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    openContractFor(r);
+  });
+
+  function openContractFor(r) {
+    if (!r) {
+      const reqs = SCENARIOS[state.sc].reqs;
+      r = reqs.find((x) => x.route && x.route.provider) || reqs[0] || makeReq(0, { model: "auto/deepseek-v4.1-flash", route: rtGroup("auto/deepseek-v4.1-flash", "g", "G", "", "tencent", "tencent/x") });
+    }
+    const sample = {
+      t: r.t, keyName: r.keyName, model: r.model, status: r.status, ms: r.ms, path: r.path,
+      forwarded: r.forwarded !== false,
+      route: r.route || { enrichStatus: r.forwarded === false ? "not_forwarded" : "unmatched" }
+    };
+    $("contract-json").textContent = JSON.stringify(sample, null, 2) +
+      "\n\n// 设计要点：\n" +
+      "// 1. route 由后端 route-ledger.mjs 在快照阶段合并，不改请求转发主链路、不增加 TTFT。\n" +
+      "// 2. 不含 providerAccount / who（邮箱）/ session UUID / ph- 密钥，可直接放进 page/data.js。\n" +
+      "// 3. 未关联时 enrichStatus 为 not_forwarded | pending | unmatched | unavailable，前端绝不伪造上游。";
+    $("contract-modal").hidden = false;
+  }
+  $("btn-contract").addEventListener("click", () => openContractFor(state.customSpot || state.currentSpotReq));
+  $("btn-close-modal").addEventListener("click", () => { $("contract-modal").hidden = true; });
+  $("contract-modal").addEventListener("click", (e) => { if (e.target === $("contract-modal")) $("contract-modal").hidden = true; });
+
+  let resizeTimer = null;
+  window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => renderAll(), 120); });
+
+  renderAll();
+  requestAnimationFrame(drawFrame);
+
+  // 暴露测试钩子（便于自动化截图指定场景）
+  window.__setMock = function (opts) {
+    if (opts.sc) state.sc = opts.sc;
+    if (opts.theme) state.theme = opts.theme;
+    if (opts.view) state.view = opts.view;
+    renderAll();
+  };
+})();
+</script>
+</body>
+</html>

@@ -24,6 +24,7 @@ import { getProxyStatus, startLanProxy, stopLanProxy, getConcurrencyStatus } fro
 import { gradioStatus } from "./gradio.mjs";
 import { listKeys, createKey, regenerateKey, renameKey, deleteKey, revealKey, setKeyPolicy } from "./keys.mjs";
 import { recentCalls, clearRequests, isNoiseCall, summarizeCalls } from "./requests.mjs";
+import { overlayRoutes, getRouteSyncStatus, resetRouteLedgerCache } from "./route-ledger.mjs";
 import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret } from "./lan.mjs";
 import { serviceStatus, controlService, repairService, checkAutostart, getAutostartStatus, getNamedTunnelGuide } from "./cfservice.mjs";
 import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck, checkDomainConfig, applyEdgeConfig, applyIngressRules, runNetworkDiagnoseNow, runClientEdgeScanNow, savePreferredIpsNow, checkPreferredIpsNow, benchmarkEntriesNow, getAccountsOverviewNow, reconnectAccountNow, disconnectAccountNow, discoverAutoFillNow, applyAutoFillNowControl, getSyncStateNow, previewSyncPlanNow, applySyncPlanNow, runSyncNow, saveSyncConfigNow, syncResourceNow, rollbackSyncRunNow, markSyncNotificationsReadNow, getSyncTopologyNow } from "./control.mjs";
@@ -996,6 +997,7 @@ async function dispatchPageAction({ action, payload }) {
       }
       case "logs-clear": {
         const r = clearRequests();
+        try { resetRouteLedgerCache({ clearFile: true }); } catch {}
         return r.ok ? { ok: true, message: "调用日志已清空" } : { ok: false, message: r.error || "清空日志失败" };
       }
       case "lan-enable": {
@@ -1207,7 +1209,7 @@ export function buildPageSnapshot() {
   const keys = listKeys();
   const aggRows = recentCalls(2000, 2 * 1024 * 1024);
   const noiseCount = aggRows.filter(isNoiseCall).length;
-  const requests = aggRows.filter((r) => !isNoiseCall(r)).slice(0, 100);
+  const requests = overlayRoutes(aggRows.filter((r) => !isNoiseCall(r)).slice(0, 100), now);
   const rejected = requests.filter((r) => { const st = r.status || 0; return st >= 400 && st !== 499; }).length;
   const canceled = requests.filter((r) => (r.status || 0) === 499).length;
   const totalMs = requests.reduce((a, r) => a + (r.ms || 0), 0);
@@ -1298,6 +1300,7 @@ export function buildPageSnapshot() {
       avgMs: requests.length ? Math.round(totalMs / requests.length) : 0,
       noise: noiseCount,
       aggregate,
+      routeSync: getRouteSyncStatus(),
     },
     net: {
       samples: netSamples.slice(),

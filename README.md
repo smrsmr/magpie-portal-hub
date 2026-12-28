@@ -19,7 +19,7 @@
 
 > 徽章说明：本项目尚无 CI workflow，因此**不提供构建状态徽章**；npm 徽章取自 registry，License 徽章指向仓库根目录的 `LICENSE`（MIT）。
 
-> **当前版本 3.5.3**：在 v3.2.0 – v3.5.2 基础上，账号连接与同步统一为 **API 令牌**（移除 Cloudflare OAuth 2.0 + PKCE 浏览器授权与回调；Cloudflare 使用最小权限 API Token，DNS 服务商使用 API 令牌 / 凭据；凭据只留本机 `portal-hub-accounts.json`，**不做云端配置备份**；换电脑登录同一账号即可只读发现账号资源并自动填充本机配置；之后本地改动自动同步远端 DNS / SaaS 并巡检修复漂移）；客户端优选 IP 巡检增加失败重试、5xx 与不可达区分、变更清旧告警与启动补查；移除页面 / 面板「边缘 IP 优选」卡片，cloudflared 使用默认边缘配置；隧道网络波动采样优先探测**优选入口地址**（未配置时回退主域名）。详见 [CHANGELOG.md](CHANGELOG.md) 与设计稿 [docs/design/account-sync.md](docs/design/account-sync.md)。
+> **当前版本 3.6.0**：「最近请求」已改造为贴合当前 Magpie 路由架构的 RouteFlow 四段路由流（客户端入口 → Hub 准入闸 → Magpie 路由层 → 实际上游模型 + 右侧独立轮播栏），新增 `route-ledger.mjs` 旁路只读拉取网关用量 / trace 台账补全真实供应商、目标模型、协议转换与重试次数；同时包含 v3.2.0 – v3.5.3 的账号同步（API 令牌）、客户端优选 IP 巡检与隧道网络采样改进。详见 [CHANGELOG.md](CHANGELOG.md) 与设计稿 [docs/design/request-routing-architecture.md](docs/design/request-routing-architecture.md)。
 
 ## 插件页面截图
 
@@ -66,7 +66,7 @@
 - **单密钥策略** — 支持停用/启用、过期时间、单密钥模型白名单、每分钟（RPM）与每日调用上限；停用/过期返回 `403`，超限返回 `429`，策略与全局白名单叠加生效。
 - **模型白名单闭环** — 面板扫描 Magpie 已启用模型（带 免费 / 倍率 / 上下文 徽标），反代对 `chat/completions`、`completions`、`messages`、`responses`、`embeddings` 校验并拒绝未放行模型（`403`）；`GET /v1/models` 按当前权限过滤后返回；支持失效模型检测与一键清理、模型别名映射（`modelAliases`）。路由组（`auto/`、`group/`）在网关 `/v1/models` 不可用时从本地配置兜底扫描，并识别 `routing: "free"` 的免费路由组。
 - **Magpie 原生开关叠加收窄** — 供应商卡片 → *Plugin options* 的「只允许免费模型」「只允许路由组」在白名单之上再收窄，改动实时生效（每次校验实时读取，无需重启）。
-- **请求日志与观测** — 反代记录每个请求（时间 / 客户端密钥 / 模型 / 状态 / 耗时 / Token / 来源 IP / 路径 / User-Agent / 别名 / 断开标记）；旁路提取真实 Token 用量（JSON 与 SSE，兼容 OpenAI / Anthropic / Responses），提供最近 24h 聚合统计（错误率 / P50 / P95 / Token / 按密钥与模型 Top）、日志筛选、噪声折叠与 CSV / JSONL 导出；客户端主动取消（`499`）单独计数，不计入错误率与延迟分位。
+- **请求日志与观测** — 反代记录每个请求（时间 / 客户端密钥 / 模型 / 状态 / 耗时 / Token / 来源 IP / 路径 / User-Agent / 别名 / 断开标记）；旁路提取真实 Token 用量（JSON 与 SSE，兼容 OpenAI / Anthropic / Responses），提供最近 24h 聚合统计（错误率 / P50 / P95 / Token / 按密钥与模型 Top）、日志筛选、噪声折叠与 CSV / JSONL 导出；客户端主动取消（`499`）单独计数，不计入错误率与延迟分位。**路由台账旁路补全（v3.6.0）**：新增 `route-ledger.mjs` 只读拉取本机 Magpie 网关 `/v1/magpie/usage/requests` 与 `/v1/magpie/trace`，按模型 + 完成时间 1:1 关联真实路由组、供应商、目标模型、协议转换与重试次数（严格脱敏，不进转发主链路），页面「最近请求」展示四段路由流与「入口模型 → 实际 `provider/model`」轮播 / 明细，网关不可达时诚实降级。
 - **接入引导与自检** — 密钥明文弹窗提供 curl / Claude Code 环境变量 / OpenAI SDK 接入片段；Magpie 页面看板内置本地二维码弹窗（无外网请求）与端到端自检（本地反代 → 隧道健康 → 公网鉴权与模型可见性）。
 - **局域网共享** — 面板内嵌 LAN 控件：总开关、网关密钥、LAN 地址、加入链接；可选「经反代共享」（`0.0.0.0:3487`，复用 `ph-` 密钥 / 白名单 / 日志）。
 - **访问控制** — 可选来源 IP / CIDR 白名单（IPv4 / IPv6）与 CORS 开关（默认关闭）；真实客户端 IP 优先取 `cf-connecting-ip` / `x-forwarded-for`。

@@ -483,8 +483,9 @@ async function handleApi(req, res, url) {
       hideNoise: url.searchParams.get("hideNoise") || "",
     };
     const filtered = filterCalls(rows, filters);
+    const enriched = overlayRoutes(filtered.slice(0, 100));
     return json(res, {
-      recent: filtered.slice(0, 100),
+      recent: enriched,
       matched: filtered.length,
       aggregate: summarizeCalls(rows),
     });

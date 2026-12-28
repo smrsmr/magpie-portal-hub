@@ -75,6 +75,8 @@ export function recordCall(entry) {
     if (entry.rawPath) row.rawPath = entry.rawPath;
     if (entry.pathFixed) row.pathFixed = true;
     if (entry.requestedModel) row.requestedModel = entry.requestedModel;
+    if (entry.forwarded === false) row.forwarded = false;
+    if (entry.routeId != null && Number.isFinite(Number(entry.routeId))) row.routeId = Number(entry.routeId);
     if (entry.aborted) row.aborted = entry.aborted;
     if (entry.phase) row.phase = entry.phase;
     if (entry.error) row.error = String(entry.error).slice(0, 200);
@@ -227,14 +229,19 @@ export function summarizeCalls(rows, opts = {}) {
 
 // 导出 CSV（不含 BOM；调用方可自行加 BOM 以兼容 Excel）
 export function toCsv(rows) {
-  const cols = ["t", "keyId", "keyName", "model", "requestedModel", "status", "ms", "in", "out", "ip", "path", "aborted", "phase", "error", "ua"];
+  const cols = ["t", "keyId", "keyName", "model", "requestedModel", "status", "ms", "in", "out", "ip", "path", "aborted", "phase", "error", "ua", "provider", "targetModel", "served"];
   const esc = (v) => {
     const s = v == null ? "" : String(v);
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const lines = [cols.join(",")];
   for (const r of Array.isArray(rows) ? rows : []) {
-    lines.push(cols.map((c) => esc(r?.[c])).join(","));
+    lines.push(cols.map((c) => {
+      if (c === "provider") return esc(r?.route?.provider || "");
+      if (c === "targetModel") return esc(r?.route?.targetModel || "");
+      if (c === "served") return esc(r?.route?.served || "");
+      return esc(r?.[c]);
+    }).join(","));
   }
   return lines.join("\n") + "\n";
 }

@@ -159,6 +159,7 @@
     renderNeeded: false,
     netRange: 60,
     riverDetailsOpen: { board: true, logs: true },
+    riverFilter: { board: "all", logs: "all" },
     river: null,
     riverHighlightTimer: null,
     syncShowAll: false,
@@ -2057,10 +2058,125 @@
     state.river = null;
   }
 
+  const RIVER_FILTERS = [
+    { key: "all", label: "全部" },
+    { key: "group", label: "路由组" },
+    { key: "direct", label: "直连" },
+    { key: "retry", label: "重试/切换" },
+    { key: "err", label: "异常/被拒" },
+  ];
+
+  function filterRiverRequests(rows, filter) {
+    const list = Array.isArray(rows) ? rows : [];
+    if (filter === "group") return list.filter((r) => r && r.route && r.route.provider && r.route.kind === "group");
+    if (filter === "direct") return list.filter((r) => r && r.route && r.route.provider && r.route.kind !== "group");
+    if (filter === "retry") return list.filter((r) => r && r.route && (Number(r.route.retries) || 0) > 0);
+    if (filter === "err") return list.filter((r) => r && Number(r.status || 0) >= 400);
+    return list;
+  }
+
+  function riverFilterOf(variant) {
+    return (state.riverFilter && state.riverFilter[variant]) || "all";
+  }
+
+  function riverRequests(s, variant) {
+    return filterRiverRequests((s && s.requests) || [], riverFilterOf(variant));
+  }
+
+  function riverRouteStats(s) {
+    const list = (s && s.requests) || [];
+    let group = 0, direct = 0, retries = 0, enriched = 0, pending = 0;
+    for (const r of list) {
+      if (!r) continue;
+      const rt = r.route;
+      if (rt && rt.provider) {
+        enriched++;
+        if (rt.kind === "group") group++; else direct++;
+        retries += Math.max(0, Number(rt.retries) || 0);
+      } else if (r.forwarded !== false && rt && (rt.enrichStatus === "unmatched" || rt.enrichStatus === "unavailable" || rt.enrichStatus === "pending")) {
+        pending++;
+      }
+    }
+    return { total: list.length, group, direct, retries, enriched, pending };
+  }
+
+  function routeBadgeSpecs(r) {
+    const badges = [];
+    if (!r) return badges;
+    const rt = r.route;
+    const denied = globalThis.PHSignalRiver && typeof globalThis.PHSignalRiver.isDeniedReq === "function"
+      ? globalThis.PHSignalRiver.isDeniedReq(r)
+      : (r.forwarded === false || ((Number(r.status) === 401 || Number(r.status) === 403 || Number(r.status) === 413) && !(rt && rt.provider)));
+    if (denied) {
+      badges.push({ text: "准入被拒 " + (r.status || 0), cls: "danger" });
+      return badges;
+    }
+    if (!rt || !rt.provider) {
+      badges.push({ text: "路由未解析", cls: "" });
+      return badges;
+    }
+    badges.push({ text: rt.kind === "group" ? "路由组" : "直连", cls: rt.kind === "group" ? "purple" : "blue" });
+    if (rt.group && rt.group.routing === "free") badges.push({ text: "免费", cls: "ok" });
+    const retries = Math.max(0, Number(rt.retries) || 0);
+    if (retries > 0) badges.push({ text: "尝试 " + (retries + 1) + " 次", cls: "warn" });
+    else if (rt.affinity && rt.affinity.kept) badges.push({ text: "粘性", cls: "" });
+    if (rt.swapped) badges.push({ text: "模型替换", cls: "warn" });
+    return badges;
+  }
+
+  function buildRiverFilterPills(variant) {
+    const cur = riverFilterOf(variant);
+    const wrap = el("div", "river-filter-pills");
+    const keys = variant === "board" ? ["all", "group", "direct", "retry"] : ["all", "group", "direct", "retry", "err"];
+    for (const k of keys) {
+      const item = RIVER_FILTERS.find((f) => f.key === k);
+      if (!item) continue;
+      const b = el("button", "river-filter-btn" + (cur === k ? " on" : ""), item.label);
+      b.type = "button";
+      b.addEventListener("click", () => {
+        if (!state.riverFilter) state.riverFilter = { board: "all", logs: "all" };
+        state.riverFilter[variant] = k;
+        render();
+      });
+      wrap.append(b);
+    }
+    return wrap;
+  }
+
+  function buildRouteChain(r, cls) {
+    const wrap = el("div", cls || "row-route-chain");
+    const rt = r && r.route;
+    const denied = globalThis.PHSignalRiver && typeof globalThis.PHSignalRiver.isDeniedReq === "function"
+      ? globalThis.PHSignalRiver.isDeniedReq(r)
+      : (r && r.forwarded === false);
+    wrap.append(el("span", "route-asked mono", (r && r.model) || "—"));
+    if (rt && rt.provider) {
+      wrap.append(el("span", "route-arrow", "→"));
+      wrap.append(el("b", "route-target mono", rt.targetModel || rt.provider));
+      if (rt.served && rt.targetModel && !String(rt.targetModel).endsWith(rt.served)) {
+        wrap.append(el("span", "route-served mono", "· " + rt.served));
+      }
+    } else if (denied) {
+      wrap.append(el("span", "route-arrow danger", "✕ 未进网关"));
+    } else {
+      wrap.append(el("span", "route-unresolved", "（上游待补全）"));
+    }
+    if (r && r.requestedModel && r.requestedModel !== r.model) {
+      wrap.append(el("span", "route-alias", "别名 " + r.requestedModel));
+    }
+    return wrap;
+  }
+
+  function appendRouteBadges(parent, r) {
+    for (const spec of routeBadgeSpecs(r)) {
+      parent.append(pill(spec.text, spec.cls));
+    }
+  }
+
   function buildRiverModel(s, variant) {
     if (!globalThis.PHSignalRiver || typeof globalThis.PHSignalRiver.buildRiverModel !== "function") return null;
     return globalThis.PHSignalRiver.buildRiverModel({
-      requests: (s && s.requests) || [],
+      requests: riverRequests(s, variant),
       stats: (s && s.stats) || {},
       concurrency: (s && s.concurrency) || {},
     }, variant);
@@ -2128,28 +2244,38 @@
       item.dataset.reqKey = reqKey(r);
       item.dataset.reqModel = r.model || "";
       const top = el("div", "log-top");
-      const model = el("b", "mono", r.model || "—");
       append(top,
         pill(String(r.status || 0), statusClass(r.status)),
-        model,
-        pill(r.keyName || "未命名密钥", ""),
-        el("span", "log-time", fmtMs(r.ms) + " · " + fmtTime(r.t))
+        el("b", null, r.keyName || "未命名密钥")
       );
-      const meta = el("div", "log-meta", (r.ip || "—") + " · " + (r.path || "—") + ((r.in || r.out) ? " · tokens " + (r.in || 0) + "→" + (r.out || 0) : "") + (r.requestedModel ? " · 别名 " + r.requestedModel : "") + (r.aborted ? " · aborted=" + r.aborted : "") + (r.ua ? " · " + r.ua : ""));
-      item.append(top, meta);
+      appendRouteBadges(top, r);
+      top.append(el("span", "log-time", fmtMs(r.ms) + " · " + fmtTime(r.t)));
+      const chain = buildRouteChain(r, "log-route-chain");
+      const rt = r.route;
+      const metaBits = [];
+      metaBits.push(rt && rt.ep ? rt.ep : (r.path || "—"));
+      if (rt && rt.ttftMs) metaBits.push("TTFT " + fmtMs(rt.ttftMs));
+      if (r.in || r.out) metaBits.push("tokens " + (r.in || 0) + "→" + (r.out || 0));
+      metaBits.push(r.ip || "—");
+      if (r.aborted) metaBits.push("aborted=" + r.aborted);
+      if (r.ua) metaBits.push(r.ua);
+      const meta = el("div", "log-meta", metaBits.join(" · "));
+      item.append(top, chain, meta);
       scroll.append(item);
     }
     return scroll;
   }
 
   function buildRiverDetailsBlock(variant, s, limit) {
-    const rows = (s.requests || []).slice(0, limit || (variant === "logs" ? 100 : 5));
+    const allRows = riverRequests(s, variant);
+    const rows = allRows.slice(0, limit || (variant === "logs" ? 100 : 5));
     const open = state.riverDetailsOpen[variant] !== false;
     const wrap = el("div", "river-details-wrap");
     const bar = el("div", "river-details-bar");
+    const filterLabel = riverFilterOf(variant) !== "all" ? "（已筛选）" : "";
     const titleText = variant === "logs"
-      ? "请求明细（" + rows.length + " 条）"
-      : "最近请求明细（前 " + rows.length + " 条）";
+      ? "请求路由明细（" + rows.length + " 条）" + filterLabel
+      : "最近请求明细（前 " + rows.length + " 条）" + filterLabel;
     const toggleBtn = btn(open ? "收起明细" : "展开明细", "sm ghost river-details-toggle" + (open ? " open" : ""), () => {
       state.riverDetailsOpen[variant] = !state.riverDetailsOpen[variant];
       render();
@@ -2160,14 +2286,15 @@
     if (open) {
       const body = el("div", "river-details");
       if (variant === "logs") body.append(buildLogRowsScroll(rows));
-      else body.append(requestRows(s, limit));
+      else body.append(requestRows(s, limit, rows));
       wrap.append(body);
     }
     return wrap;
   }
 
-  function requestRows(s, limit) {
-    const rows = (s.requests || []).slice(0, limit || 5);
+  function requestRows(s, limit, rowsOverride) {
+    const src = Array.isArray(rowsOverride) ? rowsOverride : (s.requests || []);
+    const rows = src.slice(0, limit || 5);
     const list = el("div", "list");
     if (!rows.length) {
       list.append(el("div", "empty", "暂无请求记录"));
@@ -2182,7 +2309,15 @@
       const main = el("div", "row-main");
       const title = el("div", "row-title");
       append(title, r.keyName || "未命名密钥 ", pill(String(r.status || 0), statusClass(r.status)));
-      append(main, title, el("div", "row-sub", (r.model || "—") + " · " + (r.path || "—") + " · " + (r.ip || "—")));
+      appendRouteBadges(title, r);
+      const chain = buildRouteChain(r, "row-route-chain");
+      const rt = r.route;
+      const bits = [];
+      bits.push(rt && rt.ep ? rt.ep : (r.path || "—"));
+      if (rt && rt.ttftMs) bits.push("TTFT " + fmtMs(rt.ttftMs));
+      if (r.in || r.out) bits.push("tokens " + (r.in || 0) + "→" + (r.out || 0));
+      bits.push(r.ip || "—");
+      append(main, title, chain, el("div", "row-sub", bits.join(" · ")));
       const side = el("div", "row-side");
       append(side, el("span", "num", fmtMs(r.ms)), el("span", "time", agoText(r.t)));
       row.append(main, side);
@@ -2578,9 +2713,16 @@
     append(rTitle, icon("list"), " 最近请求");
     const boardRows = s.requests || [];
     const boardSuccess = Math.max(0, boardRows.length - (stats.rejected || 0) - (stats.canceled || 0));
-    append(rHeadLeft, rTitle, el("p", "card-sub",
-      "最近 " + (boardRows.length || stats.recent || 0) + " 条 · 成功 " + boardSuccess + " · 平均 " + fmtMs(avgMs)));
-    rHead.append(rHeadLeft, btn("查看全部", "sm tonal", () => setTab("logs")));
+    const rStats = riverRouteStats(s);
+    const routeSync = stats.routeSync || s.routeSync || {};
+    let boardSub = "最近 " + (boardRows.length || stats.recent || 0) + " 条 · 成功 " + boardSuccess + " · 平均 " + fmtMs(avgMs);
+    if (rStats.group || rStats.retries) boardSub += " · 路由组命中 " + rStats.group + " · 重试 " + rStats.retries + " 次";
+    if (routeSync && routeSync.ok === false) boardSub += " · 网关路由同步暂不可用（仅入口视角）";
+    else if (rStats.total > 0 && rStats.enriched === 0 && rStats.pending > 0) boardSub += " · 路由详情待补全";
+    append(rHeadLeft, rTitle, el("p", "card-sub", boardSub));
+    const boardHeadRight = el("div", "row river-head-right");
+    boardHeadRight.append(buildRiverFilterPills("board"), btn("查看全部", "sm tonal", () => setTab("logs")));
+    rHead.append(rHeadLeft, boardHeadRight);
     const boardRiver = ensureRiverWidget("board");
     recentCard.append(rHead, boardRiver.root, buildRiverDetailsBlock("board", s, 5));
     panel.append(recentCard);
@@ -3213,11 +3355,16 @@
   function renderLogs(panel, s) {
     const card = el("section", "card river-card river-full");
     const stats = s.stats || {};
+    const rStats = riverRouteStats(s);
     const head = el("div", "card-head");
     const headLeft = el("div");
     const title = el("h2", "card-title");
     append(title, icon("list"), " 最近请求");
-    headLeft.append(title, el("p", "card-sub", "最近 " + (stats.recent || 0) + " 条 · 被拒 " + (stats.rejected || 0) + " · 取消 " + (stats.canceled || 0) + " · 平均 " + fmtMs(stats.avgMs || 0) + (stats.noise ? " · 已折叠噪声 " + stats.noise : "")));
+    let logSub = "最近 " + (stats.recent || 0) + " 条 · 被拒 " + (stats.rejected || 0) + " · 取消 " + (stats.canceled || 0) + " · 平均 " + fmtMs(stats.avgMs || 0);
+    if (rStats.group || rStats.retries) logSub += " · 路由组命中 " + rStats.group + " · 重试 " + rStats.retries + " 次";
+    if (stats.noise) logSub += " · 已折叠噪声 " + stats.noise;
+    if (stats.routeSync && stats.routeSync.ok === false) logSub += " · 网关路由同步暂不可用";
+    headLeft.append(title, el("p", "card-sub", logSub));
     const clearBtn = btn("清空日志", "sm danger", async () => {
       await confirmAndSubmit("logs-clear", {}, {
         title: "清空调用日志？",
@@ -3227,7 +3374,9 @@
       });
     }, "trash");
     clearBtn.disabled = requests.status().locked;
-    head.append(headLeft, clearBtn);
+    const logsHeadRight = el("div", "row river-head-right");
+    logsHeadRight.append(buildRiverFilterPills("logs"), clearBtn);
+    head.append(headLeft, logsHeadRight);
     const logsRiver = ensureRiverWidget("logs");
     card.append(head, logsRiver.root, buildRiverDetailsBlock("logs", s, 100));
     panel.append(card);

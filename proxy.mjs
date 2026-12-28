@@ -18,6 +18,7 @@ import { PROXY_PORT, log } from "./tunnel.mjs";
 import { validateKeyDetailed, isHostAllowedForKey, isPathAllowedForKey } from "./keys.mjs";
 import { loadConfig, isModelAllowedForKey, resolveModelAlias, filterGatewayModels } from "./models.mjs";
 import { recordCall } from "./requests.mjs";
+import { startRouteLedger, stopRouteLedger } from "./route-ledger.mjs";
 
 const GATEWAY_HOST = "127.0.0.1";
 // 上游网关端口；默认 3425（红线只读引用，不监听）。隔离测试可用 env 覆盖到假网关。
@@ -494,6 +495,7 @@ export function startProxy(attempt = 0) {
   if (attempt === 0) {
     resetConcurrencyState();
     startConcurrencySampler();
+    try { startRouteLedger(); } catch {}
   }
   if (retryTimer) {
     try { clearTimeout(retryTimer); } catch {}
@@ -608,7 +610,7 @@ async function handleRequest(req, res) {
 
     // 来源 IP / CIDR 白名单（空 = 不限制；回环地址始终放行）
     if (!isIpAllowed(ip, cfg.ipAllowlist)) {
-      recordCall({ keyId: null, keyName: "(IP拒绝)", model: "", status: 403, ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname });
+      recordCall({ keyId: null, keyName: "(IP拒绝)", model: "", status: 403, ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname, forwarded: false, error: "ip_not_allowed" });
       sendJson(res, 403, { error: { message: "来源 IP 不在 Portal Hub 允许列表中", type: "ip_not_allowed" } });
       return;
     }
@@ -622,7 +624,8 @@ async function handleRequest(req, res) {
         keyId: denied?.id || null,
         keyName: denied?.name || "(无效key)",
         model: "", status: auth.status || 401,
-        ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname,
+        ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname, forwarded: false,
+        error: auth.code || "invalid_api_key",
       });
       const type = auth.code === "invalid" ? "invalid_api_key"
         : auth.code === "rate_limited" ? "rate_limit_exceeded"
@@ -635,17 +638,17 @@ async function handleRequest(req, res) {
     // ①b 单密钥入口维度策略：Host / 路径 / 来源 IP（留空不限制）
     const reqHost = req.headers.host || req.headers["x-forwarded-host"] || req.headers["cf-forwarded-host"] || "";
     if (Array.isArray(keyInfo.allowedHosts) && keyInfo.allowedHosts.length && !isHostAllowedForKey(reqHost, keyInfo)) {
-      recordCall({ keyId: keyInfo.id, keyName: keyInfo.name, model: "", status: 403, ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname });
+      recordCall({ keyId: keyInfo.id, keyName: keyInfo.name, model: "", status: 403, ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname, forwarded: false, error: "host_not_allowed" });
       sendJson(res, 403, { error: { message: `密钥「${keyInfo.name}」不允许从当前入口域名访问（${reqHost || "未知"}）`, type: "host_not_allowed" } });
       return;
     }
     if (Array.isArray(keyInfo.allowedPaths) && keyInfo.allowedPaths.length && !isPathAllowedForKey(url.pathname, keyInfo)) {
-      recordCall({ keyId: keyInfo.id, keyName: keyInfo.name, model: "", status: 403, ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname });
+      recordCall({ keyId: keyInfo.id, keyName: keyInfo.name, model: "", status: 403, ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname, forwarded: false, error: "path_not_allowed" });
       sendJson(res, 403, { error: { message: `密钥「${keyInfo.name}」不允许访问路径 ${url.pathname}`, type: "path_not_allowed" } });
       return;
     }
     if (Array.isArray(keyInfo.allowedIps) && keyInfo.allowedIps.length && !isIpAllowed(ip, keyInfo.allowedIps)) {
-      recordCall({ keyId: keyInfo.id, keyName: keyInfo.name, model: "", status: 403, ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname });
+      recordCall({ keyId: keyInfo.id, keyName: keyInfo.name, model: "", status: 403, ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname, forwarded: false, error: "ip_not_allowed" });
       sendJson(res, 403, { error: { message: `密钥「${keyInfo.name}」不允许从当前来源 IP（${ip || "未知"}）访问`, type: "ip_not_allowed" } });
       return;
     }
@@ -687,6 +690,7 @@ async function handleRequest(req, res) {
       recordCall({
         keyId: keyInfo.id, keyName: keyInfo.name, model: "", status: 499,
         ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname,
+        forwarded: false,
         ...(pathFixed ? { rawPath, pathFixed: true } : {}),
         aborted: "client", phase: "upload",
       });
@@ -697,6 +701,7 @@ async function handleRequest(req, res) {
       recordCall({
         keyId: keyInfo.id, keyName: keyInfo.name, model: "", status: 413,
         ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname,
+        forwarded: false,
         ...(pathFixed ? { rawPath, pathFixed: true } : {}),
         error: "request body too large",
       });
@@ -729,7 +734,7 @@ async function handleRequest(req, res) {
     const MODEL_ENFORCING_PATH = /\/(chat\/completions|completions|messages|responses|embeddings)$/;
     const needsModelCheck = MODEL_ENFORCING_PATH.test(url.pathname);
     if (needsModelCheck && model && !isModelAllowedForKey(model, keyInfo)) {
-      recordCall({ keyId: keyInfo.id, keyName: keyInfo.name, model, ...aliasMeta, status: 403, ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname });
+      recordCall({ keyId: keyInfo.id, keyName: keyInfo.name, model, ...aliasMeta, status: 403, ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname, forwarded: false, error: "model_not_allowed" });
       sendJson(res, 403, { error: { message: `模型 ${model}${aliasApplied ? `（别名 ${requestedModel}）` : ""} 未在 Portal Hub 白名单中。请在插件面板勾选允许的模型。`, type: "model_not_allowed" } });
       releaseActive();
       return;
@@ -762,15 +767,18 @@ async function handleRequest(req, res) {
     let done = false;
     let clientGone = false;
     let fwdReq = null;
-    const finish = (entry) => {
+    const finish = (entry, upstreamRes) => {
       if (done) return;
       done = true;
       releaseActive();
       try {
+        const hdr = upstreamRes && upstreamRes.headers ? upstreamRes.headers["x-magpie-route"] : null;
+        const routeIdNum = hdr ? Number(String(hdr).trim()) : NaN;
         recordCall({
           keyId: keyInfo.id, keyName: keyInfo.name, model, ...aliasMeta,
           ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname,
           ...(pathFixed ? { rawPath, pathFixed: true } : {}),
+          ...(Number.isFinite(routeIdNum) && routeIdNum > 0 ? { routeId: routeIdNum } : {}),
           ...entry,
         });
       } catch {}
@@ -824,7 +832,7 @@ async function handleRequest(req, res) {
 
         fwdRes.on("end", () => {
           const usage = extractUsageFromResponse(contentType, isSse ? `${capturedHead}\n${capturedTail}` : capturedTail);
-          finish({ status: fwdRes.statusCode || 0, inTokens: usage.inTokens, outTokens: usage.outTokens });
+          finish({ status: fwdRes.statusCode || 0, inTokens: usage.inTokens, outTokens: usage.outTokens }, fwdRes);
         });
       }
     );
@@ -853,6 +861,7 @@ async function handleRequest(req, res) {
 
 export function stopProxy() {
   proxyGeneration += 1;
+  try { stopRouteLedger(); } catch {}
   if (retryTimer) {
     try { clearTimeout(retryTimer); } catch {}
     retryTimer = null;

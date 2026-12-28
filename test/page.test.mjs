@@ -606,16 +606,34 @@ test("signal-river.js clusters requests, builds stages, layout and hit-testing",
   const requests = [];
   for (let i = 0; i < 40; i++) {
     const st = statuses[i % statuses.length];
+    const denied = i % 13 === 0;
+    const isGroup = /^(openai|anthropic)\//.test(models[i % models.length]);
+    const provider = isGroup ? (i % 2 === 0 ? "p-openai" : "p-anthropic") : ("p-" + models[i % models.length].split("/")[0]);
     requests.push({
       t: new Date(baseTime - i * 1000).toISOString(),
       keyName: keys[i % keys.length],
       model: models[i % models.length],
-      status: st,
+      status: denied ? 403 : st,
+      forwarded: !denied,
       ms: 120 + (i % 7) * 90,
       in: 100 + i * 5,
       out: 30 + i * 2,
       path: i % 2 === 0 ? "/v1/chat/completions" : "/v1/responses",
       ip: "127.0.0.1",
+      route: denied ? { enrichStatus: "not_forwarded" } : {
+        enrichStatus: "ok",
+        kind: isGroup ? "group" : "model",
+        provider,
+        providerName: provider,
+        targetModel: provider + "/" + models[i % models.length].split("/").pop(),
+        served: models[i % models.length].split("/").pop(),
+        ep: "/v1/responses → /v1/chat/completions",
+        ttftMs: 500,
+        retries: i % 9 === 0 ? 1 : 0,
+        tries: [{ provider, model: models[i % models.length].split("/").pop(), status: st, ms: 300 }],
+        affinity: { kept: true, why: "turn" },
+        ...(isGroup ? { group: { id: models[i % models.length].split("/").pop().replace(/\//g, "-"), ref: models[i % models.length], name: "Group", routing: i % 3 === 0 ? "free" : "" } } : {}),
+      },
     });
   }
   const rejected = requests.filter((r) => r.status >= 400 && r.status !== 499).length;
@@ -646,8 +664,10 @@ test("signal-river.js clusters requests, builds stages, layout and hit-testing",
 
   const model = SR.buildRiverModel(snapshot, "logs");
   assert.equal(model.bundles.length, 5, "one bundle per distinct model");
-  assert.equal(model.bundles.filter((b) => b.kept).length, 2, "top 2 bundles should pass gate");
-  assert.ok(model.bundles.some((b) => !b.kept), "non-kept bundles exist");
+  assert.equal(model.bundles.filter((b) => b.kept).length, 5, "all bundles with admitted requests pass gate (no fake Top-2 cutoff)");
+  assert.equal(model.stats.groupHits > 0, true, "group hits counted");
+  assert.equal(model.hasKnownProv, true, "provider aggregation built from route data");
+  assert.ok(model.routeNodes.length > 0, "route nodes built");
   const modelColorIdx = model.bundles.map((b) => b.colorIndex).sort((a, b) => a - b);
   assert.equal(new Set(modelColorIdx).size, model.bundles.length, "each model has a unique color index");
   for (const dark of [false, true]) {
@@ -662,14 +682,19 @@ test("signal-river.js clusters requests, builds stages, layout and hit-testing",
   assert.ok(model.featured.length > 0, "featured rotation candidates exist");
   assert.ok(model.featured.every((r) => r.status < 400 && r.status !== 499), "featured prefers 2xx");
 
-  // 布局：确定性与横向关键分段对齐
+  // 布局：新四段几何常量（20% / 43% / 67% / 72% / 75.5%）与确定性
   const layout = SR.layoutRiver(900, 320, model, { variant: "logs" });
   assert.equal(layout.empty, false);
-  assert.equal(layout.gateX, 900 * 0.625);
-  assert.equal(layout.outX, 900 * 0.80);
+  assert.equal(layout.gateX, 900 * 0.20);
+  assert.equal(layout.dropEndX, 900 * 0.255);
+  assert.equal(layout.routeX, 900 * 0.43);
+  assert.equal(layout.provX, 900 * 0.67);
+  assert.equal(layout.outX, 900 * 0.72);
+  assert.equal(layout.iconX, 900 * 0.755);
+  assert.equal(layout.iconY, 320 * 0.42);
   assert.equal(layout.outY, 320 * 0.42);
-  assert.equal(layout.iconX, 900 * 0.875);
-  assert.ok(layout.strands.length >= 40 && layout.strands.length <= 160);
+  assert.ok(layout.strands.length >= 30 && layout.strands.length <= 170);
+  assert.ok(layout.keptStrands.length > 0 && layout.nonKeptStrands.length > 0, "both admitted and denied strands exist");
   for (let i = 1; i < layout.strands[0].pts.length; i += 2) {
     assert.ok(layout.strands[0].pts[i] >= 1 && layout.strands[0].pts[i] <= 319, "strand y stays in canvas");
   }
@@ -677,40 +702,52 @@ test("signal-river.js clusters requests, builds stages, layout and hit-testing",
   assert.equal(layout2.strands.length, layout.strands.length);
   assert.equal(layout2.strands[5].pts[10], layout.strands[5].pts[10], "layout deterministic");
 
-  // 命中：图标 / 源流线 / 聚合束 / 过闸 / 未过闸
+  // 命中：上游模型图标 / 入口源流线 / 汇聚段 / 路由节点 / 供应商段 / 真实准入拦截
   const icon = layout.iconRect;
   const paperHit = SR.hitTestRiver(layout, icon.x + icon.w / 2, icon.y + icon.h / 2, model);
   assert.ok(paperHit && paperHit.kind === "paper", "paper icon should be hit");
-  assert.match(paperHit.title, /日志/);
+  assert.match(paperHit.title, /上游模型/);
 
-  const srcStrand = layout.strands[0];
-  const srcX = 0.30 * 900;
-  const srcY = SR.samplePreY(srcStrand, srcX, layout.stride);
+  const admittedStrand = layout.keptStrands[0];
+  const srcX = 0.10 * 900;
+  const srcY = SR.samplePreY(admittedStrand, srcX, layout.stride);
   const srcHit = SR.hitTestRiver(layout, srcX, srcY, model);
   assert.ok(srcHit, "source strand should be hit");
   assert.equal(srcHit.region, "source");
   assert.ok(srcHit.request, "source hit exposes real request");
   assert.match(srcHit.subtitle, /客户端/);
 
-  const convX = 0.55 * 900;
-  const convHit = SR.hitTestRiver(layout, convX, srcStrand.yTrack, model);
+  const convX = 0.30 * 900;
+  const convY = SR.samplePreY(admittedStrand, convX, layout.stride);
+  const convHit = SR.hitTestRiver(layout, convX, convY, model);
   assert.ok(convHit && convHit.region === "converged", "converged bundle should be hit");
-  assert.match(convHit.subtitle, /条请求合成一束/);
+  assert.match(convHit.subtitle, /条请求汇入路由层/);
 
-  const keptStrand = layout.keptStrands[0];
-  const keptX = 0.70 * 900;
-  const keptY = SR.samplePostY(keptStrand, keptX);
+  const rn = layout.routeNodes[0];
+  const rnHit = SR.hitTestRiver(layout, layout.routeX, rn.slotY, model);
+  assert.ok(rnHit && rnHit.region === "route-node", "route node anchor should be hit");
+  assert.match(rnHit.title, /路由组|直连模型|未解析路由/);
+
+  const provStrand = layout.keptStrands.find((s) => s.providerNode && s.providerNode.provider) || layout.keptStrands[0];
+  const keptX = 0.55 * 900;
+  const keptY = SR.samplePostY(provStrand, keptX);
   const keptHit = SR.hitTestRiver(layout, keptX, keptY, model);
-  assert.ok(keptHit && keptHit.region === "kept", "kept post-gate strand should be hit");
-  assert.match(keptHit.title, /已通过/);
+  assert.ok(keptHit && (keptHit.region === "provider" || keptHit.region === "kept"), "post-route strand should be hit");
+  assert.match(keptHit.title, /已落地|已过准入|上游请求失败/);
 
   const droppedStrand = layout.nonKeptStrands[0];
-  const dropX = layout.gateX + layout.dropLen * 0.4;
-  const dropHit = SR.hitTestRiver(layout, dropX, droppedStrand.yTrack, model);
-  assert.ok(dropHit && dropHit.region === "dropped", "dropped bundle tail should be hit");
-  assert.match(dropHit.title, /未入选/);
+  const dropX = layout.gateX + 14;
+  const dropY = SR.samplePostY(droppedStrand, dropX);
+  const dropHit = SR.hitTestRiver(layout, dropX, dropY, model);
+  assert.ok(dropHit && dropHit.region === "dropped", "denied tail should be hit");
+  assert.match(dropHit.title, /未过 Hub 准入/);
 
-  assert.equal(SR.hitTestRiver(layout, dropX, 400, model), null, "far pointer should miss");
+  assert.equal(SR.hitTestRiver(layout, dropX, 900, model), null, "far pointer should miss");
+
+  // 无路由数据时诚实降级（仅入口视角，不伪造供应商）
+  const fallbackModel = SR.buildRiverModel({ requests: requests.map((r) => ({ ...r, route: null, forwarded: true, status: 200 })), stats: {} }, "board");
+  assert.equal(fallbackModel.hasKnownProv, false);
+  assert.ok(fallbackModel.providers.some((p) => p.key === "__direct_to_log__"));
 
   // 空态与单条样本
   const emptyModel = SR.buildRiverModel({ requests: [], stats: {} }, "board");
@@ -719,7 +756,7 @@ test("signal-river.js clusters requests, builds stages, layout and hit-testing",
   assert.equal(emptyLayout.empty, true);
   assert.equal(SR.hitTestRiver(emptyLayout, 100, 100, emptyModel), null);
 
-  const one = SR.buildRiverModel({ requests: [requests[0]], stats: {} }, "board");
+  const one = SR.buildRiverModel({ requests: [requests[1]], stats: {} }, "board");
   assert.equal(one.bundles.length, 1);
   assert.equal(one.bundles[0].kept, true);
   const oneLayout = SR.layoutRiver(400, 200, one, { variant: "board" });
@@ -771,6 +808,10 @@ test("page/index.html and app.js integrate signal-river on board and logs", () =
   assert.match(appSrc, /PHSignalRiver/);
   assert.match(appSrc, /buildRiverModel/);
   assert.match(appSrc, /riverDetailsOpen/);
+  assert.match(appSrc, /riverFilter/);
+  assert.match(appSrc, /buildRiverFilterPills/);
+  assert.match(appSrc, /buildRouteChain/);
+  assert.match(appSrc, /routeBadgeSpecs/);
   assert.match(appSrc, /highlightRequestRow/);
   assert.match(appSrc, /清空日志/);
   assert.match(appSrc, /查看全部/);
@@ -781,5 +822,8 @@ test("page/index.html and app.js integrate signal-river on board and logs", () =
   const css = readFileSync(new URL("../page/style.css", import.meta.url), "utf8");
   assert.match(css, /\.river-plate\b/);
   assert.match(css, /\.river-spot\b/);
+  assert.match(css, /\.river-layout\b/);
+  assert.match(css, /\.row-route-chain\b/);
+  assert.match(css, /\.river-filter-pills\b/);
   assert.match(css, /\.hero-metrics\b/);
 });
