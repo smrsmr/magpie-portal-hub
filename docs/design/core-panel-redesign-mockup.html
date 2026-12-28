@@ -1,0 +1,1548 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>鹊枢 · 核心面板与卡片重设计 — 交互设计稿</title>
+<style>
+  [hidden] { display: none !important; }
+  *, *::before, *::after { box-sizing: border-box; }
+  :root {
+    --font: "MiSans", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", "SFMono-Regular", Consolas, ui-monospace, monospace;
+    --bg: #f3f4f7;
+    --plate: #e9ecf2;
+    --card: rgba(255, 255, 255, 0.90);
+    --card-solid: #ffffff;
+    --fg: #14161b;
+    --fg-2: rgba(20, 22, 27, 0.74);
+    --muted: #7f8696;
+    --line: rgba(18, 23, 38, 0.08);
+    --line-strong: rgba(18, 23, 38, 0.16);
+    --orange: #ff6900;
+    --orange-2: #ff8a1f;
+    --orange-soft: rgba(255, 105, 0, 0.12);
+    --orange-glow: rgba(255, 105, 0, 0.24);
+    --green: #00a870;
+    --green-soft: rgba(0, 168, 112, 0.13);
+    --red: #e93b30;
+    --red-soft: rgba(233, 59, 48, 0.13);
+    --blue: #0d84ff;
+    --blue-soft: rgba(13, 132, 255, 0.12);
+    --purple: #7357ff;
+    --purple-soft: rgba(115, 87, 255, 0.12);
+    --shadow-card: 0 12px 34px rgba(26, 32, 54, 0.06), 0 1px 2px rgba(26, 32, 54, 0.04);
+    --shadow-float: 0 18px 50px rgba(20, 26, 44, 0.16);
+    --r-xl: 26px;
+    --r-lg: 20px;
+    --r-md: 14px;
+    --ease: cubic-bezier(.22, .8, .28, 1);
+  }
+  html[data-theme="dark"] {
+    --bg: #101216;
+    --plate: #1c1f26;
+    --card: rgba(28, 31, 39, 0.90);
+    --card-solid: #1d2028;
+    --fg: #f4f5f7;
+    --fg-2: rgba(244, 245, 247, 0.76);
+    --muted: #8c92a3;
+    --line: rgba(255, 255, 255, 0.08);
+    --line-strong: rgba(255, 255, 255, 0.15);
+    --orange: #ff7a1a;
+    --orange-2: #ff9440;
+    --orange-soft: rgba(255, 122, 26, 0.16);
+    --orange-glow: rgba(255, 105, 0, 0.24);
+    --green: #2ad19c;
+    --green-soft: rgba(42, 209, 156, 0.14);
+    --red: #ff6b62;
+    --red-soft: rgba(255, 107, 98, 0.15);
+    --blue: #4aa3ff;
+    --blue-soft: rgba(74, 163, 255, 0.15);
+    --purple: #a18cff;
+    --purple-soft: rgba(161, 140, 255, 0.15);
+    --shadow-card: 0 18px 46px rgba(0, 0, 0, 0.34);
+    --shadow-float: 0 24px 64px rgba(0, 0, 0, 0.55);
+  }
+  html, body { min-height: 100%; }
+  body {
+    margin: 0;
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--fg);
+    background: var(--bg);
+    -webkit-font-smoothing: antialiased;
+    transition: background 220ms ease, color 220ms ease;
+  }
+  body::before, body::after {
+    content: "";
+    position: fixed;
+    z-index: -1;
+    border-radius: 50%;
+    filter: blur(96px);
+    pointer-events: none;
+    opacity: .72;
+  }
+  body::before {
+    width: 440px; height: 440px; top: -190px; left: -120px;
+    background: radial-gradient(circle, rgba(255, 122, 26, .20), transparent 66%);
+  }
+  body::after {
+    width: 500px; height: 500px; right: -180px; top: 120px;
+    background: radial-gradient(circle, rgba(13, 132, 255, .13), transparent 68%);
+  }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); }
+  .icon { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
+  .icon.sm { width: 14px; height: 14px; }
+
+  /* ---------- 设计稿顶部预览条 ---------- */
+  .mock-bar {
+    position: sticky; top: 0; z-index: 60;
+    display: flex; flex-direction: column; gap: 10px;
+    padding: 11px 24px;
+    background: color-mix(in srgb, var(--card-solid) 88%, transparent);
+    border-bottom: 1px dashed var(--line-strong);
+    backdrop-filter: blur(16px);
+  }
+  .mock-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .mock-title { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--fg-2); flex-wrap: wrap; }
+  .mock-title b { color: var(--fg); font-size: 14px; }
+  .mock-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--orange); box-shadow: 0 0 0 4px var(--orange-soft); }
+  .tag-pill { font-size: 11px; padding: 2px 9px; border-radius: 999px; background: var(--orange-soft); color: var(--orange); font-weight: 700; }
+  .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--plate); border: 1px solid var(--line); flex-wrap: wrap; }
+  .seg button {
+    appearance: none; border: 0; background: transparent; color: var(--fg-2);
+    font: inherit; font-size: 12px; font-weight: 620; padding: 5px 12px; border-radius: 999px;
+    cursor: pointer; transition: all 150ms ease; white-space: nowrap;
+  }
+  .seg button:hover { color: var(--fg); }
+  .seg button.on { background: var(--card-solid); color: var(--orange); box-shadow: 0 2px 7px rgba(0, 0, 0, .10); }
+  .seg button.on.legacy { background: var(--red-soft); color: var(--red); }
+  .tool-btn {
+    appearance: none; border: 1px solid var(--line-strong); background: var(--card-solid); color: var(--fg-2);
+    font: inherit; font-size: 12px; font-weight: 620; padding: 6px 12px; border-radius: 999px;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all 150ms ease;
+  }
+  .tool-btn:hover { color: var(--fg); border-color: var(--orange); }
+  .tool-btn.on { background: var(--orange-soft); border-color: transparent; color: var(--orange); }
+
+  /* ---------- 页面舞台 ---------- */
+  .page { max-width: 1180px; margin: 0 auto; padding: 20px 24px 72px; }
+  .ctx-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+    margin-bottom: 16px; padding: 0 2px;
+  }
+  .ctx-tabs {
+    display: flex; gap: 4px; padding: 5px; border-radius: 999px;
+    background: var(--plate); border: 1px solid var(--line);
+  }
+  .ctx-tab {
+    font: inherit; font-size: 13px; font-weight: 620; color: var(--muted);
+    border: 0; background: transparent; height: 34px; padding: 0 15px; border-radius: 999px;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .ctx-tab.on { background: var(--card-solid); color: var(--orange); box-shadow: 0 2px 8px rgba(20, 25, 40, .10); }
+  .ctx-tab .cnt { font-size: 10.5px; font-weight: 650; padding: 1px 6px; border-radius: 999px; background: var(--line); color: var(--muted); }
+  .ctx-tab.on .cnt { background: var(--orange-soft); color: var(--orange); }
+  .ctx-note { font-size: 12px; color: var(--muted); }
+
+  /* ---------- 按钮 / 胶囊通用 ---------- */
+  .btn {
+    font: inherit; font-size: 12.5px; font-weight: 630; height: 34px; padding: 0 13px; border-radius: 999px;
+    border: 1px solid var(--line-strong); background: var(--card-solid); color: var(--fg);
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    cursor: pointer; white-space: nowrap; transition: transform 150ms var(--ease), background 150ms ease, border-color 150ms ease;
+  }
+  .btn:hover:not(:disabled) { transform: translateY(-1px); background: var(--plate); }
+  .btn.primary {
+    border-color: transparent; color: #fff;
+    background: linear-gradient(180deg, #ff831f, #ff6200);
+    box-shadow: 0 6px 16px var(--orange-glow);
+  }
+  .btn.primary:hover:not(:disabled) { background: linear-gradient(180deg, #ff8e31, #ff6a0a); }
+  .btn.tonal { border-color: transparent; background: var(--orange-soft); color: var(--orange); }
+  .btn.tonal:hover:not(:disabled) { background: var(--orange-soft); filter: brightness(1.04); }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--fg-2); }
+  .btn.ghost:hover:not(:disabled) { background: var(--plate); }
+  .btn.sm { height: 29px; padding: 0 10px; font-size: 11.5px; }
+  .btn.danger { border-color: transparent; background: var(--red-soft); color: var(--red); }
+
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; display: inline-block; }
+  .dot.pulse { box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 18%, transparent); }
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 999px;
+    font-size: 11px; font-weight: 650; color: var(--fg-2); background: var(--plate); white-space: nowrap;
+  }
+  .pill.ok { background: var(--green-soft); color: var(--green); }
+  .pill.warn { background: var(--orange-soft); color: var(--orange); }
+  .pill.danger { background: var(--red-soft); color: var(--red); }
+  .pill.blue { background: var(--blue-soft); color: var(--blue); }
+  .pill.purple { background: var(--purple-soft); color: var(--purple); }
+
+  .micro-tag {
+    display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 999px;
+    font-size: 10.5px; font-weight: 620; background: var(--plate); color: var(--fg-2); white-space: nowrap;
+  }
+  .micro-tag.blue { background: var(--blue-soft); color: var(--blue); }
+  .micro-tag.green { background: var(--green-soft); color: var(--green); }
+  .micro-tag.warn { background: var(--orange-soft); color: var(--orange); }
+  .micro-tag.purple { background: var(--purple-soft); color: var(--purple); }
+  .micro-tag.red { background: var(--red-soft); color: var(--red); }
+
+  /* ---------- 1. 状态裁决条 ---------- */
+  .verdict-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 11px 16px; margin-bottom: 14px; border-radius: 18px;
+    border: 1px solid var(--line); background: var(--card);
+    backdrop-filter: blur(16px); box-shadow: var(--shadow-card);
+    transition: border-color 180ms ease, background 180ms ease;
+  }
+  .verdict-bar.ok { border-color: color-mix(in srgb, var(--green) 26%, var(--line)); background: linear-gradient(90deg, var(--green-soft), var(--card) 48%); }
+  .verdict-bar.warn { border-color: color-mix(in srgb, var(--orange) 34%, var(--line)); background: linear-gradient(90deg, var(--orange-soft), var(--card) 52%); }
+  .verdict-bar.danger { border-color: color-mix(in srgb, var(--red) 38%, var(--line)); background: linear-gradient(90deg, var(--red-soft), var(--card) 52%); }
+  .verdict-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+  .verdict-badge {
+    width: 28px; height: 28px; border-radius: 10px; display: grid; place-items: center; flex: none;
+    background: var(--green-soft); color: var(--green);
+  }
+  .verdict-bar.warn .verdict-badge { background: var(--orange-soft); color: var(--orange); }
+  .verdict-bar.danger .verdict-badge { background: var(--red-soft); color: var(--red); }
+  .verdict-text { font-size: 13.5px; font-weight: 720; color: var(--fg); letter-spacing: -0.01em; }
+  .verdict-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .alert-chip {
+    appearance: none; border: 1px solid transparent; font: inherit; font-size: 11.5px; font-weight: 630;
+    padding: 3px 9px; border-radius: 999px; cursor: pointer;
+    background: var(--orange-soft); color: var(--orange); transition: transform 140ms ease, filter 140ms ease;
+  }
+  .alert-chip:hover { transform: translateY(-1px); filter: brightness(1.06); }
+  .alert-chip.danger { background: var(--red-soft); color: var(--red); }
+  .verdict-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+  .verdict-meta { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  /* ---------- 2. 核心 Bento 网格 ---------- */
+  .core-bento {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 14px;
+  }
+  .core-card {
+    position: relative;
+    display: flex; flex-direction: column; gap: 12px; min-width: 0;
+    padding: 18px 20px; border-radius: var(--r-xl);
+    background: var(--card); border: 1px solid var(--line);
+    box-shadow: var(--shadow-card); backdrop-filter: blur(16px);
+  }
+  .core-card.entry-card {
+    grid-column: span 7;
+    background:
+      radial-gradient(420px 180px at 0% 0%, var(--orange-soft), transparent 70%),
+      var(--card);
+  }
+  .core-card.chain-card { grid-column: span 5; }
+  .core-card.policy-card { grid-column: span 6; }
+  .core-card.guard-card { grid-column: span 6; }
+
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  }
+  .card-title {
+    margin: 0; font-size: 15px; font-weight: 720; letter-spacing: -0.01em;
+    display: inline-flex; align-items: center; gap: 7px;
+  }
+  .card-title .icon { color: var(--orange); }
+  .card-head-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+  /* ---------- 卡片 1：接入与入口 ---------- */
+  .primary-entry {
+    padding: 14px 16px; border-radius: 18px;
+    background: color-mix(in srgb, var(--card-solid) 78%, transparent);
+    border: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .primary-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .primary-url-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .primary-url {
+    font-family: var(--mono); font-size: 16.5px; font-weight: 720; letter-spacing: -0.015em;
+    color: var(--fg); word-break: break-all; line-height: 1.35;
+  }
+  .primary-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .primary-sub { font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+  .entry-list { display: flex; flex-direction: column; gap: 6px; }
+  .entry-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    padding: 9px 12px; border-radius: 14px; background: var(--plate);
+    border: 1px solid transparent; min-width: 0;
+  }
+  .entry-row-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; flex: 1; }
+  .entry-role { font-size: 11px; font-weight: 700; color: var(--fg-2); flex: none; min-width: 44px; }
+  .entry-url { font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--fg); word-break: break-all; }
+  .entry-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+  .entry-row.off { background: transparent; border: 1px dashed var(--line-strong); opacity: .88; }
+
+  .entry-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    padding-top: 2px;
+  }
+  .disclose-btn {
+    appearance: none; border: 0; background: transparent; color: var(--muted);
+    font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px; border-radius: 8px;
+    transition: color 140ms ease, background 140ms ease;
+  }
+  .disclose-btn:hover { color: var(--fg); background: var(--plate); }
+  .disclose-btn.ok { color: var(--green); }
+  .disclose-btn.warn { color: var(--orange); }
+  .disclose-btn.danger { color: var(--red); }
+  .disclose-btn .caret { transition: transform 160ms ease; }
+  .disclose-btn[aria-expanded="true"] .caret { transform: rotate(180deg); }
+
+  .drawer {
+    padding: 10px 12px; border-radius: 14px; background: var(--plate);
+    border: 1px solid var(--line); font-size: 12px; color: var(--fg-2);
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .rule-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .rule-line .mono { font-size: 11.5px; color: var(--fg); }
+  .ip-chip-list { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ip-chip {
+    font-family: var(--mono); font-size: 11.5px; padding: 3px 8px; border-radius: 8px;
+    background: var(--card-solid); border: 1px solid var(--line); color: var(--fg);
+  }
+  .alert-inline {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    padding: 8px 11px; border-radius: 12px; font-size: 12px; font-weight: 560;
+    background: var(--orange-soft); color: var(--orange);
+  }
+  .alert-inline.danger { background: var(--red-soft); color: var(--red); }
+
+  /* ---------- 卡片 2：运行链路 ---------- */
+  .chain-rail {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
+    padding: 12px 10px; border-radius: 18px; background: var(--plate);
+    border: 1px solid var(--line); position: relative;
+  }
+  .chain-node {
+    position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0;
+    padding: 8px 7px; border-radius: 13px; background: color-mix(in srgb, var(--card-solid) 74%, transparent);
+    border: 1px solid var(--line); cursor: default;
+    transition: border-color 150ms ease, transform 150ms ease;
+  }
+  .chain-node:hover { border-color: var(--line-strong); transform: translateY(-1px); }
+  .chain-node.bad { border-color: color-mix(in srgb, var(--red) 42%, var(--line)); background: color-mix(in srgb, var(--red-soft) 55%, var(--card-solid)); }
+  .chain-node.warn { border-color: color-mix(in srgb, var(--orange) 42%, var(--line)); background: color-mix(in srgb, var(--orange-soft) 55%, var(--card-solid)); }
+  .chain-node-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .chain-node-name { font-size: 10.5px; font-weight: 650; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chain-node-val { font-size: 12.5px; font-weight: 720; color: var(--fg); line-height: 1.25; font-variant-numeric: tabular-nums; }
+  .chain-node-sub { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chain-node.bad .chain-node-val { color: var(--red); }
+  .chain-node.warn .chain-node-val { color: var(--orange); }
+  .node-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--green); }
+  .node-dot.pulse { box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 20%, transparent); }
+  .node-dot.warn { background: var(--orange); }
+  .node-dot.bad { background: var(--red); box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 22%, transparent); }
+  .node-dot.off { background: var(--muted); }
+
+  .chain-subgrid {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+  }
+  .chain-subcell {
+    display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
+    padding: 9px 10px; border-radius: 13px; background: var(--plate); border: 1px solid var(--line); min-width: 0;
+  }
+  .chain-subcell span { display: block; font-size: 10.5px; color: var(--muted); line-height: 1.2; }
+  .chain-subcell b { display: block; font-size: 11.5px; font-weight: 700; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; max-width: 100%; }
+  .chain-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    margin-top: auto; padding-top: 2px;
+  }
+  .chain-facts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); }
+  .chain-fix {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    padding: 9px 12px; border-radius: 13px; background: var(--red-soft); color: var(--red);
+    font-size: 12px; font-weight: 620;
+  }
+
+  /* ---------- 卡片 3：密钥与模型 ---------- */
+  .kpi-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .kpi-box {
+    padding: 12px 14px; border-radius: 16px; background: var(--plate);
+    border: 1px solid var(--line); min-width: 0;
+  }
+  .kpi-num-row { display: flex; align-items: baseline; gap: 6px; }
+  .kpi-num { font-size: 26px; font-weight: 780; letter-spacing: -0.03em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .kpi-unit { font-size: 12px; font-weight: 650; color: var(--fg-2); }
+  .kpi-sub { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+  .kpi-sub.warn { color: var(--orange); }
+
+  .policy-strip {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 10px 13px; border-radius: 14px; background: var(--plate); border: 1px solid var(--line);
+  }
+  .policy-strip-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
+  .policy-strip-main b { font-weight: 680; }
+  .policy-strip-main span { color: var(--muted); font-size: 12px; }
+
+  .card-foot-links { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: auto; }
+
+  /* ---------- 卡片 4：运行保障 ---------- */
+  .toggle-list { display: flex; flex-direction: column; gap: 8px; }
+  .toggle-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 13px; border-radius: 15px; background: var(--plate); border: 1px solid var(--line);
+  }
+  .toggle-info { min-width: 0; }
+  .toggle-info b { display: block; font-size: 13px; font-weight: 680; }
+  .toggle-info span { display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+  .toggle-info span.warn { color: var(--orange); }
+  .switch {
+    position: relative; width: 42px; height: 24px; padding: 0; border: 0; flex: none;
+    border-radius: 999px; background: var(--line-strong); cursor: pointer; transition: background 180ms ease;
+  }
+  .switch::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px;
+    border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0, 0, 0, .22);
+    transition: transform 180ms var(--ease);
+  }
+  .switch.on { background: var(--orange); }
+  .switch.on::after { transform: translateX(18px); }
+
+  .guard-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    margin-top: auto; padding-top: 2px;
+  }
+  .guard-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-2); flex-wrap: wrap; }
+  .info-dot {
+    width: 17px; height: 17px; border-radius: 50%; border: 1px solid var(--line-strong);
+    background: transparent; color: var(--muted); font-size: 11px; font-weight: 700;
+    display: inline-grid; place-items: center; cursor: help; padding: 0;
+  }
+  .info-dot:hover { color: var(--fg); border-color: var(--fg-2); }
+
+  /* ---------- 底部后续卡片提示条 ---------- */
+  .next-strip {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 12px 16px; border-radius: 18px; border: 1px dashed var(--line-strong);
+    background: color-mix(in srgb, var(--card) 65%, transparent); color: var(--muted); font-size: 12px;
+  }
+  .next-strip b { color: var(--fg-2); }
+
+  /* ---------- 现状复刻（对比视图） ---------- */
+  .legacy-card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 28px;
+    padding: 20px 22px 18px; box-shadow: var(--shadow-card); backdrop-filter: blur(16px);
+  }
+  .legacy-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+  .legacy-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .legacy-tile {
+    display: flex; flex-direction: column; gap: 6px; min-width: 0;
+    padding: 14px 15px; border-radius: 18px; background: var(--plate); border: 1px solid var(--line);
+    position: relative;
+  }
+  .legacy-head-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .legacy-label { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .legacy-val { font-size: 16px; font-weight: 720; line-height: 1.25; color: var(--fg); }
+  .legacy-line { font-size: 11.5px; line-height: 1.55; color: var(--muted); word-break: break-all; }
+  .legacy-line.ok { color: var(--green); }
+  .legacy-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; padding-top: 4px; }
+
+  .legacy-note-banner {
+    margin-bottom: 14px; padding: 12px 15px; border-radius: 16px;
+    background: var(--red-soft); border: 1px solid color-mix(in srgb, var(--red) 26%, var(--line));
+    color: var(--fg-2); font-size: 12.5px; line-height: 1.6;
+  }
+  .legacy-note-banner b { color: var(--red); }
+
+  /* ---------- 设计标注层 ---------- */
+  body.show-notes [data-note]::after {
+    content: attr(data-note);
+    position: absolute; top: -10px; right: 14px; z-index: 5;
+    padding: 2px 8px; border-radius: 999px;
+    background: var(--orange); color: #fff; font-size: 10px; font-weight: 700;
+    box-shadow: 0 4px 12px var(--orange-glow); white-space: nowrap;
+  }
+  body.show-notes .core-bento { margin-top: 12px; }
+  body.show-notes [data-note] { border-color: color-mix(in srgb, var(--orange) 44%, var(--line)); }
+
+  /* ---------- 弹窗 / Toast / Tooltip ---------- */
+  .modal-backdrop {
+    position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 18px;
+    background: rgba(10, 12, 18, .52); backdrop-filter: blur(10px);
+  }
+  .modal {
+    width: min(380px, 100%); background: var(--card-solid); border: 1px solid var(--line);
+    border-radius: 26px; padding: 22px; box-shadow: var(--shadow-float);
+    text-align: center;
+  }
+  .modal h3 { margin: 0 0 6px; font-size: 17px; }
+  .modal p { margin: 0 0 14px; font-size: 12px; color: var(--muted); word-break: break-all; }
+  .qr-box {
+    width: 172px; height: 172px; margin: 0 auto 14px; padding: 12px; border-radius: 18px;
+    background: #fff; border: 1px solid var(--line); display: grid; place-items: center;
+  }
+  .modal-actions { display: flex; justify-content: center; gap: 8px; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 14px); z-index: 95;
+    padding: 9px 16px; border-radius: 999px; background: rgba(20, 22, 28, .94); color: #fff;
+    font-size: 12.5px; font-weight: 560; box-shadow: 0 12px 30px rgba(0, 0, 0, .3);
+    opacity: 0; pointer-events: none; transition: opacity 170ms ease, transform 170ms var(--ease);
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  .tip {
+    position: relative; display: inline-flex; align-items: center;
+  }
+  .tip .tip-pop {
+    position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%) translateY(4px);
+    width: max-content; max-width: 250px; padding: 7px 10px; border-radius: 10px;
+    background: var(--card-solid); border: 1px solid var(--line-strong); box-shadow: var(--shadow-float);
+    color: var(--fg-2); font-size: 11px; line-height: 1.5; font-weight: 500;
+    opacity: 0; visibility: hidden; pointer-events: none; z-index: 30;
+    transition: opacity 140ms ease, transform 140ms ease, visibility 140ms ease;
+  }
+  .tip:hover .tip-pop, .tip:focus-within .tip-pop { opacity: 1; visibility: visible; transform: translateX(-50%) translateY(0); }
+
+  /* ---------- 响应式 ---------- */
+  @media (max-width: 960px) {
+    .core-card.entry-card, .core-card.chain-card, .core-card.policy-card, .core-card.guard-card {
+      grid-column: span 12;
+    }
+    .legacy-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 640px) {
+    .page { padding: 14px 12px 60px; }
+    .core-card { padding: 15px 14px; border-radius: 22px; }
+    .primary-url { font-size: 14.5px; }
+    .chain-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .kpi-pair { grid-template-columns: 1fr; }
+    .legacy-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<!-- SVG Symbols -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/><path d="m9.5 12 1.8 1.8 3.4-3.6"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="3"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/></symbol>
+  <symbol id="i-qr" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM18 14h2v2h-2zM14 18h2v2h-2zM18 18h2v2h-2z"/></symbol>
+  <symbol id="i-probe" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v4h-4"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7.5 18.5h10a4 4 0 0 0 .6-7.95A5.8 5.8 0 0 0 6.9 9.4 4.6 4.6 0 0 0 7.5 18.5Z"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></symbol>
+  <symbol id="i-chip" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.5"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 6.8"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 3.5 19h17L12 4Z"/><path d="M12 10v4M12 16.5h.01"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3.5 9.5a13 13 0 0 1 17 0M6.5 13a8.5 8.5 0 0 1 11 0M9.5 16.5a4.5 4.5 0 0 1 5 0M12 20h.01"/></symbol>
+  <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.5 6.5a4 4 0 0 0 5 5l-8 8a2.1 2.1 0 0 1-3-3l8-8Z"/><path d="M9.5 17.5 6 14"/></symbol>
+</svg>
+
+<!-- 顶部设计稿控制条 -->
+<div class="mock-bar">
+  <div class="mock-row">
+    <div class="mock-title">
+      <span class="mock-dot"></span>
+      <b>鹊枢 · 核心面板与卡片重设计</b>
+      <span class="tag-pill">v0.1 设计稿</span>
+      <span>常态降噪 · 异常升格 · 按任务合并</span>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <button class="tool-btn" id="btn-notes" type="button">显示设计标注</button>
+      <button class="tool-btn" id="btn-theme" type="button">切换浅色</button>
+    </div>
+  </div>
+  <div class="mock-row">
+    <div class="seg" id="scene-seg" role="group" aria-label="场景切换">
+      <button type="button" class="on" data-scene="ok">① 常态健康</button>
+      <button type="button" data-scene="warn">② 存在告警</button>
+      <button type="button" data-scene="danger">③ 阻断异常</button>
+      <button type="button" data-scene="minimal">④ 极简 / 未配置</button>
+      <button type="button" data-scene="legacy">⑤ 现状复刻对比</button>
+    </div>
+    <span class="ctx-note" id="scene-note"></span>
+  </div>
+</div>
+
+<div class="page">
+  <!-- 模拟 Magpie 组件页面页签上下文 -->
+  <div class="ctx-bar">
+    <div class="ctx-tabs" aria-label="Portal Hub 页面页签">
+      <button class="ctx-tab on" type="button">看板</button>
+      <button class="ctx-tab" type="button">服务 <span class="cnt" id="tab-svc">运行中</span></button>
+      <button class="ctx-tab" type="button">密钥 <span class="cnt">3</span></button>
+      <button class="ctx-tab" type="button">模型 <span class="cnt">18</span></button>
+      <button class="ctx-tab" type="button">日志 <span class="cnt">5</span></button>
+      <button class="ctx-tab" type="button">局域网</button>
+    </div>
+    <div class="ctx-note">页签下方「核心面板」区域 · 与顶部 Hero（主地址 + 24h 业务指标）协同分工</div>
+  </div>
+
+  <!-- 新设计主容器 -->
+  <div id="new-view">
+    <!-- 状态裁决条 -->
+    <section class="verdict-bar ok" id="verdict-bar" data-note="1. 状态裁决条：一句话结论">
+      <div class="verdict-left">
+        <span class="verdict-badge" id="verdict-icon"><svg class="icon"><use href="#i-check"/></svg></span>
+        <span class="verdict-text" id="verdict-text">核心链路正常 · 可对外提供服务</span>
+        <div class="verdict-chips" id="verdict-chips"></div>
+      </div>
+      <div class="verdict-right">
+        <span class="verdict-meta" id="verdict-meta">上次探测 通过 · 12 秒前</span>
+        <button class="btn sm" type="button" data-toast="已提交：端到端自检，结果将在数秒内刷新">端到端自检</button>
+      </div>
+    </section>
+
+    <!-- Bento 卡片组 -->
+    <div class="core-bento">
+      <!-- 卡片 1：接入与入口 -->
+      <section class="core-card entry-card" data-note="2. 合并入口卡：主/备分层 + 权限边界">
+        <div class="card-head">
+          <h2 class="card-title"><svg class="icon"><use href="#i-cloud"/></svg> 接入与入口</h2>
+          <div class="card-head-right" id="entry-head-tags"></div>
+        </div>
+
+        <!-- 主入口 -->
+        <div class="primary-entry">
+          <div class="primary-meta" id="primary-meta"></div>
+          <div class="primary-url-row">
+            <div class="primary-url" id="primary-url">https://api.cf.tigerflying.top/v1</div>
+            <div class="primary-actions">
+              <button class="btn primary sm" type="button" id="btn-copy-primary">
+                <svg class="icon sm"><use href="#i-copy"/></svg> 复制地址
+              </button>
+              <button class="btn sm" type="button" id="btn-qr">
+                <svg class="icon sm"><use href="#i-qr"/></svg> 二维码
+              </button>
+              <button class="btn sm" type="button" data-toast="已提交：立即探测公网连通性">
+                <svg class="icon sm"><use href="#i-probe"/></svg> 探测
+              </button>
+            </div>
+          </div>
+          <div class="primary-sub" id="primary-sub"></div>
+        </div>
+
+        <!-- 备选入口 -->
+        <div class="entry-list" id="entry-list"></div>
+
+        <!-- 渐进披露：安全规则 / 优选 IP -->
+        <div class="entry-foot">
+          <button class="disclose-btn ok" type="button" id="btn-toggle-rules" aria-expanded="false">
+            <svg class="icon sm"><use href="#i-shield"/></svg>
+            <span id="rules-summary">ingress 安全校验通过</span>
+            <svg class="icon sm caret"><use href="#i-chevron"/></svg>
+          </button>
+          <button class="disclose-btn" type="button" id="btn-toggle-pref" aria-expanded="false">
+            <span id="pref-summary">优选 IP 详情</span>
+            <svg class="icon sm caret"><use href="#i-chevron"/></svg>
+          </button>
+        </div>
+
+        <div class="drawer" id="drawer-rules" hidden></div>
+        <div class="drawer" id="drawer-pref" hidden></div>
+      </section>
+
+      <!-- 卡片 2：运行链路 -->
+      <section class="core-card chain-card" data-note="3. 4 段微链路：细节进悬停">
+        <div class="card-head">
+          <h2 class="card-title"><svg class="icon"><use href="#i-activity"/></svg> 运行链路</h2>
+          <button class="btn ghost sm" type="button" data-toast="跳转：服务页签">服务详情 →</button>
+        </div>
+
+        <div class="chain-rail" id="chain-rail"></div>
+        <div id="chain-fix-slot"></div>
+        <div class="chain-subgrid" id="chain-subgrid"></div>
+
+        <div class="chain-foot">
+          <div class="chain-facts" id="chain-facts"></div>
+          <div class="chain-facts" id="chain-detail-hint"></div>
+        </div>
+      </section>
+
+      <!-- 卡片 3：密钥与模型 -->
+      <section class="core-card policy-card" data-note="4. 去重复数字 + 明确策略结论">
+        <div class="card-head">
+          <h2 class="card-title"><svg class="icon"><use href="#i-chip"/></svg> 密钥与模型</h2>
+          <div class="card-head-right">
+            <button class="btn ghost sm" type="button" data-toast="跳转：密钥页签">密钥</button>
+            <button class="btn ghost sm" type="button" data-toast="跳转：模型页签">模型</button>
+          </div>
+        </div>
+
+        <div class="kpi-pair" id="policy-kpis"></div>
+        <div class="policy-strip" id="policy-strip"></div>
+        <div id="policy-alert-slot"></div>
+      </section>
+
+      <!-- 卡片 4：运行保障 -->
+      <section class="core-card guard-card" data-note="5. 吸收下方重复开关 + 区分 info/warn">
+        <div class="card-head">
+          <h2 class="card-title"><svg class="icon"><use href="#i-sun"/></svg> 运行保障</h2>
+          <div class="card-head-right" id="guard-head-tag"></div>
+        </div>
+
+        <div class="toggle-list" id="guard-toggles"></div>
+
+        <div class="guard-foot">
+          <div class="guard-check" id="guard-check"></div>
+          <div class="card-head-right" id="guard-actions"></div>
+        </div>
+        <div class="drawer" id="drawer-guard-info" hidden></div>
+      </section>
+    </div>
+
+    <!-- 后续卡片示意 -->
+    <div class="next-strip">
+      <span><b>下方原有看板顺序保持：</b>真实请求耗时（+ AI 测评）→ 隧道与访问 + 快捷操作 → 最近请求 RouteFlow</span>
+      <span>原独立的「自动化与保活」卡片已并入上方「运行保障」卡，不再重复</span>
+    </div>
+  </div>
+
+  <!-- 现状复刻视图 -->
+  <div id="legacy-view" hidden>
+    <div class="legacy-note-banner">
+      <b>现状复刻（截图原版）· 核心问题：</b>6 张卡等权平铺且全挂绿胶囊；入口与优选域名重复；直接铺出 YAML（<span class="mono">* → http_status:404</span>）、<span class="mono">auto</span>、<span class="mono">PID 17192</span>、版本号与 3 个优选 IP；LAN 写「共享中」却直连 3425 未走反代；「3」重复 3 次；「通过 · 1 条提示」令人困惑；且与下方「自动化与保活」重复。
+    </div>
+    <section class="legacy-card">
+      <div class="legacy-head">
+        <div>
+          <h2 class="card-title" style="font-size:16px"><svg class="icon"><use href="#i-shield"/></svg> 关键信息</h2>
+          <p class="muted" style="margin:4px 0 0;font-size:12px">入口、边缘、客户端优选、局域网与运行保障</p>
+        </div>
+        <button class="btn ghost sm" type="button">服务详情</button>
+      </div>
+      <div class="legacy-grid">
+        <div class="legacy-tile">
+          <div class="legacy-head-row"><span class="legacy-label"><svg class="icon sm"><use href="#i-cloud"/></svg> 接入入口</span><span class="pill ok"><i class="dot"></i>在线</span></div>
+          <div class="legacy-val">2 个入口</div>
+          <div class="legacy-line">模式：永久域名 · gw.hu3778.top · api.cf.tigerflying.top</div>
+          <div class="legacy-line mono">gw.hu3778.top → :3486；api.cf.tigerflying.top → :3486；* → http_status:404</div>
+          <div class="legacy-line ok">安全规则正常 · 404 兜底</div>
+        </div>
+        <div class="legacy-tile">
+          <div class="legacy-head-row"><span class="legacy-label"><svg class="icon sm"><use href="#i-activity"/></svg> 边缘与反代</span><span class="pill ok"><i class="dot"></i>运行中</span></div>
+          <div class="legacy-val">auto · 2/4 连接</div>
+          <div class="legacy-line">反代 3486 运行中 · 并发 0（峰值 2）</div>
+        </div>
+        <div class="legacy-tile">
+          <div class="legacy-head-row"><span class="legacy-label"><svg class="icon sm"><use href="#i-probe"/></svg> 客户端优选</span><span class="pill ok">已配置</span></div>
+          <div class="legacy-val">api.cf.tigerflying.top</div>
+          <div class="legacy-line">优选 IP: 104.17.160.128, 104.18.192.1, 141.101.114.1</div>
+          <div class="legacy-line">巡检：通过（4 分钟前）</div>
+        </div>
+        <div class="legacy-tile">
+          <div class="legacy-head-row"><span class="legacy-label"><svg class="icon sm"><use href="#i-wifi"/></svg> 局域网入口</span><span class="pill ok"><i class="dot pulse"></i>共享中</span></div>
+          <div class="legacy-val">已开启</div>
+          <div class="legacy-line mono">http://192.168.10.148:3425/v1</div>
+          <div class="legacy-line">LAN 反代：未开启</div>
+          <div class="legacy-line">加入密码：已设置</div>
+          <div class="legacy-actions"><span class="pill" style="background:var(--orange-soft);color:var(--orange)">复制 LAN 地址</span><span class="pill">局域网设置</span></div>
+        </div>
+        <div class="legacy-tile">
+          <div class="legacy-head-row"><span class="legacy-label"><svg class="icon sm"><use href="#i-chip"/></svg> 密钥与模型</span><span class="pill ok">正常</span></div>
+          <div class="legacy-val">3 密钥 · 不限 模型</div>
+          <div class="legacy-line">有效 3</div>
+          <div class="legacy-line">已扫描 18 · 不强制</div>
+          <div class="legacy-actions"><span class="pill">密钥</span><span class="pill">模型</span></div>
+        </div>
+        <div class="legacy-tile">
+          <div class="legacy-head-row"><span class="legacy-label"><svg class="icon sm"><use href="#i-sun"/></svg> 运行保障</span><span class="pill ok"><i class="dot pulse"></i>保活运行中</span></div>
+          <div class="legacy-val">自启正常</div>
+          <div class="legacy-line">自动维护：开启 · 防休眠：运行中 PID 17192 · 锁屏守卫</div>
+          <div class="legacy-line">cloudflared 2026.12.2</div>
+          <div class="legacy-line">自启体检：通过 · 1 条提示</div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- 二维码弹窗 -->
+<div class="modal-backdrop" id="qr-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="qr-title">
+    <h3 id="qr-title">扫码快速接入</h3>
+    <p id="qr-url">https://api.cf.tigerflying.top/v1</p>
+    <div class="qr-box" aria-hidden="true">
+      <svg viewBox="0 0 120 120" width="144" height="144">
+        <rect width="120" height="120" fill="#fff"/>
+        <g fill="#14161b">
+          <path d="M10 10h30v30H10zm6 6v18h18V16zm4 4h10v10H20z"/>
+          <path d="M80 10h30v30H80zm6 6v18h18V16zm4 4h10v10h-10z"/>
+          <path d="M10 80h30v30H10zm6 6v18h18V86zm4 4h10v10H20z"/>
+          <rect x="48" y="10" width="6" height="6"/><rect x="60" y="10" width="6" height="6"/><rect x="48" y="22" width="12" height="6"/>
+          <rect x="48" y="34" width="6" height="12"/><rect x="60" y="46" width="12" height="6"/><rect x="10" y="48" width="18" height="6"/>
+          <rect x="34" y="48" width="6" height="12"/><rect x="48" y="58" width="6" height="6"/><rect x="60" y="58" width="6" height="6"/>
+          <rect x="80" y="48" width="12" height="6"/><rect x="98" y="48" width="12" height="6"/><rect x="80" y="60" width="6" height="12"/>
+          <rect x="92" y="60" width="6" height="6"/><rect x="104" y="60" width="6" height="12"/><rect x="48" y="70" width="12" height="6"/>
+          <rect x="66" y="70" width="6" height="12"/><rect x="48" y="82" width="6" height="18"/><rect x="60" y="88" width="12" height="6"/>
+          <rect x="80" y="80" width="12" height="12"/><rect x="98" y="80" width="12" height="6"/><rect x="104" y="92" width="6" height="18"/>
+          <rect x="66" y="104" width="18" height="6"/><rect x="86" y="98" width="6" height="12"/>
+        </g>
+        <rect x="48" y="46" width="24" height="24" rx="5" fill="#ff6900"/>
+        <path d="M55 58h10M60 53v10" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <p style="margin-bottom:16px">本机生成 · 不经过任何外部二维码服务</p>
+    <div class="modal-actions">
+      <button class="btn sm" type="button" id="qr-close">关闭</button>
+      <button class="btn primary sm" type="button" id="qr-copy">复制地址</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  const state = {
+    scene: "ok",
+    autoMaintain: true,
+    keepAwake: true,
+    showRules: false,
+    showPref: false,
+    showGuardInfo: false,
+  };
+
+  const SCENES = {
+    ok: {
+      note: "常态健康：全部正常时收敛为裁决条 + 4 张 Bento 卡，不堆 6 个绿胶囊",
+      tabSvc: "运行中",
+      verdict: {
+        tone: "ok",
+        text: "核心链路正常 · 可对外提供服务",
+        meta: "上次探测 通过 · 12 秒前",
+        chips: [],
+      },
+      entry: {
+        preferred: {
+          host: "api.cf.tigerflying.top",
+          ips: ["104.17.160.128", "104.18.192.1", "141.101.114.1"],
+          lastCheck: "4 分钟前",
+          lastCheckOk: true,
+          alerts: [],
+          benchPct: 28,
+        },
+        mainDomain: "gw.hu3778.top",
+        tunnelMode: "永久域名",
+        tunnelAlive: true,
+        ingressRules: [
+          { from: "gw.hu3778.top", to: "反代 :3486" },
+          { from: "api.cf.tigerflying.top", to: "反代 :3486" },
+          { from: "其他域名 (*)", to: "404 兜底" },
+        ],
+        ingressSafe: true,
+        lan: {
+          on: true,
+          url: "http://192.168.10.148:3425/v1",
+          proxyEnabled: false,
+          proxyRunning: false,
+          proxyPort: 3487,
+          joinPasswordSet: true,
+        },
+      },
+      chain: {
+        edge: { state: "ok", val: "已连接 2/4", sub: "cloudflared", tip: "协议 auto · cloudflared 2026.12.2" },
+        proxy: { state: "ok", val: "运行中", sub: "并发 0 · 峰值 2", tip: "监听 127.0.0.1:3486 · 无重试" },
+        policy: { state: "ok", val: "已放行", sub: "3 密钥 · 18 模型", tip: "Hub 反代准入正常" },
+        guard: { state: "ok", val: "生效中", sub: "维护 + 防休眠", tip: "保活 PID 17192 · 锁屏守卫已开启" },
+        lastProbe: "通过 · 12 秒前",
+        lastProbeOk: true,
+        fix: null,
+      },
+      policy: {
+        keysTotal: 3,
+        keysValid: 3,
+        keysActive24h: 2,
+        keysExpired: 0,
+        modelsTotal: 18,
+        modelsStale: 0,
+        enforceWhitelist: false,
+        allowedCount: 0,
+        alerts: [],
+      },
+      guard: {
+        autoMaintain: true,
+        keepAwakeEnabled: true,
+        keepAwakeActive: true,
+        awakePid: 17192,
+        awakeError: null,
+        cfCurrent: "2026.12.2",
+        cfHasUpdate: false,
+        cfLatest: null,
+        autostartOk: true,
+        autostartWarns: [],
+        autostartInfos: [
+          "Magpie 是 Windows 登录自启（托盘），不是系统服务；若重启后停留在锁屏未登录 Windows，cloudflared 隧道虽连着但 Portal Hub 3486 会返回 502。"
+        ],
+      },
+    },
+    warn: {
+      note: "存在告警（非阻断）：裁决条汇总可操作告警，对应卡片就地升格提示",
+      tabSvc: "运行中",
+      verdict: {
+        tone: "warn",
+        text: "主链路可用 · 有 3 项建议关注",
+        meta: "上次探测 通过 · 28 秒前",
+        chips: [
+          { label: "优选 IP 巡检异常", action: "pref" },
+          { label: "1 个密钥已过期", action: "keys" },
+          { label: "1 个白名单模型失效", action: "models" },
+        ],
+      },
+      entry: {
+        preferred: {
+          host: "api.cf.tigerflying.top",
+          ips: ["104.17.160.128", "104.18.192.1", "141.101.114.1"],
+          lastCheck: "2 分钟前",
+          lastCheckOk: false,
+          alerts: ["优选 IP 104.18.192.1 响应漂移（较基线 +42%）"],
+          benchPct: 28,
+        },
+        mainDomain: "gw.hu3778.top",
+        tunnelMode: "永久域名",
+        tunnelAlive: true,
+        ingressRules: [
+          { from: "gw.hu3778.top", to: "反代 :3486" },
+          { from: "api.cf.tigerflying.top", to: "反代 :3486" },
+          { from: "其他域名 (*)", to: "404 兜底" },
+        ],
+        ingressSafe: true,
+        lan: {
+          on: true,
+          url: "http://192.168.10.148:3425/v1",
+          proxyEnabled: false,
+          proxyRunning: false,
+          proxyPort: 3487,
+          joinPasswordSet: true,
+        },
+      },
+      chain: {
+        edge: { state: "ok", val: "已连接 2/4", sub: "cloudflared", tip: "协议 auto · cloudflared 2026.12.2" },
+        proxy: { state: "ok", val: "运行中", sub: "并发 1 · 峰值 3", tip: "监听 127.0.0.1:3486 · 无重试" },
+        policy: { state: "warn", val: "需关注", sub: "1 过期 · 1 失效", tip: "密钥与模型存在异常项" },
+        guard: { state: "ok", val: "生效中", sub: "维护 + 防休眠", tip: "保活 PID 17192 · 锁屏守卫已开启" },
+        lastProbe: "通过 · 28 秒前",
+        lastProbeOk: true,
+        fix: null,
+      },
+      policy: {
+        keysTotal: 3,
+        keysValid: 2,
+        keysActive24h: 2,
+        keysExpired: 1,
+        modelsTotal: 18,
+        modelsStale: 1,
+        enforceWhitelist: true,
+        allowedCount: 8,
+        alerts: [
+          "1 个密钥已过期（客户端「旧笔记本」）→ 请重新签发或延期",
+          "白名单含 1 个已失效模型（models/stale-1）→ 一键清理失效模型",
+        ],
+      },
+      guard: {
+        autoMaintain: true,
+        keepAwakeEnabled: true,
+        keepAwakeActive: true,
+        awakePid: 17192,
+        awakeError: null,
+        cfCurrent: "2026.12.2",
+        cfHasUpdate: true,
+        cfLatest: "2026.12.9",
+        autostartOk: true,
+        autostartWarns: [],
+        autostartInfos: [
+          "Magpie 是 Windows 登录自启（托盘），不是系统服务；若重启后停留在锁屏未登录 Windows，cloudflared 隧道虽连着但 Portal Hub 3486 会返回 502。"
+        ],
+      },
+    },
+    danger: {
+      note: "阻断异常：隧道离线 + 反代重试 + 防休眠未生效，裁决条变红并在卡内给一键修复",
+      tabSvc: "已停止",
+      verdict: {
+        tone: "danger",
+        text: "公网隧道已停止 · 外部客户端暂不可达",
+        meta: "上次探测 失败 · 45 秒前",
+        chips: [
+          { label: "cloudflared 已停止", action: "service" },
+          { label: "本地反代重试中（第 2 次）", action: "service" },
+          { label: "防休眠保活未生效", action: "guard" },
+        ],
+      },
+      entry: {
+        preferred: {
+          host: "api.cf.tigerflying.top",
+          ips: ["104.17.160.128", "104.18.192.1", "141.101.114.1"],
+          lastCheck: "8 分钟前",
+          lastCheckOk: true,
+          alerts: [],
+          benchPct: null,
+        },
+        mainDomain: "gw.hu3778.top",
+        tunnelMode: "永久域名",
+        tunnelAlive: false,
+        ingressRules: [
+          { from: "gw.hu3778.top", to: "反代 :3486" },
+          { from: "api.cf.tigerflying.top", to: "反代 :3486" },
+          { from: "其他域名 (*)", to: "404 兜底" },
+        ],
+        ingressSafe: true,
+        lan: {
+          on: true,
+          url: "http://192.168.10.148:3425/v1",
+          proxyEnabled: false,
+          proxyRunning: false,
+          proxyPort: 3487,
+          joinPasswordSet: true,
+        },
+      },
+      chain: {
+        edge: { state: "bad", val: "已停止 0/4", sub: "cloudflared", tip: "cloudflared 服务已停止 · 需启动或 UAC 授权" },
+        proxy: { state: "warn", val: "重试中", sub: "端口占用 · 第 2 次", tip: "3486 端口暂被占用，后台自动重试中" },
+        policy: { state: "ok", val: "已放行", sub: "3 密钥 · 18 模型", tip: "Hub 反代准入正常" },
+        guard: { state: "warn", val: "未生效", sub: "防休眠异常", tip: "保活已开启但子进程未运行" },
+        lastProbe: "失败 · 45 秒前",
+        lastProbeOk: false,
+        fix: { text: "边缘隧道已停止，公网调用将失败", btn: "启动隧道服务" },
+      },
+      policy: {
+        keysTotal: 3,
+        keysValid: 3,
+        keysActive24h: 1,
+        keysExpired: 0,
+        modelsTotal: 18,
+        modelsStale: 0,
+        enforceWhitelist: false,
+        allowedCount: 0,
+        alerts: [],
+      },
+      guard: {
+        autoMaintain: true,
+        keepAwakeEnabled: true,
+        keepAwakeActive: false,
+        awakePid: null,
+        awakeError: "系统电源策略拒绝请求（错误码 5）",
+        cfCurrent: "2026.12.2",
+        cfHasUpdate: false,
+        cfLatest: null,
+        autostartOk: false,
+        autostartWarns: ["cloudflared 服务启动类型为 手动，开机不会自动拉起隧道"],
+        autostartInfos: [
+          "Magpie 是 Windows 登录自启（托盘），不是系统服务；锁屏未登录时 3486 可能返回 502。"
+        ],
+      },
+    },
+    minimal: {
+      note: "极简 / 未配置：临时隧道 + 无优选 + LAN 关闭 + 无测速，不浪费大块版面",
+      tabSvc: "运行中",
+      verdict: {
+        tone: "ok",
+        text: "临时隧道运行中 · 可对外提供测试服务",
+        meta: "上次探测 通过 · 6 秒前",
+        chips: [
+          { label: "建议配置永久域名", action: "service" },
+        ],
+      },
+      entry: {
+        preferred: null,
+        mainDomain: "https://bright-river-demo.trycloudflare.com",
+        tunnelMode: "临时隧道",
+        tunnelAlive: true,
+        ingressRules: [
+          { from: "临时隧道 (*.trycloudflare.com)", to: "反代 :3486" },
+          { from: "其他域名 (*)", to: "404 兜底" },
+        ],
+        ingressSafe: true,
+        lan: {
+          on: false,
+          url: null,
+          proxyEnabled: false,
+          proxyRunning: false,
+          proxyPort: 3487,
+          joinPasswordSet: false,
+        },
+      },
+      chain: {
+        edge: { state: "ok", val: "已连接 1/4", sub: "临时 cloudflared", tip: "临时隧道模式 · 地址重启可能变化" },
+        proxy: { state: "ok", val: "运行中", sub: "并发 0 · 峰值 1", tip: "监听 127.0.0.1:3486" },
+        policy: { state: "ok", val: "已放行", sub: "1 密钥 · 18 模型", tip: "Hub 反代准入正常" },
+        guard: { state: "off", val: "未开启", sub: "手动维护", tip: "防休眠未开启" },
+        lastProbe: "通过 · 6 秒前",
+        lastProbeOk: true,
+        fix: null,
+      },
+      policy: {
+        keysTotal: 1,
+        keysValid: 1,
+        keysActive24h: 1,
+        keysExpired: 0,
+        modelsTotal: 18,
+        modelsStale: 0,
+        enforceWhitelist: true,
+        allowedCount: 4,
+        alerts: [],
+      },
+      guard: {
+        autoMaintain: true,
+        keepAwakeEnabled: false,
+        keepAwakeActive: false,
+        awakePid: null,
+        awakeError: null,
+        cfCurrent: "2026.12.2",
+        cfHasUpdate: false,
+        cfLatest: null,
+        autostartOk: true,
+        autostartWarns: [],
+        autostartInfos: [],
+      },
+    },
+  };
+
+  function icon(id, cls) {
+    return `<svg class="icon${cls ? " " + cls : ""}"><use href="#i-${id}"/></svg>`;
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    showToast("已复制：" + text);
+  }
+
+  function render() {
+    const isLegacy = state.scene === "legacy";
+    document.getElementById("new-view").hidden = isLegacy;
+    document.getElementById("legacy-view").hidden = !isLegacy;
+    document.getElementById("scene-note").textContent = isLegacy
+      ? "现状复刻：用于与新方案直观对比信息密度与优先级"
+      : SCENES[state.scene].note;
+
+    document.querySelectorAll("#scene-seg button").forEach((b) => {
+      const on = b.dataset.scene === state.scene;
+      b.classList.toggle("on", on);
+      b.classList.toggle("legacy", on && b.dataset.scene === "legacy");
+    });
+
+    if (isLegacy) {
+      document.getElementById("tab-svc").textContent = "运行中";
+      return;
+    }
+
+    const data = SCENES[state.scene];
+    const g = data.guard;
+    // 应用本场景初始开关状态（保持用户当前手动切换仅在非切换场景时生效）
+    document.getElementById("tab-svc").textContent = data.tabSvc;
+
+    // 1. Verdict bar
+    const vb = document.getElementById("verdict-bar");
+    vb.className = "verdict-bar " + data.verdict.tone;
+    const vi = document.getElementById("verdict-icon");
+    vi.innerHTML = icon(data.verdict.tone === "ok" ? "check" : "alert");
+    document.getElementById("verdict-text").textContent = data.verdict.text;
+    document.getElementById("verdict-meta").textContent = data.verdict.meta;
+    const chips = document.getElementById("verdict-chips");
+    chips.innerHTML = data.verdict.chips.map((c) =>
+      `<button type="button" class="alert-chip${data.verdict.tone === "danger" ? " danger" : ""}" data-chip-action="${esc(c.action)}">${esc(c.label)}</button>`
+    ).join("");
+
+    // 2. Entry card
+    const e = data.entry;
+    const pref = e.preferred;
+    const mainHost = e.mainDomain.replace(/^https?:\/\//, "");
+    const primaryBase = pref && pref.host ? "https://" + pref.host : (e.mainDomain.startsWith("http") ? e.mainDomain : "https://" + e.mainDomain);
+    const primaryUrl = primaryBase + "/v1";
+    document.getElementById("primary-url").textContent = primaryUrl;
+
+    const headTags = document.getElementById("entry-head-tags");
+    if (e.tunnelMode === "临时隧道") {
+      headTags.innerHTML = `<span class="micro-tag warn">临时隧道</span>`;
+    } else if (e.lan.on && !e.lan.proxyEnabled) {
+      headTags.innerHTML = `<span class="micro-tag">2 个入口</span>`;
+    } else {
+      headTags.innerHTML = `<span class="micro-tag green">${e.tunnelAlive ? "公网在线" : "公网离线"}</span>`;
+    }
+
+    const meta = document.getElementById("primary-meta");
+    const metaBits = [];
+    if (pref && pref.host) {
+      metaBits.push(`<span class="micro-tag blue">推荐主入口 · 优选域名</span>`);
+      if (pref.alerts.length) {
+        metaBits.push(`<span class="micro-tag red"><i class="dot"></i>巡检异常 · ${esc(pref.lastCheck)}</span>`);
+      } else {
+        metaBits.push(`<span class="micro-tag green">${pref.ips.length} 个优选 IP · ${esc(pref.lastCheck)}巡检通过</span>`);
+      }
+      if (pref.benchPct != null) {
+        metaBits.push(`<span class="micro-tag purple">测速比主隧道快 ${pref.benchPct}%</span>`);
+      }
+    } else if (e.tunnelMode === "临时隧道") {
+      metaBits.push(`<span class="micro-tag warn">当前主入口 · 临时隧道</span>`);
+      metaBits.push(`<span class="micro-tag">未配置优选 IP</span>`);
+    } else {
+      metaBits.push(`<span class="micro-tag green">推荐主入口 · 主隧道域名</span>`);
+    }
+    meta.innerHTML = metaBits.join("");
+
+    document.getElementById("primary-sub").innerHTML = e.tunnelAlive
+      ? `经 Portal Hub 反代鉴权 · ph- 密钥 / 模型白名单 / 请求日志生效`
+      : `<span style="color:var(--red)">当前公网隧道离线，该地址暂不可达（局域网仍可用）</span>`;
+
+    // Secondary entries
+    const list = document.getElementById("entry-list");
+    let rowsHtml = "";
+    if (pref && pref.host) {
+      rowsHtml += `
+        <div class="entry-row">
+          <div class="entry-row-main">
+            <span class="entry-role">主隧道</span>
+            <span class="entry-url">https://${esc(mainHost)}/v1</span>
+            <span class="micro-tag">经反代 :3486</span>
+          </div>
+          <div class="entry-actions">
+            <button class="btn ghost sm" type="button" data-copy="https://${esc(mainHost)}/v1">${icon("copy", "sm")} 复制</button>
+          </div>
+        </div>`;
+    }
+    if (e.lan.on && e.lan.url) {
+      const lanTag = e.lan.proxyEnabled && e.lan.proxyRunning
+        ? `<span class="micro-tag green">经 LAN 反代 :${e.lan.proxyPort} · 受反代鉴权</span>`
+        : `<span class="micro-tag warn" title="局域网直连 Magpie 网关 3425，不经过 Portal Hub 反代白名单与日志">直连网关 :3425 · 未经反代</span>`;
+      rowsHtml += `
+        <div class="entry-row">
+          <div class="entry-row-main">
+            <span class="entry-role">局域网</span>
+            <span class="entry-url">${esc(e.lan.url)}</span>
+            ${lanTag}
+          </div>
+          <div class="entry-actions">
+            ${!e.lan.proxyEnabled ? `<button class="btn tonal sm" type="button" data-toast="已打开：启用 LAN 反代（3487）">启用反代</button>` : ""}
+            <button class="btn ghost sm" type="button" data-copy="${esc(e.lan.url)}">${icon("copy", "sm")} 复制</button>
+            <button class="btn ghost sm" type="button" data-toast="跳转：局域网设置">设置</button>
+          </div>
+        </div>`;
+    } else {
+      rowsHtml += `
+        <div class="entry-row off">
+          <div class="entry-row-main">
+            <span class="entry-role">局域网</span>
+            <span class="muted" style="font-size:12px">局域网共享未开启（仅在本地 Wi-Fi 设备需要接入时启用）</span>
+          </div>
+          <div class="entry-actions">
+            <button class="btn ghost sm" type="button" data-toast="跳转：局域网设置">去开启</button>
+          </div>
+        </div>`;
+    }
+    list.innerHTML = rowsHtml;
+
+    // Rules & Pref disclosure
+    const btnRules = document.getElementById("btn-toggle-rules");
+    btnRules.className = "disclose-btn " + (e.ingressSafe ? "ok" : "danger");
+    btnRules.setAttribute("aria-expanded", String(state.showRules));
+    document.getElementById("rules-summary").textContent = e.ingressSafe
+      ? "ingress 安全校验通过 · 404 兜底"
+      : "ingress 存在安全风险";
+    document.getElementById("drawer-rules").hidden = !state.showRules;
+    document.getElementById("drawer-rules").innerHTML = e.ingressRules.map((r) =>
+      `<div class="rule-line"><span class="mono">${esc(r.from)}</span><span class="micro-tag">${esc(r.to)}</span></div>`
+    ).join("");
+
+    const btnPref = document.getElementById("btn-toggle-pref");
+    const hasPref = !!(pref && pref.host);
+    btnPref.setAttribute("aria-expanded", String(state.showPref));
+    btnPref.style.visibility = hasPref ? "visible" : "hidden";
+    document.getElementById("pref-summary").textContent = hasPref
+      ? (pref.alerts.length ? `优选 IP 告警（${pref.ips.length}）` : `优选 IP 详情（${pref.ips.length}）`)
+      : "";
+    document.getElementById("drawer-pref").hidden = !(hasPref && state.showPref);
+    if (hasPref) {
+      let prefHtml = `<div class="ip-chip-list">${pref.ips.map((ip) => `<span class="ip-chip">${esc(ip)}</span>`).join("")}</div>`;
+      prefHtml += `<div class="muted" style="font-size:11.5px">上次巡检：${esc(pref.lastCheck)} · ${pref.lastCheckOk ? "全部通过" : "存在漂移"} · 目标域名 ${esc(pref.host)}</div>`;
+      if (pref.alerts.length) {
+        prefHtml += `<div class="alert-inline"><span>${esc(pref.alerts[0])}</span><button class="btn sm" type="button" data-toast="已提交：重新巡检优选 IP">重新巡检</button></div>`;
+      }
+      document.getElementById("drawer-pref").innerHTML = prefHtml;
+    }
+
+    // 3. Chain card
+    const c = data.chain;
+    const nodes = [
+      { name: "边缘隧道", ...c.edge },
+      { name: "Hub 反代", ...c.proxy },
+      { name: "鉴权与模型", ...c.policy },
+      { name: "自动保活", ...c.guard },
+    ];
+    document.getElementById("chain-rail").innerHTML = nodes.map((n) => {
+      const dotCls = n.state === "bad" ? "bad" : n.state === "warn" ? "warn" : n.state === "off" ? "off" : "pulse";
+      const nodeCls = n.state === "bad" ? " bad" : n.state === "warn" ? " warn" : "";
+      return `
+        <div class="chain-node${nodeCls} tip" tabindex="0">
+          <div class="chain-node-top">
+            <span class="chain-node-name">${esc(n.name)}</span>
+            <span class="node-dot ${dotCls}"></span>
+          </div>
+          <div class="chain-node-val">${esc(n.val)}</div>
+          <div class="chain-node-sub">${esc(n.sub)}</div>
+          <div class="tip-pop">${esc(n.tip)}</div>
+        </div>`;
+    }).join("");
+
+    const fixSlot = document.getElementById("chain-fix-slot");
+    if (c.fix) {
+      fixSlot.innerHTML = `
+        <div class="chain-fix">
+          <span>${esc(c.fix.text)}</span>
+          <button class="btn primary sm" type="button" data-toast="已提交：启动隧道服务（需 UAC 授权）">${esc(c.fix.btn)}</button>
+        </div>`;
+    } else {
+      fixSlot.innerHTML = "";
+    }
+
+    document.getElementById("chain-subgrid").innerHTML = `
+      <div class="chain-subcell tip" tabindex="0">
+        <span>实时并发</span>
+        <b>${esc(c.proxy.sub.replace(/^并发\s*/, ""))}</b>
+        <div class="tip-pop">${esc(c.proxy.tip)}</div>
+      </div>
+      <div class="chain-subcell tip" tabindex="0">
+        <span>最近探测</span>
+        <b>${esc(c.lastProbe)}</b>
+        <div class="tip-pop">每 5 秒自动探测 /portal-hub/health · 反映公网端到端可达性</div>
+      </div>
+      <div class="chain-subcell tip" tabindex="0">
+        <span>保活进程</span>
+        <b>${esc(g.keepAwakeActive ? "运行中 · 锁屏守卫" : (g.keepAwakeEnabled ? "未生效" : "未开启"))}</b>
+        <div class="tip-pop">${esc(c.guard.tip)}</div>
+      </div>
+    `;
+    document.getElementById("chain-facts").innerHTML = `
+      <span class="micro-tag ${c.edge.state === "bad" ? "red" : "green"}">边缘 ${esc(c.edge.val)}</span>
+      <span class="micro-tag">反代 :3486</span>
+    `;
+    document.getElementById("chain-detail-hint").innerHTML = `<span class="muted" style="font-size:11px">悬停节点查看协议 / 版本 / 详情</span>`;
+
+    // 4. Policy card
+    const p = data.policy;
+    const keysSub = `共 ${p.keysTotal} 个 · ${p.keysActive24h} 个 24h 活跃${p.keysExpired ? ` · 过期 ${p.keysExpired}` : ""}`;
+    const modelsSub = `已扫描 ${p.modelsTotal} 个${p.modelsStale ? ` · 失效 ${p.modelsStale}` : " · 无失效"}`;
+    document.getElementById("policy-kpis").innerHTML = `
+      <div class="kpi-box">
+        <div class="kpi-num-row"><span class="kpi-num">${p.keysValid}</span><span class="kpi-unit">有效密钥</span></div>
+        <div class="kpi-sub${p.keysExpired ? " warn" : ""}">${esc(keysSub)}</div>
+      </div>
+      <div class="kpi-box">
+        <div class="kpi-num-row"><span class="kpi-num">${p.modelsTotal}</span><span class="kpi-unit">可用模型</span></div>
+        <div class="kpi-sub${p.modelsStale ? " warn" : ""}">${esc(modelsSub)}</div>
+      </div>
+    `;
+
+    const strip = document.getElementById("policy-strip");
+    if (p.enforceWhitelist) {
+      strip.innerHTML = `
+        <div class="policy-strip-main">
+          <span class="micro-tag green">白名单生效</span>
+          <b>放行 ${p.allowedCount} / ${p.modelsTotal} 个模型</b>
+        </div>
+        <button class="btn sm" type="button" data-toast="跳转：模型白名单">调整</button>`;
+    } else {
+      strip.innerHTML = `
+        <div class="policy-strip-main">
+          <span class="micro-tag">白名单未启用</span>
+          <b>放行全部网关模型</b>
+        </div>
+        <button class="btn sm" type="button" data-toast="跳转：模型白名单（启用白名单）">启用白名单</button>`;
+    }
+
+    const pAlert = document.getElementById("policy-alert-slot");
+    if (p.alerts.length) {
+      pAlert.innerHTML = `<div class="alert-inline"><span>${esc(p.alerts[0])}</span><button class="btn sm" type="button" data-toast="跳转：处理异常项">去处理</button></div>`;
+    } else {
+      pAlert.innerHTML = "";
+    }
+
+    // 5. Guard card
+    const autoOn = state.scene === "ok" ? state.autoMaintain : (state.scene === "warn" ? state.autoMaintain : g.autoMaintain);
+    const awakeOn = state.scene === "ok" ? state.keepAwake : (state.scene === "warn" ? state.keepAwake : g.keepAwakeEnabled);
+    state._autoOn = autoOn;
+    state._awakeOn = awakeOn;
+
+    const warnCount = g.autostartWarns.length;
+    const guardHead = document.getElementById("guard-head-tag");
+    if (warnCount > 0) {
+      guardHead.innerHTML = `<span class="pill warn">${warnCount} 项自启告警</span>`;
+    } else if (g.keepAwakeEnabled && !g.keepAwakeActive) {
+      guardHead.innerHTML = `<span class="pill warn">保活未生效</span>`;
+    } else {
+      guardHead.innerHTML = `<span class="micro-tag green"><i class="dot"></i>自启就绪</span>`;
+    }
+
+    const awakeSub = !awakeOn
+      ? "未开启（电脑休眠后公网隧道可能断开 530）"
+      : (g.keepAwakeActive ? "运行中 · 锁屏守卫生效" : `已开启但未生效${g.awakeError ? "：" + g.awakeError : ""}`);
+    const awakeSubCls = awakeOn && !g.keepAwakeActive ? " warn" : "";
+
+    document.getElementById("guard-toggles").innerHTML = `
+      <div class="toggle-row">
+        <div class="toggle-info">
+          <b>服务自动维护</b>
+          <span>异常时无提权自动拉起 / 重启，不弹 UAC</span>
+        </div>
+        <button class="switch${autoOn ? " on" : ""}" type="button" role="switch" aria-checked="${autoOn}" data-toggle="auto" aria-label="服务自动维护"></button>
+      </div>
+      <div class="toggle-row">
+        <div class="toggle-info">
+          <b>防休眠保活</b>
+          <span class="${awakeSubCls}">${esc(awakeSub)}</span>
+        </div>
+        <button class="switch${awakeOn ? " on" : ""}" type="button" role="switch" aria-checked="${awakeOn}" data-toggle="awake" aria-label="防休眠保活"></button>
+      </div>
+    `;
+
+    const checkEl = document.getElementById("guard-check");
+    if (warnCount > 0) {
+      checkEl.innerHTML = `
+        <span class="pill warn"><i class="dot"></i> 自启体检发现 ${warnCount} 项告警</span>
+        <button class="info-dot" type="button" id="btn-guard-info" title="查看体检详情">i</button>`;
+    } else {
+      checkEl.innerHTML = `
+        <span class="pill ok">${icon("shield", "sm")} 自启体检通过</span>
+        <button class="info-dot" type="button" id="btn-guard-info" title="查看说明">i</button>`;
+    }
+
+    const guardActions = document.getElementById("guard-actions");
+    let actHtml = "";
+    if (g.cfHasUpdate) {
+      actHtml += `<button class="btn tonal sm" type="button" data-toast="cloudflared ${esc(g.cfCurrent)} → ${esc(g.cfLatest)}，去更新">更新 ${esc(g.cfLatest)}</button>`;
+    }
+    actHtml += `<button class="btn sm" type="button" data-toast="已提交：运行自启体检">重新体检</button>`;
+    guardActions.innerHTML = actHtml;
+
+    const guardDrawer = document.getElementById("drawer-guard-info");
+    guardDrawer.hidden = !state.showGuardInfo;
+    const infoLines = [];
+    if (warnCount > 0) {
+      g.autostartWarns.forEach((w) => infoLines.push(`<div style="color:var(--orange)">⚠ ${esc(w)}</div>`));
+    } else {
+      infoLines.push(`<div style="color:var(--green)">✓ cloudflared 服务与 Magpie 登录自启均已就绪</div>`);
+    }
+    g.autostartInfos.forEach((t) => infoLines.push(`<div class="muted">ℹ ${esc(t)}</div>`));
+    infoLines.push(`<div class="muted" style="font-size:11px">当前 cloudflared 版本：${esc(g.cfCurrent)}${g.awakePid ? " · 防休眠 PID " + g.awakePid : ""}</div>`);
+    guardDrawer.innerHTML = infoLines.join("");
+  }
+
+  // 事件绑定
+  document.getElementById("scene-seg").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-scene]");
+    if (!b) return;
+    state.scene = b.dataset.scene;
+    state.showRules = false;
+    state.showPref = state.scene === "warn";
+    state.showGuardInfo = false;
+    if (state.scene === "minimal") {
+      state.autoMaintain = true;
+      state.keepAwake = false;
+    } else if (state.scene === "danger") {
+      state.autoMaintain = true;
+      state.keepAwake = true;
+    } else {
+      state.autoMaintain = true;
+      state.keepAwake = true;
+    }
+    render();
+  });
+
+  document.getElementById("btn-theme").addEventListener("click", (e) => {
+    const root = document.documentElement;
+    const dark = root.dataset.theme === "dark";
+    root.dataset.theme = dark ? "light" : "dark";
+    e.currentTarget.textContent = dark ? "切换深色" : "切换浅色";
+  });
+
+  document.getElementById("btn-notes").addEventListener("click", (e) => {
+    const on = document.body.classList.toggle("show-notes");
+    e.currentTarget.classList.toggle("on", on);
+    e.currentTarget.textContent = on ? "隐藏设计标注" : "显示设计标注";
+  });
+
+  document.getElementById("btn-toggle-rules").addEventListener("click", () => {
+    state.showRules = !state.showRules;
+    render();
+  });
+
+  document.getElementById("btn-toggle-pref").addEventListener("click", () => {
+    state.showPref = !state.showPref;
+    render();
+  });
+
+  document.getElementById("btn-copy-primary").addEventListener("click", () => {
+    copyText(document.getElementById("primary-url").textContent);
+  });
+
+  document.getElementById("btn-qr").addEventListener("click", () => {
+    document.getElementById("qr-url").textContent = document.getElementById("primary-url").textContent;
+    document.getElementById("qr-modal").hidden = false;
+  });
+  document.getElementById("qr-close").addEventListener("click", () => {
+    document.getElementById("qr-modal").hidden = true;
+  });
+  document.getElementById("qr-copy").addEventListener("click", () => {
+    copyText(document.getElementById("qr-url").textContent);
+    document.getElementById("qr-modal").hidden = true;
+  });
+  document.getElementById("qr-modal").addEventListener("click", (e) => {
+    if (e.target.id === "qr-modal") e.target.hidden = true;
+  });
+
+  document.addEventListener("click", (e) => {
+    const copyBtn = e.target.closest("[data-copy]");
+    if (copyBtn) { copyText(copyBtn.dataset.copy); return; }
+
+    const toastBtn = e.target.closest("[data-toast]");
+    if (toastBtn) { showToast(toastBtn.dataset.toast); return; }
+
+    const chip = e.target.closest("[data-chip-action]");
+    if (chip) {
+      const act = chip.dataset.chipAction;
+      if (act === "pref") { state.showPref = true; render(); showToast("已展开优选 IP 告警详情"); }
+      else if (act === "keys" || act === "models") { showToast("定位到「密钥与模型」异常项"); }
+      else if (act === "service") { showToast("定位到「运行链路」故障节点"); }
+      else if (act === "guard") { state.showGuardInfo = true; render(); showToast("已展开运行保障详情"); }
+      return;
+    }
+
+    const tg = e.target.closest("[data-toggle]");
+    if (tg) {
+      if (tg.dataset.toggle === "auto") state.autoMaintain = !state._autoOn;
+      if (tg.dataset.toggle === "awake") state.keepAwake = !state._awakeOn;
+      render();
+      showToast("已提交开关变更");
+      return;
+    }
+
+    if (e.target.closest("#btn-guard-info")) {
+      state.showGuardInfo = !state.showGuardInfo;
+      render();
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

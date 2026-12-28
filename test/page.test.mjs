@@ -1295,3 +1295,28 @@ test("requests.js clearPending unlocks pending request", async () => {
   const sent = await p;
   assert.equal(sent.action, "ai-review");
 });
+
+test("core panel redesign wires verdict bar, bento cards and removes duplicated cards", () => {
+  const appSrc = readFileSync(new URL("../page/app.js", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../page/style.css", import.meta.url), "utf8");
+  const html = readFileSync(new URL("../page/index.html", import.meta.url), "utf8");
+  assert.match(appSrc, /function collectCoreAlerts\b/);
+  assert.match(appSrc, /function renderCorePanel\b/);
+  assert.match(appSrc, /renderCorePanel\(panel, s\)/);
+  assert.match(appSrc, /verdict-bar/);
+  assert.match(appSrc, /core-bento/);
+  assert.match(appSrc, /接入与入口/);
+  assert.match(appSrc, /运行链路/);
+  assert.match(appSrc, /密钥与模型/);
+  assert.match(appSrc, /运行保障/);
+  assert.match(appSrc, /直连网关 :/);
+  assert.match(appSrc, /白名单未启用/);
+  assert.match(appSrc, /w\.level !== "info"/);
+  assert.ok(!appSrc.includes("自动化与保活"), "duplicated automation card should be removed from board");
+  assert.ok(!appSrc.includes("keyinfo-card"), "legacy keyinfo card should be replaced by core panel");
+  assert.match(css, /\.verdict-bar\b/);
+  assert.match(css, /\.core-bento\b/);
+  assert.match(css, /\.core-card\.entry-card\b/);
+  assert.match(css, /\.chain-rail\b/);
+  assert.match(html, /app\.js\?v=/);
+});
