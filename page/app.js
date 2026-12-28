@@ -58,6 +58,7 @@
     "lan-key-reset": "重置 LAN 密钥",
     "lan-key-reveal": "查看 LAN 密钥",
     "open-panel": "打开独立面板",
+    "ai-review": "AI 延迟测评",
     "sync-connect": "登录账号",
     "sync-discover": "发现账号资源",
     "sync-autofill": "应用自动填充",
@@ -159,6 +160,7 @@
     renderNeeded: false,
     netRange: 60,
     netMode: "requests",
+    aiModal: null,
     riverDetailsOpen: { board: true, logs: true },
     riverFilter: { board: "all", logs: "all" },
     river: null,
@@ -520,6 +522,7 @@
   }
 
   function closeTopModal() {
+    if (!$("ph-ai-modal").hidden) { closeAiModal(); return true; }
     if (!$("ph-security-modal").hidden) { closeSecurityModal(); return true; }
     if (!$("ph-sync-modal").hidden) { closeSyncModal(); return true; }
     if (!$("ph-secret-modal").hidden) { closeSecretModal(); return true; }
@@ -1334,6 +1337,7 @@
     for (const r of candidates) maybeShowSecret(r);
     refreshSecretModal(snap);
     render();
+    renderAiModal();
     if (state.wantTopology && snap.sync && snap.sync.topologyDoc && snap.sync.topologyDoc.markdown) {
       state.wantTopology = false;
       openTopologyModal(snap.sync.topologyDoc);
@@ -1350,6 +1354,31 @@
         for (const id of receipt.removed) state.modelsDraft.allowed.delete(id);
       }
       if (!state.modelsDraftDirty) state.modelsDraft = null;
+    }
+    if (receipt.action === "ai-review") {
+      const ai = (state.snapshot && state.snapshot.aiReview) || {};
+      if (state.aiModal && state.aiModal.open && state.aiModal.view === "running") {
+        const rid = state.aiModal.requestId || receipt.id || null;
+        const last = ai.last;
+        if (receipt.ok) {
+          if (last && (!rid || last.requestId === rid)) {
+            state.aiModal.view = "report";
+            state.aiModal.report = last;
+            state.aiModal.error = null;
+            state.aiModal.runningInfo = null;
+            state.aiModal.waitingSnapshot = false;
+          } else {
+            state.aiModal.waitingSnapshot = true;
+            loadSnapshot().then(() => renderAiModal()).catch(() => {});
+          }
+        } else {
+          state.aiModal.view = "error";
+          state.aiModal.error = receipt.message || (ai.error && ai.error.error) || "AI 测评失败";
+          state.aiModal.runningInfo = null;
+        }
+        state.aiModal._sig = null;
+        renderAiModal();
+      }
     }
     toast(receipt.ok ? (receipt.message || "操作完成") : (receipt.message || "操作失败"));
     maybeShowSecret(receipt);
@@ -1850,6 +1879,28 @@
     return svg;
   }
 
+  function buildAiReviewHint(s) {
+    const ai = (s && s.aiReview) || {};
+    const st = requests.status();
+    const running = ai.running || (st.pending && st.pending.action === "ai-review" ? { at: st.pending.at } : null);
+    if (running) {
+      const b = el("button", "net-eval-hint");
+      b.type = "button";
+      b.title = "查看 AI 测评进度";
+      b.append(el("span", "t", "AI 测评分析中…"));
+      b.addEventListener("click", () => openLastAiReview());
+      return b;
+    }
+    const last = ai.last;
+    if (!last) return null;
+    const b = el("button", "net-eval-hint");
+    b.type = "button";
+    b.title = "查看上次 AI 测评报告";
+    b.append(el("span", "t", "上次 AI 测评 · " + agoText(last.at) + " · 评级 " + (last.rating || "—")));
+    b.addEventListener("click", () => openLastAiReview());
+    return b;
+  }
+
   function buildNetCard(s) {
     const mode = state.netMode === "tunnel" ? "tunnel" : "requests";
     const isTunnel = mode === "tunnel";
@@ -1909,6 +1960,11 @@
       seg.append(b);
     }
     headRight.append(modeSeg, livePill, seg);
+    const aiBtn = btn("AI 测评", "primary sm net-ai-btn", () => openAiReviewFromCard(), "spark");
+    aiBtn.title = "AI 测评（最近 15 分钟窗口，自动使用网关默认模型）";
+    const reqSt = requests.status();
+    if (reqSt.locked && !(reqSt.pending && reqSt.pending.action === "ai-review")) aiBtn.disabled = true;
+    headRight.prepend(aiBtn);
     head.append(headLeft, headRight);
     card.append(head);
 
@@ -1983,6 +2039,12 @@
         ? "可切到更长窗口或「隧道链路探测」查看。"
         : "可切换到「隧道链路探测」查看链路连通性。";
       card.append(el("div", "net-empty", "当前 " + rangeLabel(state.netRange) + "内无请求（空闲）。" + hint));
+      const emptyAiHint = buildAiReviewHint(s);
+      if (emptyAiHint) {
+        const row = el("div", "net-eval-empty-hint");
+        row.append(emptyAiHint);
+        card.append(row);
+      }
       return card;
     }
     const reqStats = (rl.windows && rl.windows[String(state.netRange)]) || null;
@@ -2033,6 +2095,8 @@
     legend.append(lg1, lg2, el("span", "net-updated", "最近请求 " + agoText(lastReq.t)));
 
     summary.append(nowBox, metrics, legend);
+    const aiHint = buildAiReviewHint(s);
+    if (aiHint) summary.append(aiHint);
     card.append(summary);
 
     if (!chartList.length) {
@@ -2217,6 +2281,466 @@
       showTip(coords[idx], avgCoords[idx].ms);
     });
     svg.addEventListener("mouseleave", resetDot);
+  }
+
+  // ---------- AI 延迟测评弹窗 ----------
+
+  function fmtMsShort(ms) {
+    const n = Number(ms);
+    if (!Number.isFinite(n) || n < 0) return "—";
+    if (n >= 1000) return (n / 1000).toFixed(1) + "s";
+    return Math.round(n) + "ms";
+  }
+
+  function formatAiReportText(report) {
+    const r = report || {};
+    const lines = [];
+    lines.push("AI 延迟测评报告（" + rangeLabel(Number(r.windowSec) || 900) + "）");
+    lines.push("评级：" + (r.rating || "—"));
+    lines.push("结论：" + (r.verdict || "—"));
+    if (r.split) {
+      lines.push("延迟构成：TTFT " + fmtMs(r.split.ttftMs) + "（" + r.split.ttftPct + "%） · 生成 " + fmtMs(r.split.genMs) + "（" + r.split.genPct + "%）");
+    }
+    const factors = Array.isArray(r.factors) ? r.factors : [];
+    if (factors.length) {
+      lines.push("关键因子：");
+      for (const f of factors) {
+        const val = f.valueText != null ? f.valueText : (f.valueMs != null ? fmtMs(f.valueMs) : "—");
+        let delta = "";
+        if (f.deltaPct != null && Number.isFinite(Number(f.deltaPct))) {
+          const d = Number(f.deltaPct);
+          delta = "（" + (d > 0 ? "↑" : d < 0 ? "↓" : "→") + Math.abs(d) + "%）";
+        }
+        lines.push("- " + (f.label || "") + "：" + val + delta + (f.sub ? " · " + f.sub : ""));
+      }
+    }
+    const slow = Array.isArray(r.slowRequests) ? r.slowRequests : [];
+    if (slow.length) {
+      lines.push("慢请求归因：");
+      slow.forEach((s, i) => {
+        const tag = s.tag && typeof s.tag === "object" ? s.tag.text : (s.tag || "");
+        lines.push((i + 1) + ". " + (s.time || "—") + " | " + (s.route || "—") + " | " + (s.provider || s.targetModel || "—") + " | " + fmtMsShort(s.ms) + " | TTFT " + (s.ttftMs != null ? fmtMsShort(s.ttftMs) : "—") + " | " + (s.outTokens ? fmtInt(s.outTokens) + " tok" : "—") + " | " + (tag || "—"));
+      });
+    }
+    const sugs = Array.isArray(r.suggestions) ? r.suggestions : [];
+    if (sugs.length) {
+      lines.push("优化建议：");
+      sugs.forEach((s, i) => lines.push((i + 1) + ". " + s));
+    }
+    const p = r.privacy || {};
+    lines.push("模型：" + (r.model || p.model || "网关默认模型") + "（自动使用网关默认路由，脱敏统计）");
+    if (p.promptTokens || p.completionTokens) {
+      lines.push("用量：输入 " + fmtInt(p.promptTokens || 0) + " / 输出 " + fmtInt(p.completionTokens || 0) + " tokens");
+    }
+    if (r.at) lines.push("时间：" + fmtTime(r.at));
+    return lines.join("\n");
+  }
+
+  function openAiReviewFromCard() {
+    const st = requests.status();
+    if (st.pending && st.pending.action === "ai-review") {
+      state.aiModal = {
+        open: true,
+        view: "running",
+        windowSec: 900,
+        requestId: st.pending.id || null,
+        startedAt: st.pending.at || Date.now(),
+      };
+      renderAiModal();
+      return;
+    }
+    if (st.locked) { toast("请先确认上一次请求的状态"); return; }
+    // 设计稿口径：AI 测评固定分析最近 15 分钟窗口（与卡片图表的 60s / 5m / 15m 显示窗口独立）
+    submitAiReview(900);
+  }
+
+  function openLastAiReview() {
+    const s = state.snapshot || {};
+    const ai = s.aiReview || {};
+    const st = requests.status();
+    if (ai.running || (st.pending && st.pending.action === "ai-review")) {
+      const r = ai.running || {};
+      state.aiModal = {
+        open: true,
+        view: "running",
+        windowSec: Number(r.windowSec) || 900,
+        requestId: r.requestId || (st.pending && st.pending.id) || null,
+        startedAt: Number(r.startedAt || r.at) || (st.pending && st.pending.at) || Date.now(),
+        runningInfo: ai.running || null,
+      };
+    } else if (ai.last) {
+      state.aiModal = {
+        open: true,
+        view: "report",
+        windowSec: Number(ai.last.windowSec) || 900,
+        report: ai.last,
+      };
+    } else if (ai.error) {
+      state.aiModal = {
+        open: true,
+        view: "error",
+        windowSec: Number(ai.error.windowSec) || 900,
+        error: ai.error.error || "AI 测评失败",
+      };
+    } else {
+      return;
+    }
+    renderAiModal();
+  }
+
+  async function submitAiReview(windowSec) {
+    const st = requests.status();
+    if (st.locked) {
+      if (st.pending && st.pending.action === "ai-review") {
+        state.aiModal = {
+          open: true,
+          view: "running",
+          windowSec: Number(windowSec) || 900,
+          requestId: st.pending.id || null,
+          startedAt: st.pending.at || Date.now(),
+        };
+        renderAiModal();
+        return;
+      }
+      toast("请先确认上一次请求的状态");
+      return;
+    }
+    const sec = [60, 300, 900].includes(Number(windowSec)) ? Number(windowSec) : 900;
+    state.aiModal = {
+      open: true,
+      view: "running",
+      windowSec: sec,
+      startedAt: Date.now(),
+      requestId: null,
+      runningInfo: null,
+      _sig: null,
+    };
+    renderAiModal();
+    try {
+      const req = await requests.send("ai-review", { windowSec: sec });
+      if (state.aiModal && state.aiModal.open) {
+        state.aiModal.requestId = req && req.id ? req.id : null;
+        state.aiModal._sig = null;
+        renderAiModal();
+      }
+    } catch (e) {
+      state.aiModal = {
+        open: true,
+        view: "error",
+        windowSec: sec,
+        error: "提交失败：" + String((e && e.message) || e),
+        startedAt: Date.now(),
+        _sig: null,
+      };
+      renderAiModal();
+    }
+  }
+
+  function closeAiModal() {
+    const modal = $("ph-ai-modal");
+    if (modal) modal.hidden = true;
+    if (state.aiModal) {
+      state.aiModal.open = false;
+      state.aiModal._sig = null;
+    }
+  }
+
+  function syncAiModal(snap) {
+    const m = state.aiModal;
+    if (!m || !m.open || m.view !== "running") return;
+    const ai = (snap && snap.aiReview) || {};
+    const st = requests.status();
+    const running = ai.running;
+    if (running && (!m.requestId || running.requestId === m.requestId)) {
+      m.runningInfo = running;
+      if (running.windowSec) m.windowSec = Number(running.windowSec);
+    }
+    const rid = m.requestId || (st.pending && st.pending.action === "ai-review" ? st.pending.id : null);
+    const startedAt = Number(m.startedAt) || 0;
+    const last = ai.last;
+    const err = ai.error;
+    if (last && rid && last.requestId === rid) {
+      m.view = "report";
+      m.report = last;
+      m.error = null;
+      m.runningInfo = null;
+      m.waitingSnapshot = false;
+      m._sig = null;
+      return;
+    }
+    if (err && rid && err.requestId === rid) {
+      m.view = "error";
+      m.error = err.error || "AI 测评失败";
+      m.runningInfo = null;
+      m.waitingSnapshot = false;
+      m._sig = null;
+      return;
+    }
+    if (!rid && last && !running && Number(last.at) >= startedAt - 1500) {
+      m.view = "report";
+      m.report = last;
+      m.error = null;
+      m.runningInfo = null;
+      m._sig = null;
+      return;
+    }
+    if (!rid && err && !running && Number(err.at) >= startedAt - 1500) {
+      m.view = "error";
+      m.error = err.error || "AI 测评失败";
+      m.runningInfo = null;
+      m._sig = null;
+      return;
+    }
+    if (m.waitingSnapshot) return;
+    if (!st.pending && !st.locked && !running && Date.now() - startedAt > 8000) {
+      m.view = "error";
+      m.error = "分析请求已结束，但未收到结果，请重试";
+      m._sig = null;
+    }
+  }
+
+  function renderAiRunning(body, m, ai) {
+    const info = m.runningInfo || ai.running || null;
+    const stage = info && info.stage ? info.stage : "collect";
+    const progress = (info && info.progress) || {};
+    const order = { collect: 0, analyze: 1, report: 2 };
+    const cur = order[stage] != null ? order[stage] : 0;
+    const steps = el("div", "ai-steps");
+    const defs = [
+      { n: "STEP 1", t: "收集请求统计" },
+      { n: "STEP 2", t: "调用本地模型分析" },
+      { n: "STEP 3", t: "生成测评报告" },
+    ];
+    defs.forEach((d, i) => {
+      const box = el("div", "ai-step" + (i < cur ? " done" : (i === cur ? " doing" : "")));
+      box.append(el("div", "n", d.n), el("div", "t", d.t));
+      steps.append(box);
+    });
+    body.append(steps);
+    const prog = el("div", "ai-progress");
+    prog.append(el("i"));
+    body.append(prog);
+
+    const log = el("div", "ai-log");
+    if (progress.total != null) {
+      const line = el("div");
+      append(line, el("span", "ok", "✓"), " 已汇总 " + progress.total + " 条请求（" + rangeLabel(Number(m.windowSec) || 900) + "，成功 " + (progress.ok || 0) + " / 失败 " + (progress.errors || 0) + "）");
+      log.append(line);
+    } else {
+      log.append(el("div", null, "… 正在汇总最近请求统计，等待 Magpie 处理…"));
+    }
+    if (progress.routed != null) {
+      const line = el("div");
+      append(line, el("span", "ok", "✓"), " 已匹配 " + progress.routed + " 条路由台账（TTFT 样本 " + (progress.ttftCount || 0) + " 条）");
+      log.append(line);
+    }
+    if (progress.total != null) {
+      const line = el("div");
+      append(line, el("span", "ok", "✓"), " 脱敏完成：不含密钥 / IP / UA / 请求内容");
+      log.append(line);
+    }
+    const lastLine = el("div");
+    if (progress.model) {
+      append(lastLine, "… 自动使用网关默认模型（入口 ", el("span", "mono", progress.model), "，auto 路由，无需选择）生成测评报告");
+    } else {
+      append(lastLine, "… 自动使用网关默认模型（", el("span", "mono", "auto"), " 路由，无需选择）分析延迟构成与慢请求归因");
+    }
+    log.append(lastLine);
+    body.append(log);
+
+    const privacy = el("div", "ai-privacy");
+    privacy.append(icon("lock"), el("span", null, "分析仅上报脱敏统计摘要（模型名、耗时分位数、状态码分布、路由组 / 供应商、token 区间），不含密钥、IP、UA 与任何请求内容；结果由本机 Magpie 网关模型生成，不经过公网隧道。"));
+    body.append(privacy);
+  }
+
+  function renderAiReport(body, m, report) {
+    const verdictCls = (report.rating === "一般" || report.rating === "需关注") ? "ai-verdict warn" : "ai-verdict";
+    const verdict = el("div", verdictCls);
+    verdict.append(el("div", "badge", report.rating || "—"), el("p", null, report.verdict || "—"));
+    body.append(verdict);
+
+    // 延迟构成
+    const splitSec = el("div", "ai-sec");
+    splitSec.append(el("h4", null, "延迟构成"));
+    const split = report.split;
+    if (split && split.ttftPct != null) {
+      const bar = el("div", "ai-split-bar");
+      const a = el("div", "a", split.ttftPct >= 24 ? ("TTFT " + fmtMs(split.ttftMs) + " · " + split.ttftPct + "%") : (split.ttftPct + "%"));
+      a.style.width = Math.max(0, Math.min(100, Number(split.ttftPct) || 0)) + "%";
+      a.title = "首字等待 " + fmtMs(split.ttftMs) + "（" + split.ttftPct + "%）";
+      const b = el("div", "b", split.genPct >= 24 ? ("生成 " + fmtMs(split.genMs) + " · " + split.genPct + "%") : (split.genPct + "%"));
+      b.title = "流式生成阶段 " + fmtMs(split.genMs) + "（" + split.genPct + "%）";
+      bar.append(a, b);
+      const leg = el("div", "ai-split-legend");
+      const l1 = el("span");
+      l1.append(el("i", "a"), "首字等待（上游 prefill + 排队）");
+      const l2 = el("span");
+      l2.append(el("i", "b"), "流式生成阶段");
+      leg.append(l1, l2);
+      splitSec.append(bar, leg);
+    } else {
+      splitSec.append(el("p", "ai-muted", "当前窗口暂无已匹配网关路由台账的 TTFT 样本，无法拆分首字等待与生成阶段。"));
+    }
+    body.append(splitSec);
+
+    // 关键因子
+    const factorSec = el("div", "ai-sec");
+    factorSec.append(el("h4", null, "关键因子（对比上一窗口）"));
+    const fgrid = el("div", "ai-factor-grid");
+    for (const f of (Array.isArray(report.factors) ? report.factors : [])) {
+      const card = el("div", "ai-factor");
+      card.append(el("div", "k", f.label || ""));
+      const v = el("div", "v");
+      const mainVal = f.valueText != null ? String(f.valueText) : (f.valueMs != null ? fmtMs(f.valueMs) : "—");
+      v.append(document.createTextNode(mainVal));
+      if (f.deltaPct != null && Number.isFinite(Number(f.deltaPct))) {
+        const d = Number(f.deltaPct);
+        const arrow = d > 0 ? "↑" : d < 0 ? "↓" : "→";
+        v.append(el("span", d > 0 ? "up" : (d < 0 ? "down" : ""), " " + arrow + Math.abs(d) + "%"));
+      }
+      card.append(v, el("div", "s", f.sub || ""));
+      fgrid.append(card);
+    }
+    factorSec.append(fgrid);
+    body.append(factorSec);
+
+    // 慢请求归因
+    const slowSec = el("div", "ai-sec");
+    const slow = Array.isArray(report.slowRequests) ? report.slowRequests : [];
+    slowSec.append(el("h4", null, slow.length ? "慢请求归因（Top " + slow.length + "）" : "慢请求归因"));
+    if (!slow.length) {
+      slowSec.append(el("p", "ai-muted", "窗口内暂无慢请求样本。"));
+    } else {
+      const wrap = el("div", "ai-table-wrap");
+      const table = el("table", "ai-slow-table");
+      const thead = el("thead");
+      const hr = el("tr");
+      for (const h of ["时间", "路由", "实际供应商", "耗时", "TTFT", "输出", "标记"]) hr.append(el("th", null, h));
+      thead.append(hr);
+      const tbody = el("tbody");
+      for (const s of slow) {
+        const tr = el("tr");
+        tr.append(el("td", null, s.time || "—"));
+        tr.append(el("td", "mono", s.route || "—"));
+        const provTd = el("td");
+        provTd.append(document.createTextNode(s.provider || s.targetModel || "—"));
+        if (s.free) provTd.append(" ", el("span", "tag free", "免费"));
+        tr.append(provTd);
+        tr.append(el("td", null, fmtMsShort(s.ms)));
+        tr.append(el("td", null, s.ttftMs != null ? fmtMsShort(s.ttftMs) : "—"));
+        tr.append(el("td", null, s.outTokens > 0 ? fmtInt(s.outTokens) + " tok" : "—"));
+        const tag = s.tag && typeof s.tag === "object" ? s.tag : { text: s.tag || "—", tone: "" };
+        const tagTd = el("td");
+        tagTd.append(el("span", "tag" + (tag.tone ? " " + tag.tone : ""), tag.text || "—"));
+        tr.append(tagTd);
+        tbody.append(tr);
+      }
+      table.append(thead, tbody);
+      wrap.append(table);
+      slowSec.append(wrap);
+    }
+    body.append(slowSec);
+
+    // 优化建议
+    const sugSec = el("div", "ai-sec");
+    sugSec.append(el("h4", null, "优化建议"));
+    const sugList = el("div", "ai-suggestions");
+    const sugs = Array.isArray(report.suggestions) ? report.suggestions : [];
+    sugs.forEach((text, i) => {
+      const row = el("div", "ai-sug");
+      row.append(el("div", "idx", String(i + 1)), el("div", null, String(text || "")));
+      sugList.append(row);
+    });
+    sugSec.append(sugList);
+    body.append(sugSec);
+
+    // 隐私与模型说明
+    const privacy = el("div", "ai-privacy");
+    const p = report.privacy || {};
+    const modelText = report.model || p.model || "网关默认模型";
+    const usageBits = [];
+    if (p.promptTokens) usageBits.push("输入 " + fmtInt(p.promptTokens) + " tokens（脱敏统计）");
+    if (p.completionTokens) usageBits.push("输出 " + fmtInt(p.completionTokens) + " tokens");
+    const degradedText = report.degraded ? " · 模型输出格式异常，已使用本地统计兜底" : "";
+    privacy.append(icon("lock"), el("span", null,
+      "本次分析自动使用网关默认模型（入口 " + modelText + "，由 Magpie 自动选择实际模型，无需手动指定）" +
+      (usageBits.length ? " · " + usageBits.join(" · ") : "") +
+      " · 报告已缓存，不自动上传" + degradedText + "。"));
+    body.append(privacy);
+
+    // 底部操作
+    const foot = el("div", "ai-modal-foot");
+    const copyBtn = btn("复制报告", "", async () => {
+      await copyText(formatAiReportText(report), "已复制 AI 测评报告");
+    }, "copy");
+    const reBtn = btn("重新测评", "primary", () => {
+      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+      submitAiReview(Number(report.windowSec) || 900);
+    }, "restart");
+    reBtn.disabled = requests.status().locked;
+    const meta = el("span", "meta", "上次测评 " + agoText(report.at) + " · 结果缓存于本机");
+    foot.append(copyBtn, reBtn, meta);
+    body.append(foot);
+  }
+
+  function renderAiError(body, m) {
+    const err = el("div", "ai-err");
+    const msg = String(m.error || "本地网关暂不可用或网关默认路由无可用模型").replace(/[。.]+$/, "");
+    const box = el("div");
+    box.append(el("b", null, "AI 测评失败："), msg + "。请确认 Magpie 正在运行后再试；失败不影响请求统计与页面其它功能。");
+    err.append(icon("alert"), box);
+    body.append(err);
+    const foot = el("div", "ai-modal-foot");
+    const closeBtn = btn("关闭", "ghost", () => closeAiModal());
+    const retryBtn = btn("重试", "primary", () => {
+      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
+      submitAiReview(Number(m.windowSec) || 900);
+    }, "restart");
+    retryBtn.disabled = requests.status().locked;
+    foot.append(closeBtn, retryBtn, el("span", "meta", "连续失败自动退避，不阻塞快照与代理转发"));
+    body.append(foot);
+  }
+
+  function renderAiModal() {
+    const modal = $("ph-ai-modal");
+    const body = $("ph-ai-body");
+    if (!modal || !body) return;
+    const m = state.aiModal;
+    if (!m || !m.open) { modal.hidden = true; return; }
+    const s = state.snapshot || {};
+    const ai = s.aiReview || {};
+    syncAiModal(s);
+    if (!m.open) { modal.hidden = true; return; }
+    const view = m.view || "running";
+    if (view === "report" && !m.report && ai.last) m.report = ai.last;
+    const st = requests.status();
+    const report = view === "report" ? (m.report || ai.last || null) : null;
+    const sig = JSON.stringify({
+      view,
+      windowSec: m.windowSec,
+      requestId: m.requestId,
+      reportAt: report ? report.at : null,
+      reportRequestId: report ? report.requestId : null,
+      error: m.error || null,
+      running: m.runningInfo || null,
+      locked: st.locked,
+      pendingAction: st.pending ? st.pending.action : null,
+    });
+    if (m._sig === sig && !modal.hidden) return;
+    m._sig = sig;
+    modal.hidden = false;
+    const titleEl = $("ph-ai-title");
+    if (titleEl) titleEl.textContent = view === "error" ? "AI 延迟测评 · 失败" : "AI 延迟测评";
+    clearNode(body);
+    if (view === "running") {
+      renderAiRunning(body, m, ai);
+    } else if (view === "error") {
+      renderAiError(body, m);
+    } else if (report) {
+      renderAiReport(body, m, report);
+    } else {
+      renderAiError(body, { error: "暂无缓存的测评报告，请重新测评", windowSec: m.windowSec });
+    }
   }
 
   function reqKey(r) {
@@ -4572,6 +5096,14 @@
     $("ph-sync-modal").addEventListener("click", (e) => {
       if (e.target === $("ph-sync-modal")) closeSyncModal();
     });
+    const aiCloseBtn = $("ph-ai-close");
+    if (aiCloseBtn) aiCloseBtn.addEventListener("click", closeAiModal);
+    const aiModalBackdrop = $("ph-ai-modal");
+    if (aiModalBackdrop) {
+      aiModalBackdrop.addEventListener("click", (e) => {
+        if (e.target === aiModalBackdrop) closeAiModal();
+      });
+    }
     $("ph-policy-ok").addEventListener("click", async () => {
       const keyId = state.policyKeyId;
       if (!keyId) return;
@@ -4612,6 +5144,7 @@
       renderPending();
       if (!isTypingInMain()) render();
       else state.renderNeeded = true;
+      renderAiModal();
       schedulePoll();
     });
 

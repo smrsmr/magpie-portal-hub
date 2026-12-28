@@ -1,5 +1,16 @@
 # 更新记录
 
+## 3.8.0 — 2026-12-28
+
+**「真实请求耗时」卡片新增 AI 测评：自动使用网关默认路由模型分析延迟并生成报告**
+
+- **入口与交互（`page/app.js` / `page/index.html` / `page/style.css`）**：真实请求耗时卡片标题栏新增橙色「AI 测评」按钮，点击后弹出三步分析弹窗（收集请求统计 → 调用本地模型分析 → 生成测评报告）；报告展示总体评级（优秀 / 良好 / 一般 / 需关注）与结论、延迟构成条（TTFT vs 生成阶段）、关键因子（P50 / TTFT / 重试切换，对比上一窗口）、慢请求归因 Top 3（时间 / 路由 / 实际供应商 / 耗时 / TTFT / 输出 tokens / 标记）、优化建议、隐私与模型说明；支持复制报告、重新测评、查看上次报告；卡片摘要右侧显示「上次 AI 测评 · X 前 · 评级 Y」。
+- **自动使用网关默认模型（`page.mjs`）**：页面不提供模型选择器；后端读取本机网关 `/v1/models`，自动选择首个 `auto/` 默认路由组（由 Magpie 在组内自动选择实际模型与供应商），直连本机 `127.0.0.1:3425/v1/chat/completions`（不经过公网隧道，不进入 Hub 请求日志）；`PORTAL_HUB_AI_MODEL` 可覆盖入口模型（仅高级 / 测试用）。
+- **脱敏统计与本地兜底（`page.mjs`）**：新增导出 `buildAiReviewSummary()` / `buildAiReviewPrompt()` / `parseAiReviewJson()` / `buildAiReviewReport()` / `resolveGatewayDefaultModel()` / `callGatewayAiReview()` / `runAiReviewNow()`；仅向模型发送脱敏统计摘要（模型名、路由组 / 供应商、耗时分位、状态码分布、重试 / 切换、token 区间、链路探测均值），不含密钥、IP、UA、请求内容与账号信息；报告数值（分位、TTFT、慢请求表、上一窗口对比）全部来自本地日志统计，模型只负责定性结论、归因说明与建议；模型输出无法解析时降级为本地统计报告并标注 `degraded`。
+- **状态与失败降级（`page.mjs`）**：新增页面动作 `ai-review`（前端固定分析最近 15 分钟窗口，后端校验窗口 60 / 300 / 900 秒），分析阶段（collect / analyze / report）与结果缓存到 `~/.cache/magpie/portal-hub-ai-review.json`（无凭据），快照新增 `aiReview` 字段（`running` / `last` / `error`）；当前窗口无请求时如实提示「无请求（空闲）」且不调用模型；本地网关不可用、超时或默认路由无可用模型时展示失败弹窗与重试，保留上次成功报告，不影响代理转发与页面其它功能。
+- **主题对比度修复（`page/style.css`）**：为 `html[data-theme="dark"]` 补充 `--bg` / `--fg` 默认值，宿主未注入 `--magpie-*` 时弹窗与卡片文字仍保持足够对比度。
+- **测试与文档**：`test/page.test.mjs` 新增 `ai-review` 参数校验、摘要统计与脱敏、AI JSON 解析与报告合并 / 兜底、网关默认模型选择与真实调用 mock、空闲 / 网关不可用 / 无模型 / 非 JSON 降级、页面资源静态断言；版本升至 `3.8.0`，`README.md` 与 `CHANGELOG.md` 同步更新。
+
 ## 3.7.0 — 2026-12-28
 
 **看板默认展示「真实请求耗时」，原健康探针更名为「隧道链路探测」**

@@ -11,6 +11,7 @@ const tempHome = mkdtempSync(join(tmpdir(), "portal-hub-page-test-"));
 const pageDataFile = join(tempHome, "page-data.js");
 const pageStateFile = join(tempHome, "page-state.json");
 const netStateFile = join(tempHome, "net-state.json");
+const aiReviewStateFile = join(tempHome, "ai-review-state.json");
 
 process.env.USERPROFILE = tempHome;
 process.env.HOME = tempHome;
@@ -22,6 +23,7 @@ process.env.PORTAL_HUB_CF_CONFIG = join(tempHome, ".cloudflared", "config.yml");
 process.env.PORTAL_HUB_PAGE_DATA = pageDataFile;
 process.env.PORTAL_HUB_PAGE_STATE = pageStateFile;
 process.env.PORTAL_HUB_NET_STATE = netStateFile;
+process.env.PORTAL_HUB_AI_REVIEW_STATE = aiReviewStateFile;
 process.env.PORTAL_HUB_PAGE_SECRET_TTL = "200";
 
 mkdirSync(join(tempHome, ".cache", "magpie"), { recursive: true });
@@ -883,4 +885,287 @@ test("page/index.html and app.js integrate signal-river on board and logs", () =
   assert.match(css, /\.row-route-chain\b/);
   assert.match(css, /\.river-filter-pills\b/);
   assert.match(css, /\.hero-metrics\b/);
+});
+
+test("validatePageRequest accepts ai-review and validates windowSec", () => {
+  const now = Date.now();
+  const okDefault = page.validatePageRequest({ id: "req_ai_review_0001", action: "ai-review", at: now }, now);
+  assert.equal(okDefault.ok, true);
+  assert.equal(okDefault.payload.windowSec, 900);
+  const ok300 = page.validatePageRequest({ id: "req_ai_review_0002", action: "ai-review", at: now, windowSec: 300 }, now);
+  assert.equal(ok300.ok, true);
+  assert.equal(ok300.payload.windowSec, 300);
+  const bad = page.validatePageRequest({ id: "req_ai_review_0003", action: "ai-review", at: now, windowSec: 123 }, now);
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /时间窗口/);
+});
+
+test("buildAiReviewSummary produces redacted latency stats, split, slow requests and deltas", () => {
+  const now = Date.parse("2026-12-28T04:15:00.000Z");
+  const mk = (offsetMs, opts = {}) => ({
+    t: new Date(now + offsetMs).toISOString(),
+    model: opts.model || "auto/hy4.1-flash",
+    status: opts.status != null ? opts.status : 200,
+    ms: opts.ms != null ? opts.ms : 2000,
+    in: opts.in != null ? opts.in : 1200,
+    out: opts.out != null ? opts.out : 300,
+    forwarded: opts.forwarded !== false,
+    keyName: "手机-敏感",
+    ip: "203.0.113.9",
+    ua: "SecretAgent/1.0",
+    path: "/v1/chat/completions",
+    route: opts.route || {
+      enrichStatus: "ok",
+      kind: "group",
+      asked: "auto/hy4.1-flash",
+      provider: "anthropic-ai",
+      providerName: "Anthropic AI",
+      targetModel: "anthropic-ai/hy4.1-flash",
+      ttftMs: opts.ttftMs != null ? opts.ttftMs : 1200,
+      retries: opts.retries || 0,
+      swapped: !!opts.swapped,
+      group: { id: "auto-hy4-1-flash", ref: "auto/hy4.1-flash", name: "Hy4.1 flash", routing: opts.free ? "free" : "" },
+      tries: [{ who: "secret-user@example.com", account: "acc-123" }],
+    },
+  });
+  const rows = [
+    mk(-60_000, { ms: 4000, ttftMs: 2500, out: 2200 }),
+    mk(-120_000, { ms: 8000, ttftMs: 5000, out: 400, retries: 1, free: true }),
+    mk(-180_000, { ms: 3000, ttftMs: 2000, out: 100 }),
+    mk(-200_000, { ms: 600, status: 429, ttftMs: null }),
+    mk(-210_000, { ms: 2, status: 403, forwarded: false, ttftMs: null }),
+    mk(-220_000, { ms: 9000, status: 499, ttftMs: null }),
+    mk(-960_000, { ms: 2000, ttftMs: 1000, out: 100 }),
+    mk(-2_000_000, { ms: 50000 }),
+  ];
+  const summary = page.buildAiReviewSummary({
+    rows,
+    now,
+    windowSec: 900,
+    tunnelStats: { avg: 340, peak: 420, success: 100 },
+  });
+  assert.equal(summary.windowSec, 900);
+  assert.equal(summary.stats.total, 6);
+  assert.equal(summary.stats.ok, 3);
+  assert.equal(summary.stats.completed, 5);
+  assert.equal(summary.stats.successRate, 60);
+  assert.equal(summary.stats.avgMs, 5000);
+  assert.equal(summary.stats.p50, 4000);
+  assert.equal(summary.stats.p95, 8000);
+  assert.equal(summary.stats.ttftAvgMs, 3167);
+  assert.ok(summary.split);
+  assert.equal(summary.split.ttftPct, 63);
+  assert.equal(summary.split.genPct, 37);
+  assert.equal(summary.retry.requestsWithRetry, 1);
+  assert.equal(summary.retry.totalRetries, 1);
+  assert.equal(summary.slow.length, 3);
+  assert.equal(summary.slow[0].ms, 8000);
+  assert.equal(summary.slow[0].route, "auto/hy4.1-flash");
+  assert.equal(summary.slow[0].provider, "Anthropic AI");
+  assert.equal(summary.slow[0].free, true);
+  assert.equal(summary.slow[0].retries, 1);
+  assert.equal(summary.prevStats.total, 1);
+  assert.equal(summary.prevStats.p50, 2000);
+  assert.equal(summary.deltas.p50Pct, 100);
+  assert.equal(summary.tunnel.avgMs, 340);
+  assert.equal(summary.routed, 6);
+  const text = JSON.stringify(summary);
+  for (const secret of ["手机-敏感", "203.0.113.9", "SecretAgent", "/v1/chat", "secret-user@example.com", "acc-123"]) {
+    assert.ok(!text.includes(secret), `summary must not include ${secret}`);
+  }
+
+  const empty = page.buildAiReviewSummary({ rows: [], now, windowSec: 900 });
+  assert.equal(empty.stats.total, 0);
+  assert.equal(empty.slow.length, 0);
+  assert.equal(empty.split, null);
+});
+
+test("parseAiReviewJson and buildAiReviewReport merge AI output with local stats and fallback", () => {
+  const parsed = page.parseAiReviewJson('```json\n{"rating":"良好","verdict":"P50 4.0s，健康","factorNotes":{"p50":"稳定","ttft":"首字占大头","retry":"1 次 429"},"slowTags":["重试切换","长输出","免费组排队"],"suggestions":["建议一","建议二"]}\n```');
+  assert.ok(parsed);
+  assert.equal(parsed.rating, "良好");
+  assert.equal(parsed.factorNotes.ttft, "首字占大头");
+  assert.deepEqual(parsed.suggestions, ["建议一", "建议二"]);
+  assert.equal(page.parseAiReviewJson("not json"), null);
+  assert.equal(page.parseAiReviewJson('{"rating":"乱写"}').rating, null);
+
+  const now = Date.parse("2026-12-28T04:15:00.000Z");
+  const summary = page.buildAiReviewSummary({
+    now,
+    windowSec: 900,
+    rows: [
+      {
+        t: new Date(now - 10_000).toISOString(), model: "auto/a", status: 200, ms: 4000, out: 2200,
+        route: { enrichStatus: "ok", ttftMs: 3000, retries: 0, group: { ref: "auto/a", routing: "free" } },
+      },
+      {
+        t: new Date(now - 20_000).toISOString(), model: "auto/b", status: 200, ms: 6000, out: 100,
+        route: { enrichStatus: "ok", ttftMs: 4000, retries: 2, group: { ref: "auto/b", routing: "" } },
+      },
+    ],
+  });
+  const usage = { promptTokens: 900, completionTokens: 200, totalTokens: 1100 };
+  const report = page.buildAiReviewReport({
+    summary,
+    ai: { parsed, model: "auto/default", responseModel: "group/auto-default", usage },
+    model: "auto/default",
+    usage,
+    requestId: "req_x",
+    now,
+  });
+  assert.equal(report.rating, "良好");
+  assert.equal(report.verdict, "P50 4.0s，健康");
+  assert.equal(report.factors[0].sub, "稳定");
+  assert.equal(report.slowRequests[0].tag.text, "重试 ×2");
+  assert.equal(report.slowRequests[1].tag.text, "长输出");
+  assert.equal(report.slowRequests[1].free, true);
+  assert.equal(report.privacy.promptTokens, 900);
+  assert.equal(report.degraded, false);
+
+  const fallback = page.buildAiReviewReport({
+    summary,
+    ai: { parsed: null, text: "oops", model: "auto/default" },
+    model: "auto/default",
+    now,
+  });
+  assert.equal(fallback.degraded, true);
+  assert.ok(fallback.verdict.includes("成功率"));
+  assert.ok(fallback.suggestions.length >= 2);
+  assert.ok(["优秀", "良好", "一般", "需关注"].includes(fallback.rating));
+});
+
+test("runAiReviewNow uses gateway default auto model, sends only redacted stats, caches report and snapshot", async () => {
+  const now = Date.parse("2026-12-28T05:00:00.000Z");
+  const reqFile = join(tempHome, ".cache", "magpie", "portal-hub-requests.jsonl");
+  const rows = [
+    { t: new Date(now - 30_000).toISOString(), keyId: "k-secret", keyName: "手机敏感", model: "auto/hy4.1-flash", status: 200, ms: 4200, in: 1200, out: 300, ip: "203.0.113.9", ua: "SecretUA/1.0", path: "/v1/chat/completions" },
+    { t: new Date(now - 60_000).toISOString(), keyId: "k-secret", keyName: "手机敏感", model: "auto/hy4.1-flash", status: 200, ms: 6000, in: 900, out: 200, ip: "203.0.113.9", ua: "SecretUA/1.0", path: "/v1/chat/completions" },
+  ];
+  writeFileSync(reqFile, rows.map((r) => JSON.stringify(r)).join("\n") + "\n", "utf8");
+  const calls = [];
+  const fetcher = async (req) => {
+    calls.push(req);
+    if (req.method === "GET" && req.url.endsWith("/v1/models")) {
+      return { status: 200, json: { data: [{ id: "provider/model-a" }, { id: "auto/default-group" }, { id: "auto/second" }] } };
+    }
+    if (req.method === "POST" && req.url.endsWith("/v1/chat/completions")) {
+      return {
+        status: 200,
+        json: {
+          model: "group/auto-default-group",
+          choices: [{ message: { content: '{"rating":"良好","verdict":"延迟健康，P50 4.2s","factorNotes":{"p50":"稳定"},"slowTags":["正常"],"suggestions":["建议一","建议二","建议三"]}' } }],
+          usage: { prompt_tokens: 800, completion_tokens: 180, total_tokens: 980 },
+        },
+      };
+    }
+    return { status: 404, text: "not found", json: null };
+  };
+  const res = await page.runAiReviewNow({ windowSec: 900, now, requestId: "req_ai_review_0001", fetcher });
+  assert.equal(res.ok, true);
+  assert.match(res.message, /评级 良好/);
+  assert.equal(calls.length, 2);
+  assert.ok(calls[0].url.endsWith("/v1/models"));
+  assert.equal(calls[1].body.model, "auto/default-group");
+  const sent = JSON.stringify(calls[1].body);
+  assert.ok(sent.includes("auto/hy4.1-flash"));
+  for (const secret of ["手机敏感", "k-secret", "203.0.113.9", "SecretUA", "/v1/chat/completions"]) {
+    assert.ok(!sent.includes(secret), `gateway prompt must not include ${secret}`);
+  }
+  const state = JSON.parse(readFileSync(aiReviewStateFile, "utf8"));
+  assert.equal(state.running, null);
+  assert.equal(state.error, null);
+  assert.equal(state.last.rating, "良好");
+  assert.equal(state.last.requestId, "req_ai_review_0001");
+  assert.equal(state.last.model, "auto/default-group");
+  assert.equal(state.last.privacy.promptTokens, 800);
+  await page.scheduleSnapshot(true);
+  const snap = readSnapshotFile();
+  assert.equal(snap.aiReview.running, null);
+  assert.equal(snap.aiReview.last.requestId, "req_ai_review_0001");
+  assert.equal(snap.aiReview.last.rating, "良好");
+  const snapAi = JSON.stringify(snap.aiReview);
+  assert.ok(!snapAi.includes("手机敏感") && !snapAi.includes("203.0.113.9") && !snapAi.includes("SecretUA"));
+});
+
+test("runAiReviewNow fails honestly on idle window, gateway outage, no models and falls back on invalid model JSON", async () => {
+  const now = Date.parse("2026-12-28T06:00:00.000Z");
+  const reqFile = join(tempHome, ".cache", "magpie", "portal-hub-requests.jsonl");
+
+  // 1) 无请求（空闲）：不调用网关，保留上次成功报告
+  writeFileSync(reqFile, "", "utf8");
+  let called = false;
+  const idle = await page.runAiReviewNow({
+    windowSec: 900, now, requestId: "req_ai_idle_0001",
+    fetcher: async () => { called = true; return { status: 200, json: { data: [] } }; },
+  });
+  assert.equal(idle.ok, false);
+  assert.match(idle.message, /无请求（空闲）/);
+  assert.equal(called, false, "idle window should not call gateway");
+  let state = JSON.parse(readFileSync(aiReviewStateFile, "utf8"));
+  assert.equal(state.running, null);
+  assert.equal(state.error.requestId, "req_ai_idle_0001");
+  assert.ok(state.last, "previous successful report should be kept on failure");
+
+  // 2) 网关不可用
+  writeFileSync(reqFile, JSON.stringify({ t: new Date(now - 10_000).toISOString(), model: "auto/a", status: 200, ms: 1000 }) + "\n", "utf8");
+  const down = await page.runAiReviewNow({
+    windowSec: 300, now, requestId: "req_ai_down_0001",
+    fetcher: async () => { throw new Error("connect ECONNREFUSED"); },
+  });
+  assert.equal(down.ok, false);
+  assert.match(down.message, /暂不可用或网关默认路由无可用模型/);
+  state = JSON.parse(readFileSync(aiReviewStateFile, "utf8"));
+  assert.equal(state.error.requestId, "req_ai_down_0001");
+  assert.ok(state.last);
+
+  // 3) 网关无可用模型
+  const noModel = await page.runAiReviewNow({
+    windowSec: 300, now, requestId: "req_ai_nomodel_0001",
+    fetcher: async (req) => {
+      if (req.url.endsWith("/v1/models")) return { status: 200, json: { data: [] } };
+      return { status: 500, text: "unexpected", json: null };
+    },
+  });
+  assert.equal(noModel.ok, false);
+  assert.match(noModel.message, /无可用模型/);
+
+  // 4) 模型返回非 JSON：诚实降级为本地统计报告（degraded）
+  const degraded = await page.runAiReviewNow({
+    windowSec: 300, now, requestId: "req_ai_degraded_0001",
+    fetcher: async (req) => {
+      if (req.url.endsWith("/v1/models")) return { status: 200, json: { data: [{ id: "auto/default-group" }] } };
+      return {
+        status: 200,
+        json: {
+          model: "group/auto-default-group",
+          choices: [{ message: { content: "sorry I cannot output json" } }],
+          usage: { prompt_tokens: 300, completion_tokens: 20 },
+        },
+      };
+    },
+  });
+  assert.equal(degraded.ok, true);
+  state = JSON.parse(readFileSync(aiReviewStateFile, "utf8"));
+  assert.equal(state.error, null);
+  assert.equal(state.last.requestId, "req_ai_degraded_0001");
+  assert.equal(state.last.degraded, true);
+  assert.ok(state.last.verdict.length > 0);
+});
+
+test("AI review UI and action are wired into page assets", () => {
+  const pageSrc = readFileSync(new URL("../page.mjs", import.meta.url), "utf8");
+  const html = readFileSync(new URL("../page/index.html", import.meta.url), "utf8");
+  const appSrc = readFileSync(new URL("../page/app.js", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../page/style.css", import.meta.url), "utf8");
+  assert.match(pageSrc, /"ai-review"/);
+  assert.match(pageSrc, /\/v1\/chat\/completions/);
+  assert.match(pageSrc, /resolveGatewayDefaultModel/);
+  assert.match(html, /id="ph-ai-modal"/);
+  assert.match(html, /id="i-spark"/);
+  assert.match(appSrc, /AI 测评/);
+  assert.match(appSrc, /ai-review/);
+  assert.match(appSrc, /renderAiModal/);
+  assert.match(appSrc, /net-eval-hint/);
+  assert.match(css, /\.modal\.ai-modal/);
+  assert.match(css, /\.net-eval-hint/);
 });

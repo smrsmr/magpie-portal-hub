@@ -50,6 +50,14 @@ const NET_PROBE_TIMEOUT = 5000;
 const REQ_LATENCY_WINDOW_MS = 15 * 60_000;
 const REQ_LATENCY_BUFFER_MS = 60_000;
 const REQ_LATENCY_MAX_SAMPLES = 800;
+const AI_REVIEW_STATE = process.env.PORTAL_HUB_AI_REVIEW_STATE
+  || join(MAGPIE_CACHE, "portal-hub-ai-review.json");
+const AI_REVIEW_WINDOWS = [60, 300, 900];
+const AI_REVIEW_DEFAULT_WINDOW = 900;
+const AI_REVIEW_TIMEOUT_MS = Math.max(1000, Number(process.env.PORTAL_HUB_AI_REVIEW_TIMEOUT_MS) || 45_000);
+const AI_REVIEW_MODELS_TIMEOUT_MS = Math.max(500, Number(process.env.PORTAL_HUB_AI_REVIEW_MODELS_TIMEOUT_MS) || 5_000);
+const AI_REVIEW_STALE_MS = 120_000;
+const AI_REVIEW_MAX_ROWS = 4000;
 
 export const PAGE_REQUEST_MAX_AGE = 10 * 60_000;
 const SECRET_TTL = Number(process.env.PORTAL_HUB_PAGE_SECRET_TTL || 60_000);
@@ -98,6 +106,7 @@ const ACTION_LIST = [
   "lan-key-reset",
   "lan-key-reveal",
   "open-panel",
+  "ai-review",
   "sync-connect",
   "sync-discover",
   "sync-autofill",
@@ -271,6 +280,703 @@ export function summarizeRequestLatency(samples) {
     ttftCount: ttfts.length,
     lastAt,
   };
+}
+
+// ---------- AI 延迟测评（自动使用网关默认路由模型） ----------
+//
+// 设计约束：
+//   · 只把脱敏统计摘要发给本机 Magpie 网关（127.0.0.1:3425），绝不发送密钥 / IP / UA /
+//     请求内容 / 账号信息；
+//   · 自动选择网关默认模型（/v1/models 中首个 auto/ 路由组，由 Magpie 在组内自动选择实际模型），
+//     页面不提供模型选择器；
+//   · 报告中的数值全部来自本地统计，模型只负责定性结论、归因标签与优化建议；
+//   · 无请求 / 网关不可用 / 超时 / 输出异常时诚实降级，不影响代理转发与页面快照；
+//   · 结果缓存到 ~/.cache/magpie/portal-hub-ai-review.json（不含凭据）。
+
+function normalizeAiReviewWindow(v) {
+  const n = Number(v);
+  return AI_REVIEW_WINDOWS.includes(n) ? n : AI_REVIEW_DEFAULT_WINDOW;
+}
+
+function aiWindowLabel(sec) {
+  return sec === 60 ? "60 秒" : sec === 300 ? "5 分钟" : "15 分钟";
+}
+
+function fmtMsText(ms) {
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n < 0) return "—";
+  if (n >= 1000) return (n / 1000).toFixed(n >= 10000 ? 0 : 2) + "s";
+  return Math.round(n) + "ms";
+}
+
+function fmtHm(t) {
+  try {
+    const d = new Date(t);
+    if (Number.isNaN(d.getTime())) return "—";
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  } catch {
+    return "—";
+  }
+}
+
+function pctDelta(cur, prev) {
+  if (cur == null || prev == null) return null;
+  const c = Number(cur);
+  const p = Number(prev);
+  if (!Number.isFinite(c) || !Number.isFinite(p) || p <= 0) return null;
+  return Math.round(((c - p) / p) * 1000) / 10;
+}
+
+function emptyAiReviewState() {
+  return { last: null, error: null, running: null };
+}
+
+function loadAiReviewState() {
+  try {
+    const j = JSON.parse(readFileSync(AI_REVIEW_STATE, "utf8"));
+    return {
+      last: j && j.last && typeof j.last === "object" ? j.last : null,
+      error: j && j.error && typeof j.error === "object" ? j.error : null,
+      running: j && j.running && typeof j.running === "object" ? j.running : null,
+    };
+  } catch {
+    return emptyAiReviewState();
+  }
+}
+
+function saveAiReviewState(state) {
+  try {
+    mkdirSync(dirname(AI_REVIEW_STATE), { recursive: true });
+    const tmp = AI_REVIEW_STATE + ".tmp";
+    writeFileSync(tmp, JSON.stringify({
+      last: state && state.last ? state.last : null,
+      error: state && state.error ? state.error : null,
+      running: state && state.running ? state.running : null,
+    }, null, 2), "utf8");
+    renameSync(tmp, AI_REVIEW_STATE);
+  } catch (e) {
+    try { log(`[page] 写 AI 测评状态失败: ${e?.message}`); } catch {}
+  }
+}
+
+export function latencySampleFromRow(r) {
+  const t = Date.parse(r?.t || "");
+  if (!Number.isFinite(t)) return null;
+  const status = Number(r.status) || 0;
+  const forwarded = !(r.forwarded === false || r.fwd === 0);
+  const route = r.route && r.route.enrichStatus === "ok" ? r.route : null;
+  const ttftRaw = route ? Number(route.ttftMs) : NaN;
+  return {
+    t,
+    ms: Math.max(0, Math.round(Number(r.ms) || 0)),
+    status,
+    ok: status >= 200 && status < 400,
+    forwarded,
+    ttftMs: Number.isFinite(ttftRaw) && ttftRaw > 0 ? Math.round(ttftRaw) : null,
+  };
+}
+
+function aggregateAiRoutes(listRows, keyFn, limit) {
+  const map = new Map();
+  for (const r of listRows) {
+    const sample = latencySampleFromRow(r);
+    if (!sample || !sample.forwarded || sample.status === 499) continue;
+    const route = r.route && r.route.enrichStatus === "ok" ? r.route : null;
+    const key = String(keyFn(r, route) || "").trim();
+    if (!key) continue;
+    let item = map.get(key);
+    if (!item) {
+      item = { key, count: 0, errors: 0, lat: [], ttft: [], retries: 0, free: false, provider: "", kind: "" };
+      map.set(key, item);
+    }
+    item.count += 1;
+    if (!sample.ok) item.errors += 1;
+    else item.lat.push(sample.ms);
+    if (sample.ok && sample.ttftMs != null) item.ttft.push(sample.ttftMs);
+    if (route) {
+      if (!item.provider) item.provider = String(route.providerName || route.provider || "").slice(0, 60);
+      if (!item.kind) item.kind = String(route.kind || "");
+      item.retries += Math.max(0, Number(route.retries) || 0);
+      if (route.group && route.group.routing === "free") item.free = true;
+    }
+  }
+  const pct = (arr, p) => (arr.length ? arr[Math.min(arr.length - 1, Math.max(0, Math.ceil(p * arr.length) - 1))] : null);
+  return Array.from(map.values()).map((x) => {
+    const lat = x.lat.slice().sort((a, b) => a - b);
+    const ttft = x.ttft.slice().sort((a, b) => a - b);
+    return {
+      key: x.key,
+      provider: x.provider,
+      kind: x.kind,
+      free: x.free,
+      count: x.count,
+      errors: x.errors,
+      avgMs: lat.length ? Math.round(lat.reduce((a, b) => a + b, 0) / lat.length) : null,
+      p50: pct(lat, 0.5),
+      p95: pct(lat, 0.95),
+      ttftAvgMs: ttft.length ? Math.round(ttft.reduce((a, b) => a + b, 0) / ttft.length) : null,
+      retries: x.retries,
+    };
+  }).sort((a, b) => (b.count - a.count) || ((b.avgMs || 0) - (a.avgMs || 0))).slice(0, limit);
+}
+
+// 构建发给模型的脱敏统计摘要（纯函数，导出便于测试）。
+// rows：已 overlayRoutes 的非噪声请求行；只读取统计字段，不携带密钥 / IP / UA / 请求内容。
+export function buildAiReviewSummary({ rows, now = Date.now(), windowSec = AI_REVIEW_DEFAULT_WINDOW, tunnelStats = null } = {}) {
+  const nowMs = Number(now) || Date.now();
+  const sec = normalizeAiReviewWindow(windowSec);
+  const windowMs = sec * 1000;
+  const curStart = nowMs - windowMs;
+  const prevStart = nowMs - windowMs * 2;
+  const list = (Array.isArray(rows) ? rows : [])
+    .filter((r) => r && typeof r === "object")
+    .map((r) => ({ r, t: Date.parse(r.t || "") }))
+    .filter((x) => Number.isFinite(x.t))
+    .sort((a, b) => a.t - b.t)
+    .map((x) => x.r);
+  const curRows = list.filter((r) => {
+    const t = Date.parse(r.t || "");
+    return t >= curStart && t <= nowMs + 5000;
+  });
+  const prevRows = list.filter((r) => {
+    const t = Date.parse(r.t || "");
+    return t >= prevStart && t < curStart;
+  });
+  const curSamples = curRows.map(latencySampleFromRow).filter(Boolean);
+  const prevSamples = prevRows.map(latencySampleFromRow).filter(Boolean);
+  const stats = summarizeRequestLatency(curSamples);
+  const prev = summarizeRequestLatency(prevSamples);
+  const routed = curRows.filter((r) => r.route && r.route.enrichStatus === "ok").length;
+
+  const statusCounts = {};
+  for (const s of curSamples) {
+    const k = String(s.status || 0);
+    statusCounts[k] = (statusCounts[k] || 0) + 1;
+  }
+
+  let requestsWithRetry = 0;
+  let totalRetries = 0;
+  let swapped = 0;
+  let inSum = 0;
+  let outSum = 0;
+  let outMax = 0;
+  const outs = [];
+  for (const r of curRows) {
+    const route = r.route && r.route.enrichStatus === "ok" ? r.route : null;
+    if (route) {
+      const retries = Math.max(0, Number(route.retries) || 0);
+      if (retries > 0) {
+        requestsWithRetry += 1;
+        totalRetries += retries;
+      }
+      if (route.swapped) swapped += 1;
+    }
+    const inT = Math.max(0, Number(r.in) || 0);
+    const outT = Math.max(0, Number(r.out) || 0);
+    inSum += inT;
+    outSum += outT;
+    if (outT > outMax) outMax = outT;
+    outs.push(outT);
+  }
+  outs.sort((a, b) => a - b);
+  const p95Out = outs.length ? outs[Math.min(outs.length - 1, Math.max(0, Math.ceil(0.95 * outs.length) - 1))] : null;
+  const rowCount = curRows.length || 0;
+
+  const split = (() => {
+    if (stats.ttftAvgMs == null || stats.avgMs == null || stats.avgMs <= 0) return null;
+    const ttftPct = Math.max(0, Math.min(100, Math.round((stats.ttftAvgMs / stats.avgMs) * 100)));
+    return {
+      ttftMs: stats.ttftAvgMs,
+      genMs: Math.max(0, stats.avgMs - stats.ttftAvgMs),
+      ttftPct,
+      genPct: 100 - ttftPct,
+    };
+  })();
+
+  const slow = curRows
+    .filter((r) => {
+      const sample = latencySampleFromRow(r);
+      return sample && sample.ok && sample.forwarded && sample.ms > 0;
+    })
+    .sort((a, b) => (Number(b.ms) || 0) - (Number(a.ms) || 0))
+    .slice(0, 3)
+    .map((r) => {
+      const route = r.route && r.route.enrichStatus === "ok" ? r.route : null;
+      const group = route && route.group ? route.group : null;
+      const retries = Math.max(0, Number(route && route.retries) || 0);
+      const ttftRaw = route ? Number(route.ttftMs) : NaN;
+      return {
+        time: fmtHm(Date.parse(r.t || "")),
+        route: String((group && group.ref) || (route && route.asked) || r.model || "").trim().slice(0, 100),
+        provider: String((route && (route.providerName || route.provider)) || "").trim().slice(0, 60),
+        targetModel: String((route && (route.targetModel || route.served)) || "").trim().slice(0, 100),
+        ms: Math.max(0, Math.round(Number(r.ms) || 0)),
+        ttftMs: Number.isFinite(ttftRaw) && ttftRaw > 0 ? Math.round(ttftRaw) : null,
+        outTokens: Math.max(0, Math.round(Number(r.out) || 0)),
+        retries,
+        free: !!(group && group.routing === "free"),
+        status: Number(r.status) || 0,
+      };
+    });
+
+  const routes = aggregateAiRoutes(
+    curRows,
+    (r, route) => (route && route.group && route.group.ref) || (route && route.asked) || r.model,
+    6
+  ).map((x) => ({
+    route: x.key,
+    provider: x.provider,
+    kind: x.kind,
+    free: x.free,
+    count: x.count,
+    errors: x.errors,
+    avgMs: x.avgMs,
+    p50: x.p50,
+    p95: x.p95,
+    ttftAvgMs: x.ttftAvgMs,
+    retries: x.retries,
+  }));
+  const providers = aggregateAiRoutes(
+    curRows,
+    (_r, route) => (route && (route.providerName || route.provider)) || "",
+    5
+  ).map((x) => ({
+    provider: x.key,
+    count: x.count,
+    errors: x.errors,
+    avgMs: x.avgMs,
+    p95: x.p95,
+    ttftAvgMs: x.ttftAvgMs,
+    retries: x.retries,
+  }));
+
+  const tunnel = tunnelStats && typeof tunnelStats === "object"
+    ? {
+        avgMs: tunnelStats.avg != null ? Math.round(Number(tunnelStats.avg)) : null,
+        peakMs: tunnelStats.peak != null ? Math.round(Number(tunnelStats.peak)) : null,
+        success: tunnelStats.success != null ? Number(tunnelStats.success) : null,
+      }
+    : null;
+
+  return {
+    windowSec: sec,
+    windowLabel: aiWindowLabel(sec),
+    generatedAt: new Date(nowMs).toISOString(),
+    stats,
+    routed,
+    prevStats: {
+      total: prev.total,
+      ok: prev.ok,
+      completed: prev.completed,
+      errors: prev.errors,
+      canceled: prev.canceled,
+      successRate: prev.successRate,
+      avgMs: prev.avgMs,
+      p50: prev.p50,
+      p95: prev.p95,
+      ttftAvgMs: prev.ttftAvgMs,
+      ttftP50: prev.ttftP50,
+      ttftP95: prev.ttftP95,
+      ttftCount: prev.ttftCount,
+    },
+    deltas: {
+      avgPct: pctDelta(stats.avgMs, prev.avgMs),
+      p50Pct: pctDelta(stats.p50, prev.p50),
+      p95Pct: pctDelta(stats.p95, prev.p95),
+      ttftPct: pctDelta(stats.ttftAvgMs, prev.ttftAvgMs),
+    },
+    split,
+    statusCounts,
+    retry: { requestsWithRetry, totalRetries, swapped },
+    routes,
+    providers,
+    slow,
+    tokens: {
+      avgIn: rowCount ? Math.round(inSum / rowCount) : 0,
+      avgOut: rowCount ? Math.round(outSum / rowCount) : 0,
+      maxOut: outMax,
+      p95Out,
+    },
+    tunnel,
+  };
+}
+
+export function buildAiReviewPrompt(summary) {
+  const system = [
+    "你是 Magpie 本地 AI 网关的延迟分析助手。",
+    "输入是已脱敏的请求统计摘要（JSON），只包含模型 / 路由组 / 供应商、耗时分布、状态码、重试与 token 统计，不含请求内容、密钥、IP 或 UA。",
+    "请基于数据给出客观、简洁的中文延迟评估。",
+    "严格只输出一个 JSON 对象，不要 Markdown 代码块，不要额外文字。字段：",
+    '{"rating":"优秀|良好|一般|需关注","verdict":"1-2句总体结论，不超过120字，引用真实数字","factorNotes":{"p50":"不超过50字","ttft":"不超过50字","retry":"不超过50字"},"slowTags":["与 slow 数组一一对应，每条不超过12字"],"suggestions":["2-3条具体可执行建议，每条不超过80字"]}',
+    "要求：所有数字必须来自输入，不得编造；slowTags 数量与 slow 数组一致（没有慢请求时为空数组）；不要输出推理过程。",
+  ].join("\n");
+  const user = `窗口：${summary.windowLabel}\n脱敏统计摘要：\n${JSON.stringify(summary)}`;
+  return { system, user };
+}
+
+export function parseAiReviewJson(text) {
+  let s = String(text || "").trim();
+  if (!s) return null;
+  s = s.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+  let obj = null;
+  try { obj = JSON.parse(s); } catch {}
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+    const a = s.indexOf("{");
+    const b = s.lastIndexOf("}");
+    if (a >= 0 && b > a) {
+      try { obj = JSON.parse(s.slice(a, b + 1)); } catch { obj = null; }
+    }
+  }
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
+  const ratings = ["优秀", "良好", "一般", "需关注"];
+  const rawRating = String(obj.rating || "").trim();
+  const rating = ratings.includes(rawRating) ? rawRating : null;
+  const verdict = typeof obj.verdict === "string" ? obj.verdict.trim().slice(0, 600) : "";
+  const fn = obj.factorNotes && typeof obj.factorNotes === "object" ? obj.factorNotes : {};
+  const factorNotes = {};
+  for (const k of ["p50", "ttft", "retry"]) {
+    if (typeof fn[k] === "string" && fn[k].trim()) factorNotes[k] = fn[k].trim().slice(0, 160);
+  }
+  const slowTags = Array.isArray(obj.slowTags)
+    ? obj.slowTags.filter((x) => typeof x === "string").map((x) => x.trim().slice(0, 30)).filter(Boolean).slice(0, 5)
+    : [];
+  const suggestions = Array.isArray(obj.suggestions)
+    ? obj.suggestions.filter((x) => typeof x === "string").map((x) => x.trim().slice(0, 260)).filter(Boolean).slice(0, 4)
+    : [];
+  return { rating, verdict, factorNotes, slowTags, suggestions };
+}
+
+function fallbackAiRating(stats) {
+  const s = stats || {};
+  const sr = s.successRate;
+  const p95 = s.p95;
+  const p50 = s.p50;
+  const ttft = s.ttftAvgMs;
+  if (sr != null && sr < 95) return "需关注";
+  if (sr != null && sr < 99) return "一般";
+  if (p95 != null && p95 > 30_000) return "一般";
+  if (p50 != null && p50 <= 2500 && (ttft == null || ttft <= 1500)) return "优秀";
+  return "良好";
+}
+
+function fallbackAiVerdict(summary) {
+  const s = (summary && summary.stats) || {};
+  if (!s.total) return "当前窗口内无请求。";
+  const parts = [`窗口内共 ${s.total} 条请求，成功率 ${s.successRate != null ? s.successRate + "%" : "—"}`];
+  if (s.avgMs != null) parts.push(`平均端到端 ${fmtMsText(s.avgMs)}`);
+  if (s.p50 != null) parts.push(`P50 ${fmtMsText(s.p50)}`);
+  if (s.ttftAvgMs != null) {
+    parts.push(`TTFT 均值 ${fmtMsText(s.ttftAvgMs)}${summary && summary.split ? `（占 ${summary.split.ttftPct}%）` : ""}`);
+  }
+  parts.push(`P95 ${s.p95 != null ? fmtMsText(s.p95) : "—"}`);
+  return parts.join("，") + "。";
+}
+
+function slowTagFor(item, aiTag) {
+  if (!item) return { text: "—", tone: "" };
+  if (item.retries > 0) return { text: "重试 ×" + item.retries, tone: "retry" };
+  if (item.outTokens >= 1500) return { text: "长输出", tone: item.free ? "free" : "" };
+  const clean = typeof aiTag === "string" ? aiTag.trim().slice(0, 12) : "";
+  if (clean) return { text: clean, tone: item.free ? "free" : "" };
+  if (item.free) return { text: "免费组排队", tone: "free" };
+  return { text: "正常", tone: "" };
+}
+
+function fallbackAiSuggestions(summary) {
+  const s = summary || {};
+  const out = [];
+  if (s.split && s.split.ttftPct >= 50) {
+    out.push("首字延迟占端到端延迟的 " + s.split.ttftPct + "%，是主要耗时来源；可关注上游路由组排队与上下文长度，必要时调整路由组权重。");
+  }
+  if (s.retry && s.retry.requestsWithRetry > 0) {
+    out.push("窗口内有 " + s.retry.requestsWithRetry + " 条请求发生重试/切换（共 " + s.retry.totalRetries + " 次），建议开启供应商粘性以减少切换耗时。");
+  }
+  if (s.tokens && s.tokens.maxOut >= 1500) {
+    out.push("慢请求中存在较长输出（最高 " + s.tokens.maxOut + " tokens），建议对长输出任务使用流式输出或异步处理。");
+  }
+  if (!out.length) out.push("当前延迟整体平稳，可继续观察 P95 与慢请求变化。");
+  if (out.length < 2) out.push("可继续关注高延迟分位与失败请求状态码分布，必要时调整路由组权重。");
+  return out.slice(0, 3);
+}
+
+export function buildAiReviewReport({ summary, ai = null, model = "", usage = null, requestId = null, now = Date.now() } = {}) {
+  const s = summary || {};
+  const stats = s.stats || {};
+  const prev = s.prevStats || {};
+  const parsed = ai && ai.parsed ? ai.parsed : null;
+  const degraded = !parsed;
+  const rating = (parsed && parsed.rating) || fallbackAiRating(stats);
+  const verdict = (parsed && parsed.verdict) || fallbackAiVerdict(summary);
+  const notes = parsed && parsed.factorNotes ? parsed.factorNotes : {};
+  const aiTags = parsed && Array.isArray(parsed.slowTags) ? parsed.slowTags : [];
+  const slowRequests = (Array.isArray(s.slow) ? s.slow : []).map((item, i) => ({
+    ...item,
+    tag: slowTagFor(item, aiTags[i]),
+  }));
+  const factors = [
+    {
+      key: "p50",
+      label: "P50 端到端",
+      valueMs: stats.p50 != null ? stats.p50 : null,
+      deltaPct: s.deltas ? s.deltas.p50Pct : null,
+      prevMs: prev.p50 != null ? prev.p50 : null,
+      sub: notes.p50 || (prev.p50 != null ? "上一窗口 " + fmtMsText(prev.p50) : "暂无上一窗口对比"),
+    },
+    {
+      key: "ttft",
+      label: "TTFT 均值",
+      valueMs: stats.ttftAvgMs != null ? stats.ttftAvgMs : null,
+      deltaPct: s.deltas ? s.deltas.ttftPct : null,
+      prevMs: prev.ttftAvgMs != null ? prev.ttftAvgMs : null,
+      sub: notes.ttft || (stats.ttftCount ? "TTFT 样本 " + stats.ttftCount + " 条" : "暂无已匹配路由台账的 TTFT 样本"),
+    },
+    {
+      key: "retry",
+      label: "重试 / 切换",
+      valueText: ((s.retry && s.retry.totalRetries) || 0) + " 次",
+      sub: notes.retry || (s.retry && s.retry.requestsWithRetry ? "共 " + s.retry.requestsWithRetry + " 条请求触发重试" : "窗口内无重试"),
+    },
+  ];
+  const suggestions = parsed && Array.isArray(parsed.suggestions) && parsed.suggestions.length
+    ? parsed.suggestions.slice(0, 3)
+    : fallbackAiSuggestions(summary);
+  const usageObj = usage && typeof usage === "object" ? usage : {};
+  const sec = normalizeAiReviewWindow(s.windowSec);
+  const label = s.windowLabel || aiWindowLabel(sec);
+  return {
+    requestId: requestId || null,
+    at: Number(now) || Date.now(),
+    windowSec: sec,
+    windowLabel: label,
+    model: String(model || ""),
+    responseModel: String((ai && ai.responseModel) || ""),
+    rating,
+    verdict,
+    degraded,
+    split: s.split || null,
+    factors,
+    slowRequests,
+    suggestions,
+    privacy: {
+      model: String(model || ""),
+      responseModel: String((ai && ai.responseModel) || ""),
+      promptTokens: Math.max(0, Number(usageObj.promptTokens) || 0),
+      completionTokens: Math.max(0, Number(usageObj.completionTokens) || 0),
+      totalTokens: Math.max(0, Number(usageObj.totalTokens) || 0),
+      degraded,
+    },
+    window: {
+      sec,
+      label,
+      stats,
+      prevStats: prev,
+      deltas: s.deltas || {},
+      split: s.split || null,
+    },
+  };
+}
+
+function gatewayBaseUrl() {
+  const port = Number(process.env.PORTAL_HUB_GATEWAY_PORT || 3425) || 3425;
+  return `http://127.0.0.1:${port}`;
+}
+
+function httpJsonRequest({ method = "GET", url, body = null, timeoutMs = 10_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (err, value) => {
+      if (settled) return;
+      settled = true;
+      if (err) reject(err);
+      else resolve(value);
+    };
+    let u;
+    try { u = new URL(String(url)); } catch (e) { finish(e); return; }
+    const mod = u.protocol === "https:" ? httpsRequest : httpRequest;
+    const payload = body == null ? null : Buffer.from(JSON.stringify(body), "utf8");
+    const headers = { accept: "application/json", "accept-encoding": "identity" };
+    if (payload) {
+      headers["content-type"] = "application/json";
+      headers["content-length"] = String(payload.length);
+    }
+    let req;
+    try {
+      req = mod(u, { method, headers, timeout: timeoutMs }, (res) => {
+        const chunks = [];
+        let size = 0;
+        res.on("data", (c) => {
+          size += c.length;
+          if (size > 4 * 1024 * 1024) {
+            try { req.destroy(new Error("响应过大")); } catch {}
+            return;
+          }
+          chunks.push(c);
+        });
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          let json = null;
+          try { json = text ? JSON.parse(text) : null; } catch {}
+          finish(null, { status: Number(res.statusCode) || 0, text, json });
+        });
+        res.on("error", (e) => finish(e));
+      });
+    } catch (e) {
+      finish(e);
+      return;
+    }
+    req.on("timeout", () => req.destroy(new Error(`请求超时（${Math.max(1, Math.round(timeoutMs / 1000))}s）`)));
+    req.on("error", (e) => finish(e));
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+export async function resolveGatewayDefaultModel(fetcher = httpJsonRequest, base = gatewayBaseUrl()) {
+  const forced = String(process.env.PORTAL_HUB_AI_MODEL || "").trim();
+  if (forced) return forced;
+  const r = await fetcher({
+    method: "GET",
+    url: `${String(base).replace(/\/+$/, "")}/v1/models`,
+    timeoutMs: AI_REVIEW_MODELS_TIMEOUT_MS,
+  });
+  if (!r || r.status < 200 || r.status >= 300) {
+    throw new Error(`读取网关模型列表失败（HTTP ${r?.status || 0}）`);
+  }
+  const list = Array.isArray(r.json?.data) ? r.json.data : (Array.isArray(r.json) ? r.json : []);
+  const ids = list.map((x) => String(x?.id || "").trim()).filter(Boolean);
+  if (!ids.length) throw new Error("网关默认路由无可用模型");
+  // 优先 auto/ 路由组（Magpie 默认自动路由，组内由网关自动选择实际模型与供应商）
+  return ids.find((id) => /^auto\//i.test(id)) || ids[0];
+}
+
+export async function callGatewayAiReview({ summary, fetcher = httpJsonRequest, base = gatewayBaseUrl(), timeoutMs = AI_REVIEW_TIMEOUT_MS } = {}) {
+  const model = await resolveGatewayDefaultModel(fetcher, base);
+  const prompt = buildAiReviewPrompt(summary);
+  const maxTokens = Math.max(512, Math.min(4096, Number(process.env.PORTAL_HUB_AI_REVIEW_MAX_TOKENS || 2400) || 2400));
+  const r = await fetcher({
+    method: "POST",
+    url: `${String(base).replace(/\/+$/, "")}/v1/chat/completions`,
+    timeoutMs,
+    body: {
+      model,
+      messages: [
+        { role: "system", content: prompt.system },
+        { role: "user", content: prompt.user },
+      ],
+      temperature: 0.1,
+      max_tokens: maxTokens,
+      stream: false,
+    },
+  });
+  if (!r || r.status < 200 || r.status >= 300) {
+    const detail = String(r?.json?.error?.message || r?.text || "").replace(/\s+/g, " ").slice(0, 140);
+    throw new Error(`本地网关调用失败（HTTP ${r?.status || 0}${detail ? "：" + detail : ""}）`);
+  }
+  const msg = (r.json && r.json.choices && r.json.choices[0] && r.json.choices[0].message) || {};
+  const text = String(msg.content || msg.reasoning_content || "").trim();
+  if (!text) throw new Error("模型返回为空");
+  const parsed = parseAiReviewJson(text);
+  const usage = {
+    promptTokens: Math.max(0, Number(r.json?.usage?.prompt_tokens) || 0),
+    completionTokens: Math.max(0, Number(r.json?.usage?.completion_tokens) || 0),
+    totalTokens: Math.max(0, Number(r.json?.usage?.total_tokens) || 0),
+  };
+  return {
+    model,
+    text,
+    parsed,
+    usage,
+    responseModel: String(r.json?.model || ""),
+  };
+}
+
+export async function runAiReviewNow(opts = {}) {
+  const now = Number(opts.now) || Date.now();
+  const windowSec = normalizeAiReviewWindow(opts.windowSec);
+  const windowMs = windowSec * 1000;
+  const requestId = opts.requestId ? String(opts.requestId) : null;
+  const fetcher = typeof opts.fetcher === "function" ? opts.fetcher : httpJsonRequest;
+  const base = opts.base || gatewayBaseUrl();
+  const timeoutMs = Number(opts.timeoutMs) || AI_REVIEW_TIMEOUT_MS;
+  const state = loadAiReviewState();
+  const startedAt = Date.now();
+  const running = (stage, progress = {}) => {
+    const next = {
+      at: Date.now(),
+      startedAt,
+      windowSec,
+      requestId,
+      stage,
+      progress: progress && typeof progress === "object" ? progress : {},
+    };
+    saveAiReviewState({ last: state.last, error: state.error, running: next });
+    try { scheduleSnapshot(true).catch(() => {}); } catch {}
+    return next;
+  };
+  const fail = (message) => {
+    const err = { at: Date.now(), requestId, windowSec, error: String(message || "AI 测评失败").slice(0, 260) };
+    saveAiReviewState({ last: state.last, error: err, running: null });
+    try { scheduleSnapshot(true).catch(() => {}); } catch {}
+    return { ok: false, message: err.error };
+  };
+
+  running("collect", {});
+  try {
+    const rawRows = recentCalls(AI_REVIEW_MAX_ROWS, 4 * 1024 * 1024);
+    const cutoff = now - (windowMs * 2 + 60_000);
+    const filtered = rawRows
+      .filter((r) => {
+        const t = Date.parse(r?.t || "");
+        return Number.isFinite(t) && t >= cutoff && t <= now + 5000 && !isNoiseCall(r);
+      })
+      .sort((a, b) => Date.parse(a.t || "") - Date.parse(b.t || ""));
+    const routedRows = overlayRoutes(filtered, now);
+    const curRows = routedRows.filter((r) => {
+      const t = Date.parse(r?.t || "");
+      return t >= now - windowMs && t <= now + 5000;
+    });
+    if (!curRows.length) {
+      return fail(`当前 ${aiWindowLabel(windowSec)}窗口内无请求（空闲），无法测评`);
+    }
+    let tunnelStats = null;
+    try { tunnelStats = summarizeNet(netSamples); } catch {}
+    const summary = buildAiReviewSummary({ rows: routedRows, now, windowSec, tunnelStats });
+    running("analyze", {
+      total: summary.stats.total,
+      ok: summary.stats.ok,
+      errors: summary.stats.errors,
+      routed: summary.routed,
+      ttftCount: summary.stats.ttftCount,
+    });
+    let ai;
+    try {
+      ai = await callGatewayAiReview({ summary, fetcher, base, timeoutMs });
+    } catch (e) {
+      const detail = String(e?.message || e).replace(/\s+/g, " ").slice(0, 180);
+      return fail(`本地网关（${base.replace(/^https?:\/\//, "")}）暂不可用或网关默认路由无可用模型：${detail}`);
+    }
+    running("report", {
+      total: summary.stats.total,
+      ok: summary.stats.ok,
+      errors: summary.stats.errors,
+      routed: summary.routed,
+      ttftCount: summary.stats.ttftCount,
+      model: ai.model,
+    });
+    const report = buildAiReviewReport({
+      summary,
+      ai,
+      model: ai.model,
+      usage: ai.usage,
+      requestId,
+      now: Date.now(),
+    });
+    saveAiReviewState({ last: report, error: null, running: null });
+    try { scheduleSnapshot(true).catch(() => {}); } catch {}
+    return { ok: true, message: `AI 测评完成：评级 ${report.rating}` };
+  } catch (e) {
+    return fail(String(e?.message || e).slice(0, 200));
+  }
 }
 
 function probeHealth(baseUrl) {
@@ -647,6 +1353,13 @@ function cleanPayload(action, request) {
       }
       return { payload };
     }
+    case "ai-review": {
+      const raw = request.windowSec !== undefined ? Number(request.windowSec) : AI_REVIEW_DEFAULT_WINDOW;
+      if (!Number.isFinite(raw) || !AI_REVIEW_WINDOWS.includes(raw)) {
+        return { error: "时间窗口无效（支持 60 / 300 / 900 秒）" };
+      }
+      return { payload: { windowSec: raw } };
+    }
     case "sync-connect": {
       const provider = str(request.provider, 20);
       if (!["cloudflare", "clouddns", "dnspod", "aliyun", "digitalocean"].includes(provider)) return { error: "不支持的账号服务商" };
@@ -859,7 +1572,7 @@ function setServiceDesired(desired) {
   saveConfig(cfg);
 }
 
-async function dispatchPageAction({ action, payload }) {
+async function dispatchPageAction({ action, payload, id }) {
   try {
     switch (action) {
       case "probe": {
@@ -1064,6 +1777,10 @@ async function dispatchPageAction({ action, payload }) {
         const r = openPanelNow();
         if (r.ok) return { ok: true, message: `已打开独立面板：${r.url}` };
         return { ok: false, message: r.reason === "disabled" ? "自动打开浏览器已被禁用" : (r.reason || "打开独立面板失败") };
+      }
+      case "ai-review": {
+        const r = await runAiReviewNow({ windowSec: payload.windowSec, requestId: id });
+        return { ok: !!r.ok, message: r.message || (r.ok ? "AI 测评完成" : "AI 测评失败") };
       }
       case "sync-connect": {
         const { provider } = payload;
@@ -1272,22 +1989,7 @@ export function buildPageSnapshot() {
     if (latencyRows.length >= REQ_LATENCY_MAX_SAMPLES) break;
   }
   const latencySamples = overlayRoutes(latencyRows, now)
-    .map((r) => {
-      const t = Date.parse(r?.t || "");
-      if (!Number.isFinite(t)) return null;
-      const status = Number(r.status) || 0;
-      const forwarded = !(r.forwarded === false || r.fwd === 0);
-      const route = r.route && r.route.enrichStatus === "ok" ? r.route : null;
-      const ttftRaw = route ? Number(route.ttftMs) : NaN;
-      return {
-        t,
-        ms: Math.max(0, Math.round(Number(r.ms) || 0)),
-        status,
-        ok: status >= 200 && status < 400,
-        forwarded,
-        ttftMs: Number.isFinite(ttftRaw) && ttftRaw > 0 ? Math.round(ttftRaw) : null,
-      };
-    })
+    .map(latencySampleFromRow)
     .filter(Boolean)
     .sort((a, b) => a.t - b.t);
   const requestLatency = {
@@ -1299,6 +2001,21 @@ export function buildPageSnapshot() {
       "300": summarizeRequestLatency(latencySamples.filter((s) => s.t >= now - 300_000)),
       "900": summarizeRequestLatency(latencySamples.filter((s) => s.t >= now - 900_000)),
     },
+  };
+  const aiState = loadAiReviewState();
+  const aiRunningRaw = aiState.running && Number(aiState.running.at) > 0
+    && (now - Number(aiState.running.at) <= AI_REVIEW_STALE_MS) ? aiState.running : null;
+  const aiReview = {
+    running: aiRunningRaw ? {
+      at: Number(aiRunningRaw.at),
+      startedAt: Number(aiRunningRaw.startedAt || aiRunningRaw.at),
+      windowSec: normalizeAiReviewWindow(aiRunningRaw.windowSec),
+      requestId: aiRunningRaw.requestId ? String(aiRunningRaw.requestId) : null,
+      stage: String(aiRunningRaw.stage || "collect"),
+      progress: aiRunningRaw.progress && typeof aiRunningRaw.progress === "object" ? aiRunningRaw.progress : {},
+    } : null,
+    last: aiState.last || null,
+    error: aiState.error || null,
   };
   const state = loadPageState();
   pruneSecrets(now);
@@ -1396,6 +2113,7 @@ export function buildPageSnapshot() {
       stats: summarizeNet(netSamples),
     },
     requestLatency,
+    aiReview,
     concurrency: getConcurrencyStatus(),
     pendingRequest,
     receipt: latest,
