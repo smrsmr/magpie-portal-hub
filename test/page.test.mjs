@@ -221,6 +221,43 @@ test("summarizeNet computes current, average, peak, jitter and success rate", ()
   assert.equal(stats.ok, 2);
 });
 
+test("summarizeRequestLatency computes success-request e2e percentiles, TTFT and success rate", () => {
+  const stats = page.summarizeRequestLatency([
+    { t: 1000, ms: 1000, status: 200, ok: true, forwarded: true, ttftMs: 400 },
+    { t: 2000, ms: 3000, status: 200, ok: true, forwarded: true, ttftMs: 1200 },
+    { t: 3000, ms: 500, status: 429, ok: false, forwarded: true, ttftMs: null },
+    { t: 4000, ms: 0, status: 401, ok: false, forwarded: false, ttftMs: null },
+    { t: 5000, ms: 9000, status: 499, ok: false, forwarded: true, ttftMs: null },
+  ]);
+  assert.equal(stats.total, 5);
+  assert.equal(stats.ok, 2);
+  assert.equal(stats.canceled, 1);
+  assert.equal(stats.completed, 4);
+  assert.equal(stats.errors, 2);
+  assert.equal(stats.successRate, 50);
+  assert.equal(stats.avgMs, 2000);
+  assert.equal(stats.p50, 1000);
+  assert.equal(stats.p95, 3000);
+  assert.equal(stats.ttftAvgMs, 800);
+  assert.equal(stats.ttftP50, 400);
+  assert.equal(stats.ttftP95, 1200);
+  assert.equal(stats.ttftCount, 2);
+  assert.equal(stats.lastAt, 5000);
+});
+
+test("summarizeRequestLatency returns honest empty metrics when idle", () => {
+  const empty = page.summarizeRequestLatency([]);
+  assert.equal(empty.total, 0);
+  assert.equal(empty.completed, 0);
+  assert.equal(empty.successRate, null);
+  assert.equal(empty.avgMs, null);
+  assert.equal(empty.p50, null);
+  assert.equal(empty.p95, null);
+  assert.equal(empty.ttftAvgMs, null);
+  assert.equal(empty.ttftCount, 0);
+  assert.equal(empty.lastAt, null);
+});
+
 test("net probe samples health endpoint, persists samples and pauses when service stopped", async () => {
   const server = createServer((req, res) => {
     if (req.url === "/portal-hub/health") {
@@ -787,6 +824,17 @@ test("signal-river.js parses theme colors and integrates with page snapshot/logs
   writeFileSync(reqFile, rows.map((r) => JSON.stringify(r)).join("\n") + "\n", "utf8");
   const snap = page.buildPageSnapshot();
   assert.equal(snap.requests.length, 2);
+  assert.ok(snap.requestLatency && Array.isArray(snap.requestLatency.samples));
+  assert.equal(snap.requestLatency.samples.length, 2);
+  assert.ok(snap.requestLatency.samples.some((s) => s.ok === true && s.status === 200));
+  assert.ok(snap.requestLatency.samples.some((s) => s.ok === false && s.status === 429));
+  assert.ok(snap.requestLatency.samples.every((s) => s.ttftMs === null));
+  assert.equal(snap.requestLatency.windows["60"].total, 2);
+  assert.equal(snap.requestLatency.windows["60"].ok, 1);
+  assert.equal(snap.requestLatency.windows["60"].successRate, 50);
+  assert.equal(snap.requestLatency.windows["60"].avgMs, 210);
+  const latencyText = JSON.stringify(snap.requestLatency.samples);
+  assert.ok(!latencyText.includes("手机") && !latencyText.includes("keyId") && !latencyText.includes("127.0.0.1"), "latency samples must stay redacted");
   const riverModel = SR.buildRiverModel(snap, "logs");
   assert.equal(riverModel.bundles.length, 2);
 
@@ -795,6 +843,9 @@ test("signal-river.js parses theme colors and integrates with page snapshot/logs
   await page.scheduleSnapshot(true);
   const cleared = page.buildPageSnapshot();
   assert.equal(cleared.requests.length, 0);
+  assert.equal(cleared.requestLatency.samples.length, 0);
+  assert.equal(cleared.requestLatency.windows["60"].total, 0);
+  assert.equal(cleared.requestLatency.windows["60"].successRate, null);
   const emptyRiver = SR.buildRiverModel(cleared, "logs");
   assert.equal(emptyRiver.bundles.length, 0);
 });
@@ -818,6 +869,12 @@ test("page/index.html and app.js integrate signal-river on board and logs", () =
   assert.match(appSrc, /renderHeroMetrics/);
   assert.match(appSrc, /successAvgMs/);
   assert.match(appSrc, /primaryCallUrl/);
+  assert.match(appSrc, /真实请求耗时/);
+  assert.match(appSrc, /隧道链路探测/);
+  assert.match(appSrc, /requestLatency/);
+  assert.match(appSrc, /netMode/);
+  assert.match(appSrc, /无请求（空闲）/);
+  assert.ok(!appSrc.includes("隧道网络 · 实时波动"), "legacy probe title should be renamed to 隧道链路探测");
   assert.match(html, /id="ph-hero-metrics"/);
   const css = readFileSync(new URL("../page/style.css", import.meta.url), "utf8");
   assert.match(css, /\.river-plate\b/);

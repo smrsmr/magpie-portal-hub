@@ -47,6 +47,9 @@ const NET_STATE = process.env.PORTAL_HUB_NET_STATE || join(MAGPIE_CACHE, "portal
 const NET_PROBE_MS = Math.max(1000, Number(process.env.PORTAL_HUB_NET_PROBE_MS) || 5000);
 const NET_HISTORY_MAX = Math.max(10, Number(process.env.PORTAL_HUB_NET_MAX) || 180);
 const NET_PROBE_TIMEOUT = 5000;
+const REQ_LATENCY_WINDOW_MS = 15 * 60_000;
+const REQ_LATENCY_BUFFER_MS = 60_000;
+const REQ_LATENCY_MAX_SAMPLES = 800;
 
 export const PAGE_REQUEST_MAX_AGE = 10 * 60_000;
 const SECRET_TTL = Number(process.env.PORTAL_HUB_PAGE_SECRET_TTL || 60_000);
@@ -225,6 +228,49 @@ export function summarizeNet(samples) {
   }
   const success = list.length ? Math.round((okList.length / list.length) * 1000) / 10 : 100;
   return { current, avg, peak, jitter, success, samples: list.length, ok: okList.length };
+}
+
+// 真实请求耗时统计（基于非噪声请求日志）：
+//   · 端到端均值 / P50 / P95 只统计成功（2xx/3xx）且已转发的请求，排除 499 取消与本地拦截；
+//   · 成功率 = 成功数 / 已完成数（排除 499 取消，保留本地拦截与上游错误作为失败）；
+//   · TTFT 只统计已匹配网关路由台账且 ttftMs > 0 的成功请求。
+export function summarizeRequestLatency(samples) {
+  const list = Array.isArray(samples)
+    ? samples.filter((s) => s && Number.isFinite(Number(s.t)) && Number.isFinite(Number(s.ms)))
+    : [];
+  const total = list.length;
+  const okList = list.filter((s) => s.ok === true);
+  const canceled = list.filter((s) => Number(s.status) === 499).length;
+  const completed = Math.max(0, total - canceled);
+  const errors = Math.max(0, completed - okList.length);
+  const latencies = [];
+  const ttfts = [];
+  for (const s of okList) {
+    if (s.forwarded === false) continue;
+    latencies.push(Math.max(0, Math.round(Number(s.ms) || 0)));
+    const ttft = Number(s.ttftMs);
+    if (s.ttftMs != null && Number.isFinite(ttft) && ttft > 0) ttfts.push(Math.round(ttft));
+  }
+  const sorted = latencies.slice().sort((a, b) => a - b);
+  const pct = (arr, p) => arr.length ? arr[Math.min(arr.length - 1, Math.max(0, Math.ceil(p * arr.length) - 1))] : null;
+  const sortedTtft = ttfts.slice().sort((a, b) => a - b);
+  const lastAt = list.reduce((max, s) => Math.max(max, Number(s.t) || 0), 0) || null;
+  return {
+    total,
+    ok: okList.length,
+    completed,
+    errors,
+    canceled,
+    successRate: completed > 0 ? Math.round((okList.length / completed) * 1000) / 10 : null,
+    avgMs: latencies.length ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length) : null,
+    p50: pct(sorted, 0.5),
+    p95: pct(sorted, 0.95),
+    ttftAvgMs: ttfts.length ? Math.round(ttfts.reduce((a, b) => a + b, 0) / ttfts.length) : null,
+    ttftP50: pct(sortedTtft, 0.5),
+    ttftP95: pct(sortedTtft, 0.95),
+    ttftCount: ttfts.length,
+    lastAt,
+  };
 }
 
 function probeHealth(baseUrl) {
@@ -1209,11 +1255,51 @@ export function buildPageSnapshot() {
   const keys = listKeys();
   const aggRows = recentCalls(2000, 2 * 1024 * 1024);
   const noiseCount = aggRows.filter(isNoiseCall).length;
-  const requests = overlayRoutes(aggRows.filter((r) => !isNoiseCall(r)).slice(0, 100), now);
+  const nonNoiseRows = aggRows.filter((r) => !isNoiseCall(r));
+  const requests = overlayRoutes(nonNoiseRows.slice(0, 100), now);
   const rejected = requests.filter((r) => { const st = r.status || 0; return st >= 400 && st !== 499; }).length;
   const canceled = requests.filter((r) => (r.status || 0) === 499).length;
   const totalMs = requests.reduce((a, r) => a + (r.ms || 0), 0);
   const aggregate = summarizeCalls(aggRows, { now });
+  // 真实请求耗时序列：仅保留非噪声请求的脱敏计时样本（不含密钥 / IP / UA / 模型名），
+  // 最多取最近 800 条，按完成时间升序供 60s / 5m / 15m 视图与图表使用。
+  const latencyCutoff = now - (REQ_LATENCY_WINDOW_MS + REQ_LATENCY_BUFFER_MS);
+  const latencyRows = [];
+  for (const r of nonNoiseRows) {
+    const tMs = Date.parse(r?.t || "");
+    if (!Number.isFinite(tMs) || tMs < latencyCutoff || tMs > now + 5000) continue;
+    latencyRows.push(r);
+    if (latencyRows.length >= REQ_LATENCY_MAX_SAMPLES) break;
+  }
+  const latencySamples = overlayRoutes(latencyRows, now)
+    .map((r) => {
+      const t = Date.parse(r?.t || "");
+      if (!Number.isFinite(t)) return null;
+      const status = Number(r.status) || 0;
+      const forwarded = !(r.forwarded === false || r.fwd === 0);
+      const route = r.route && r.route.enrichStatus === "ok" ? r.route : null;
+      const ttftRaw = route ? Number(route.ttftMs) : NaN;
+      return {
+        t,
+        ms: Math.max(0, Math.round(Number(r.ms) || 0)),
+        status,
+        ok: status >= 200 && status < 400,
+        forwarded,
+        ttftMs: Number.isFinite(ttftRaw) && ttftRaw > 0 ? Math.round(ttftRaw) : null,
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.t - b.t);
+  const requestLatency = {
+    windowMs: REQ_LATENCY_WINDOW_MS,
+    maxSamples: REQ_LATENCY_MAX_SAMPLES,
+    samples: latencySamples,
+    windows: {
+      "60": summarizeRequestLatency(latencySamples.filter((s) => s.t >= now - 60_000)),
+      "300": summarizeRequestLatency(latencySamples.filter((s) => s.t >= now - 300_000)),
+      "900": summarizeRequestLatency(latencySamples.filter((s) => s.t >= now - 900_000)),
+    },
+  };
   const state = loadPageState();
   pruneSecrets(now);
 
@@ -1309,6 +1395,7 @@ export function buildPageSnapshot() {
       paused: cfg.serviceDesired === "stopped",
       stats: summarizeNet(netSamples),
     },
+    requestLatency,
     concurrency: getConcurrencyStatus(),
     pendingRequest,
     receipt: latest,

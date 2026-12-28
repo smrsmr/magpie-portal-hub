@@ -158,6 +158,7 @@
     secretCopied: false,
     renderNeeded: false,
     netRange: 60,
+    netMode: "requests",
     riverDetailsOpen: { board: true, logs: true },
     riverFilter: { board: "all", logs: "all" },
     river: null,
@@ -1829,11 +1830,40 @@
     return sec === 300 ? "5 分钟窗口" : sec === 900 ? "15 分钟窗口" : "60 秒窗口";
   }
 
+  function makeNetChartSvg(ariaLabel) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("id", "ph-net-chart");
+    svg.setAttribute("class", "net-chart");
+    svg.setAttribute("viewBox", "0 0 900 214");
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", ariaLabel);
+    svg.innerHTML = '<defs><linearGradient id="netFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" class="stop-a"/><stop offset="100%" class="stop-b"/></linearGradient></defs>' +
+      '<g id="ph-net-grid"></g>' +
+      '<path id="ph-net-area" class="net-area" fill="url(#netFill)"></path>' +
+      '<path id="ph-net-avg" class="net-avg"></path>' +
+      '<path id="ph-net-line" class="net-line"></path>' +
+      '<g id="ph-net-fails"></g>' +
+      '<line id="ph-net-cursor" class="net-cursor" x1="0" x2="0" y1="0" y2="0" style="opacity:0"></line>' +
+      '<circle id="ph-net-dot-halo" class="net-dot-halo" cx="0" cy="0" r="9"></circle>' +
+      '<circle id="ph-net-dot" class="net-dot" cx="0" cy="0" r="4.5"></circle>';
+    return svg;
+  }
+
   function buildNetCard(s) {
+    const mode = state.netMode === "tunnel" ? "tunnel" : "requests";
+    const isTunnel = mode === "tunnel";
+    const nowMs = Number(s.generated) || Date.now();
+    const rangeMs = state.netRange * 1000;
     const net = s.net || {};
-    const all = Array.isArray(net.samples) ? net.samples : [];
-    const cutoff = Date.now() - state.netRange * 1000;
-    const list = all.filter((x) => x && Number(x.t) >= cutoff);
+    const rl = s.requestLatency || {};
+    const allTunnel = Array.isArray(net.samples) ? net.samples : [];
+    const tunnelList = allTunnel.filter((x) => x && Number(x.t) >= Date.now() - rangeMs);
+    const allReq = Array.isArray(rl.samples) ? rl.samples : [];
+    const reqList = allReq
+      .filter((x) => x && Number(x.t) >= nowMs - rangeMs && Number(x.t) <= nowMs + 1000)
+      .slice()
+      .sort((a, b) => Number(a.t) - Number(b.t));
     const intervalSec = Math.max(1, Math.round(Number(net.intervalMs || 5000) / 1000));
     const paused = !!net.paused || !!(s.config && s.config.serviceDesired === "stopped");
     const src = net.source || (s.tunnel && s.tunnel.url) || "";
@@ -1844,10 +1874,31 @@
     const head = el("div", "card-head");
     const headLeft = el("div");
     const title = el("h2", "card-title");
-    append(title, icon("activity"), " 隧道网络 · 实时波动");
-    append(headLeft, title, el("p", "card-sub", "每 " + intervalSec + " 秒采样 · " + rangeLabel(state.netRange) + (srcHost ? " · " + srcHost : "")));
+    append(title, icon(isTunnel ? "wifi" : "activity"), isTunnel ? " 隧道链路探测" : " 真实请求耗时");
+    const subText = isTunnel
+      ? "每 " + intervalSec + " 秒健康探测 · " + rangeLabel(state.netRange) + (srcHost ? " · " + srcHost : "")
+      : "基于最近请求日志 · " + rangeLabel(state.netRange) + " · 排除扫描噪声";
+    append(headLeft, title, el("p", "card-sub", subText));
     const headRight = el("div", "net-head-right");
-    const livePill = paused ? pill("已暂停", "") : (list.length ? pill("实时", "ok", "pulse") : pill("等待采样", ""));
+
+    const modeSeg = el("div", "seg-mini net-mode-seg");
+    modeSeg.setAttribute("role", "group");
+    modeSeg.setAttribute("aria-label", "延迟视图切换");
+    for (const [key, label] of [["requests", "真实请求耗时"], ["tunnel", "隧道链路探测"]]) {
+      const b = el("button", "seg-chip" + (mode === key ? " on" : ""), label);
+      b.type = "button";
+      b.setAttribute("aria-pressed", mode === key ? "true" : "false");
+      b.addEventListener("click", () => { state.netMode = key; render(); });
+      modeSeg.append(b);
+    }
+
+    let livePill;
+    if (isTunnel) {
+      livePill = paused ? pill("已暂停", "") : (tunnelList.length ? pill("实时", "ok", "pulse") : pill("等待采样", ""));
+    } else {
+      livePill = reqList.length ? pill("实时", "ok", "pulse") : pill("空闲", "");
+    }
+
     const seg = el("div", "seg-mini");
     seg.setAttribute("role", "group");
     seg.setAttribute("aria-label", "图表时间范围");
@@ -1857,139 +1908,243 @@
       b.addEventListener("click", () => { state.netRange = r; render(); });
       seg.append(b);
     }
-    headRight.append(livePill, seg);
+    headRight.append(modeSeg, livePill, seg);
     head.append(headLeft, headRight);
     card.append(head);
 
-    if (!list.length) {
-      card.append(el("div", "net-empty", paused ? "隧道服务已停止，等待重新启动后继续采样。" : (all.length ? "当前时间范围内暂无采样数据。" : "暂无网络采样数据，等待隧道探测…")));
-      return card;
-    }
-
-    const stats = summarizeSeries(list);
-    const last = list[list.length - 1];
-    const prev = list.length > 1 ? list[list.length - 2] : null;
-    const delta = prev ? Math.round((Number(last.ms) || 0) - (Number(prev.ms) || 0)) : null;
-
-    const summary = el("div", "net-summary");
-    const nowBox = el("div", "net-now");
-    nowBox.append(el("span", "net-now-label", "当前延迟"));
-    const nowVal = el("b");
-    append(nowVal, (stats.current != null ? stats.current.toLocaleString() : "—"), el("small", null, "ms"));
-    const deltaEl = el("span", "pill " + (last.ok ? (delta != null && delta > 120 ? "warn" : "ok") : "danger"));
-    deltaEl.textContent = !last.ok ? "探测失败" : delta == null ? "—" : (delta >= 0 ? "+" : "") + delta + " ms";
-    nowBox.append(nowVal, deltaEl);
-
-    const metrics = el("div", "net-metrics");
-    const addMetric = (label, val) => {
-      const d = el("div");
-      append(d, el("span", null, label), el("b", null, val));
-      metrics.append(d);
-    };
-    addMetric("平均", stats.avg != null ? stats.avg.toLocaleString() + " ms" : "—");
-    addMetric("峰值", stats.peak != null ? stats.peak.toLocaleString() + " ms" : "—");
-    addMetric("抖动", stats.jitter + " ms");
-    addMetric("成功率", stats.success + "%");
-
-    const legend = el("div", "net-legend");
-    legend.append(
-      el("span", "lg"), el("span", "net-updated", "最近采样 " + agoText(last.t))
-    );
-    legend.firstChild.append(el("i"), "延迟 ms");
-    const lg2 = el("span", "lg blue");
-    lg2.append(el("i"), "移动平均");
-    legend.insertBefore(lg2, legend.children[1]);
-
-    summary.append(nowBox, metrics, legend);
-    card.append(summary);
-
-    const wrap = el("div", "net-chart-wrap");
-    if (paused) wrap.style.opacity = ".55";
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("id", "ph-net-chart");
-    svg.setAttribute("class", "net-chart");
-    svg.setAttribute("viewBox", "0 0 900 214");
-    svg.setAttribute("preserveAspectRatio", "none");
-    svg.setAttribute("role", "img");
-    svg.setAttribute("aria-label", "隧道网络延迟实时波动图");
-    svg.innerHTML = '<defs><linearGradient id="netFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" class="stop-a"/><stop offset="100%" class="stop-b"/></linearGradient></defs>' +
-      '<g id="ph-net-grid"></g>' +
-      '<path id="ph-net-area" class="net-area" fill="url(#netFill)"></path>' +
-      '<path id="ph-net-avg" class="net-avg"></path>' +
-      '<path id="ph-net-line" class="net-line"></path>' +
-      '<g id="ph-net-fails"></g>' +
-      '<line id="ph-net-cursor" class="net-cursor" x1="0" x2="0" y1="0" y2="0" style="opacity:0"></line>' +
-      '<circle id="ph-net-dot-halo" class="net-dot-halo" cx="0" cy="0" r="9"></circle>' +
-      '<circle id="ph-net-dot" class="net-dot" cx="0" cy="0" r="4.5"></circle>';
-    wrap.append(svg);
-    const axis = el("div", "net-axis-x");
     const axisLabels = state.netRange === 300
       ? ["5 分钟前", "2.5 分钟前", "现在"]
       : state.netRange === 900
         ? ["15 分钟前", "7.5 分钟前", "现在"]
         : ["60 秒前", "30 秒前", "现在"];
-    axis.append(el("span", null, axisLabels[0]), el("span", null, axisLabels[1]), el("span", null, axisLabels[2]));
-    const tip = el("div", "net-tooltip");
-    tip.hidden = true;
-    wrap.append(axis, tip);
-    card.append(wrap);
+    const appendChartShell = (ariaLabel) => {
+      const wrap = el("div", "net-chart-wrap");
+      const svg = makeNetChartSvg(ariaLabel);
+      wrap.append(svg);
+      const axis = el("div", "net-axis-x");
+      axis.append(el("span", null, axisLabels[0]), el("span", null, axisLabels[1]), el("span", null, axisLabels[2]));
+      const tip = el("div", "net-tooltip");
+      tip.hidden = true;
+      wrap.append(axis, tip);
+      return wrap;
+    };
 
-    card._netData = { list, stats, paused, intervalMs: Number(net.intervalMs || 5000) };
+    if (isTunnel) {
+      if (!tunnelList.length) {
+        card.append(el("div", "net-empty", paused ? "隧道服务已停止，等待重新启动后继续采样。" : (allTunnel.length ? "当前时间范围内暂无采样数据。" : "暂无链路探测数据，等待隧道探测…")));
+        return card;
+      }
+      const stats = summarizeSeries(tunnelList);
+      const last = tunnelList[tunnelList.length - 1];
+      const prev = tunnelList.length > 1 ? tunnelList[tunnelList.length - 2] : null;
+      const delta = prev ? Math.round((Number(last.ms) || 0) - (Number(prev.ms) || 0)) : null;
+
+      const summary = el("div", "net-summary");
+      const nowBox = el("div", "net-now");
+      nowBox.append(el("span", "net-now-label", "当前延迟"));
+      const nowVal = el("b");
+      append(nowVal, (stats.current != null ? stats.current.toLocaleString() : "—"), el("small", null, "ms"));
+      const deltaEl = el("span", "pill " + (last.ok ? (delta != null && delta > 120 ? "warn" : "ok") : "danger"));
+      deltaEl.textContent = !last.ok ? "探测失败" : delta == null ? "—" : (delta >= 0 ? "+" : "") + delta + " ms";
+      nowBox.append(nowVal, deltaEl);
+
+      const metrics = el("div", "net-metrics");
+      const addMetric = (label, val) => {
+        const d = el("div");
+        append(d, el("span", null, label), el("b", null, val));
+        metrics.append(d);
+      };
+      addMetric("平均", stats.avg != null ? stats.avg.toLocaleString() + " ms" : "—");
+      addMetric("峰值", stats.peak != null ? stats.peak.toLocaleString() + " ms" : "—");
+      addMetric("抖动", stats.jitter + " ms");
+      addMetric("成功率", stats.success + "%");
+
+      const legend = el("div", "net-legend");
+      legend.append(
+        el("span", "lg"), el("span", "net-updated", "最近采样 " + agoText(last.t))
+      );
+      legend.firstChild.append(el("i"), "延迟 ms");
+      const lg2 = el("span", "lg blue");
+      lg2.append(el("i"), "移动平均");
+      legend.insertBefore(lg2, legend.children[1]);
+
+      summary.append(nowBox, metrics, legend);
+      card.append(summary);
+      const wrap = appendChartShell("隧道链路探测延迟实时波动图");
+      if (paused) wrap.style.opacity = ".55";
+      card.append(wrap);
+      card._netData = { mode: "tunnel", list: tunnelList, stats, paused, intervalMs: Number(net.intervalMs || 5000) };
+      return card;
+    }
+
+    // 真实请求耗时视图：空闲 / 无请求时如实显示无请求，不回退到健康探测数据
+    if (!reqList.length) {
+      const hint = allReq.length
+        ? "可切到更长窗口或「隧道链路探测」查看。"
+        : "可切换到「隧道链路探测」查看链路连通性。";
+      card.append(el("div", "net-empty", "当前 " + rangeLabel(state.netRange) + "内无请求（空闲）。" + hint));
+      return card;
+    }
+    const reqStats = (rl.windows && rl.windows[String(state.netRange)]) || null;
+    const stats = reqStats || {
+      total: reqList.length,
+      ok: reqList.filter((x) => x.ok).length,
+      completed: 0,
+      errors: 0,
+      canceled: 0,
+      successRate: null,
+      avgMs: null,
+      p50: null,
+      p95: null,
+      ttftAvgMs: null,
+      ttftCount: 0,
+      lastAt: reqList[reqList.length - 1].t,
+    };
+    const lastReq = reqList[reqList.length - 1];
+    const chartList = reqList.filter((x) => x.forwarded !== false && Number(x.status) !== 499);
+
+    const summary = el("div", "net-summary");
+    const nowBox = el("div", "net-now");
+    nowBox.append(el("span", "net-now-label", "平均端到端延迟"));
+    const avgParts = fmtMsParts(stats.avgMs);
+    const nowVal = el("b");
+    append(nowVal, avgParts.value, el("small", null, avgParts.unit));
+    const p50Pill = el("span", "pill " + (stats.p50 != null ? "blue" : ""), stats.p50 != null ? "P50 " + fmtMs(stats.p50) : "P50 —");
+    p50Pill.title = "仅统计成功且已转发的请求（2xx/3xx，排除 499 取消与本地拦截）";
+    nowBox.append(nowVal, p50Pill);
+
+    const metrics = el("div", "net-metrics");
+    const addMetric = (label, val, tipText) => {
+      const d = el("div");
+      if (tipText) d.title = tipText;
+      append(d, el("span", null, label), el("b", null, val));
+      metrics.append(d);
+    };
+    addMetric("P95", stats.p95 != null ? fmtMs(stats.p95) : "—", "成功且已转发请求的 P95 端到端延迟");
+    addMetric("TTFT", stats.ttftAvgMs != null ? fmtMs(stats.ttftAvgMs) : "—", stats.ttftCount ? "成功请求首字延迟均值（已匹配网关路由台账 " + stats.ttftCount + " 条）" : "当前窗口内尚无已匹配网关路由台账的 TTFT 样本");
+    addMetric("成功率", stats.successRate != null ? stats.successRate + "%" : "—", "成功（2xx/3xx）/ 已完成（排除 499 取消与扫描噪声）");
+    addMetric("请求", String(stats.total != null ? stats.total : reqList.length), "窗口内非噪声请求总数（含本地拒绝；不含扫描噪声）");
+
+    const legend = el("div", "net-legend");
+    const lg1 = el("span", "lg");
+    lg1.append(el("i"), "端到端延迟");
+    const lg2 = el("span", "lg blue");
+    lg2.append(el("i"), "TTFT");
+    legend.append(lg1, lg2, el("span", "net-updated", "最近请求 " + agoText(lastReq.t)));
+
+    summary.append(nowBox, metrics, legend);
+    card.append(summary);
+
+    if (!chartList.length) {
+      card.append(el("div", "net-empty", "当前时间范围内无已转发的请求耗时样本（仅有被拦截或取消的请求）。"));
+      return card;
+    }
+    const wrap = appendChartShell("真实请求端到端延迟与 TTFT 走势图");
+    card.append(wrap);
+    card._netData = { mode: "requests", list: chartList, stats, nowMs, rangeMs };
     return card;
   }
 
   function drawNetChart(card) {
     const data = card && card._netData;
     if (!data) return;
-    const { list } = data;
+    const mode = data.mode === "requests" ? "requests" : "tunnel";
+    const list = data.list;
     const svg = card.querySelector("#ph-net-chart");
-    if (!svg || !list.length) return;
+    if (!svg || !Array.isArray(list) || !list.length) return;
     const rect = svg.getBoundingClientRect();
     const W = Math.max(320, Math.round(rect.width || 900));
     const H = Math.max(160, Math.round(rect.height || 214));
     svg.setAttribute("viewBox", "0 0 " + W + " " + H);
-    const L = 44, R = 12, T = 14, B = 18;
-    const maxVal = Math.max(...list.map((x) => Number(x.ms) || 0));
-    const tickStep = maxVal > 2400 ? 1000 : maxVal > 1000 ? 500 : 250;
-    const yMax = Math.max(tickStep, Math.ceil((Math.max(maxVal, 200) * 1.14) / tickStep) * tickStep);
+    const L = 46, R = 12, T = 14, B = 18;
     const plotW = Math.max(1, W - L - R);
     const plotH = Math.max(1, H - T - B);
-    const coords = list.map((sample, i) => ({
-      x: L + (list.length === 1 ? plotW / 2 : (i / (list.length - 1)) * plotW),
-      y: T + (1 - Math.min(Number(sample.ms) || 0, yMax) / yMax) * plotH,
-      ms: Math.round(Number(sample.ms) || 0),
-      t: sample.t,
-      ok: sample.ok !== false,
-    }));
+
+    let maxVal = 0;
+    for (const x of list) {
+      maxVal = Math.max(maxVal, Number(x.ms) || 0);
+      if (mode === "requests" && x.ttftMs != null) maxVal = Math.max(maxVal, Number(x.ttftMs) || 0);
+    }
+    let tickStep, yMax, axisText;
+    if (mode === "requests") {
+      const targetMax = Math.max(1000, maxVal * 1.12);
+      const steps = [100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 15000, 30000, 60000, 120000, 300000, 600000, 1800000];
+      const ideal = targetMax / 4;
+      tickStep = steps.find((v) => v >= ideal) || Math.ceil(ideal / 600000) * 600000;
+      yMax = Math.max(tickStep, Math.ceil(targetMax / tickStep) * tickStep);
+      axisText = (v) => v >= 1000 ? (v / 1000).toFixed(v % 1000 === 0 ? 0 : 1) + "s" : v + "ms";
+    } else {
+      tickStep = maxVal > 2400 ? 1000 : maxVal > 1000 ? 500 : 250;
+      yMax = Math.max(tickStep, Math.ceil((Math.max(maxVal, 200) * 1.14) / tickStep) * tickStep);
+      axisText = (v) => String(v);
+    }
+    const yOf = (v) => T + (1 - Math.min(Math.max(0, Number(v) || 0), yMax) / yMax) * plotH;
+    const polyPath = (pts) => pts.length > 1
+      ? pts.map((p, i) => (i ? "L " : "M ") + p.x.toFixed(1) + " " + p.y.toFixed(1)).join(" ")
+      : "";
+
+    let coords;
+    if (mode === "requests") {
+      const t0 = Number(data.nowMs) - Number(data.rangeMs);
+      const span = Math.max(1, Number(data.rangeMs));
+      coords = list.map((sample) => {
+        const t = Number(sample.t);
+        const ratio = Math.max(0, Math.min(1, (t - t0) / span));
+        return {
+          x: L + ratio * plotW,
+          y: yOf(sample.ms),
+          ms: Math.round(Number(sample.ms) || 0),
+          t,
+          ok: sample.ok !== false,
+          status: Number(sample.status) || 0,
+          ttftMs: sample.ttftMs != null && Number(sample.ttftMs) > 0 ? Math.round(Number(sample.ttftMs)) : null,
+        };
+      });
+    } else {
+      coords = list.map((sample, i) => ({
+        x: L + (list.length === 1 ? plotW / 2 : (i / (list.length - 1)) * plotW),
+        y: yOf(sample.ms),
+        ms: Math.round(Number(sample.ms) || 0),
+        t: sample.t,
+        ok: sample.ok !== false,
+      }));
+    }
 
     let grid = "";
-    for (let v = 0; v <= yMax; v += tickStep) {
-      const y = T + (1 - v / yMax) * plotH;
+    for (let v = 0; v <= yMax + 1e-6; v += tickStep) {
+      const y = yOf(v);
       grid += '<line class="net-grid-line" x1="' + L + '" y1="' + y.toFixed(1) + '" x2="' + (W - R) + '" y2="' + y.toFixed(1) + '"/>';
-      grid += '<text class="net-grid-label" x="' + (L - 8) + '" y="' + (y + 3.5).toFixed(1) + '" text-anchor="end">' + v + '</text>';
+      grid += '<text class="net-grid-label" x="' + (L - 8) + '" y="' + (y + 3.5).toFixed(1) + '" text-anchor="end">' + axisText(v) + '</text>';
     }
     const gridEl = svg.querySelector("#ph-net-grid");
     if (gridEl) gridEl.innerHTML = grid;
 
-    const lineD = smoothPath(coords);
+    const lineD = mode === "requests" ? polyPath(coords) : smoothPath(coords);
     const lineEl = svg.querySelector("#ph-net-line");
     if (lineEl) lineEl.setAttribute("d", lineD);
     const areaEl = svg.querySelector("#ph-net-area");
     if (areaEl) {
-      areaEl.setAttribute("d", lineD +
-        " L " + coords[coords.length - 1].x.toFixed(1) + " " + (H - B) +
-        " L " + coords[0].x.toFixed(1) + " " + (H - B) + " Z");
+      areaEl.setAttribute("d", lineD
+        ? lineD + " L " + coords[coords.length - 1].x.toFixed(1) + " " + (H - B) + " L " + coords[0].x.toFixed(1) + " " + (H - B) + " Z"
+        : "");
     }
 
-    const avgCoords = coords.map((p, i) => {
-      const from = Math.max(0, i - 7);
-      const slice = list.slice(from, i + 1).filter((x) => x && x.ok !== false);
-      const src = slice.length ? slice : [list[i]];
-      const ms = Math.round(src.reduce((a, x) => a + (Number(x.ms) || 0), 0) / src.length);
-      return { x: p.x, y: T + (1 - Math.min(ms, yMax) / yMax) * plotH, ms };
-    });
+    let avgCoords;
+    if (mode === "requests") {
+      avgCoords = coords
+        .filter((p) => p.ttftMs != null)
+        .map((p) => ({ x: p.x, y: yOf(p.ttftMs), ms: p.ttftMs, t: p.t }));
+    } else {
+      avgCoords = coords.map((p, i) => {
+        const from = Math.max(0, i - 7);
+        const slice = list.slice(from, i + 1).filter((x) => x && x.ok !== false);
+        const src = slice.length ? slice : [list[i]];
+        const ms = Math.round(src.reduce((a, x) => a + (Number(x.ms) || 0), 0) / src.length);
+        return { x: p.x, y: yOf(ms), ms };
+      });
+    }
     const avgEl = svg.querySelector("#ph-net-avg");
-    if (avgEl) avgEl.setAttribute("d", smoothPath(avgCoords));
+    if (avgEl) avgEl.setAttribute("d", mode === "requests" ? polyPath(avgCoords) : smoothPath(avgCoords));
 
     const failsEl = svg.querySelector("#ph-net-fails");
     if (failsEl) {
@@ -2009,14 +2164,23 @@
       if (dot) { dot.setAttribute("cx", p.x.toFixed(1)); dot.setAttribute("cy", p.y.toFixed(1)); }
     }
 
-    function showTip(p, avgMs, idx) {
+    function showTip(p, avgMs) {
       if (!cursor || !tip || !wrap) return;
       cursor.setAttribute("x1", p.x.toFixed(1)); cursor.setAttribute("x2", p.x.toFixed(1));
       cursor.setAttribute("y1", T); cursor.setAttribute("y2", H - B);
       cursor.style.opacity = "1";
       const ageSec = Math.max(0, Math.round((Date.now() - Number(p.t)) / 1000));
-      tip.innerHTML = "<b>" + p.ms.toLocaleString() + " ms</b> 延迟 · 均线 " + Math.round(avgMs).toLocaleString() + " ms" +
-        (p.ok ? "" : " · 探测失败") + " · " + (ageSec > 0 ? ageSec + " 秒前" : "刚刚");
+      const ageText = ageSec > 0 ? ageSec + " 秒前" : "刚刚";
+      if (mode === "requests") {
+        const bits = ["<b>" + fmtMs(p.ms) + "</b> 端到端"];
+        if (p.ttftMs != null) bits.push("TTFT " + fmtMs(p.ttftMs));
+        bits.push("状态 " + (p.status || "—") + (p.ok ? "" : " 失败"));
+        bits.push(ageText);
+        tip.innerHTML = bits.join(" · ");
+      } else {
+        tip.innerHTML = "<b>" + p.ms.toLocaleString() + " ms</b> 延迟 · 均线 " + Math.round(avgMs).toLocaleString() + " ms" +
+          (p.ok ? "" : " · 探测失败") + " · " + ageText;
+      }
       tip.hidden = false;
       const sr = svg.getBoundingClientRect();
       const wr = wrap.getBoundingClientRect();
@@ -2036,10 +2200,21 @@
     svg.addEventListener("mousemove", (e) => {
       const sr = svg.getBoundingClientRect();
       const x = ((e.clientX - sr.left) / Math.max(1, sr.width)) * W;
+      if (mode === "requests") {
+        let best = coords[0];
+        let bestDist = Infinity;
+        for (const p of coords) {
+          const d = Math.abs(p.x - x);
+          if (d < bestDist) { best = p; bestDist = d; }
+        }
+        setDot(best);
+        showTip(best);
+        return;
+      }
       const ratio = Math.max(0, Math.min(1, (x - L) / Math.max(1, W - L - R)));
       const idx = list.length === 1 ? 0 : Math.round(ratio * (list.length - 1));
       setDot(coords[idx]);
-      showTip(coords[idx], avgCoords[idx].ms, idx);
+      showTip(coords[idx], avgCoords[idx].ms);
     });
     svg.addEventListener("mouseleave", resetDot);
   }
