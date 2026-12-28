@@ -10,6 +10,7 @@
 - **反代与快照（`proxy.mjs` / `requests.mjs` / `page.mjs` / `panel.mjs`）**：本地拦截分支记录 `forwarded:false` 与拒绝原因 `error`；响应回调探测 `x-magpie-route`；`recordCall` 持久化 `forwarded` / `routeId`；`buildPageSnapshot()` 与面板 `/api/requests` 合并 `route` 字段并暴露 `stats.routeSync`；CSV 导出追加 `provider` / `targetModel` / `served` 列；`logs-clear` 同步清理路由缓存。
 - **页面交互（`page/app.js`）**：看板与日志新增路由筛选胶囊（全部 / 路由组 / 直连 / 重试切换 / 异常被拒）；明细行与日志卡改为展示 `入口模型 → 实际目标模型` 路由链与 `ep` / TTFT / tokens 信息；副标题汇总路由组命中与重试次数。
 - **测试**：新增 `test/route-ledger.test.mjs`（脱敏、1:1 匹配、本地拦截不误配、持久化幂等、失败降级），更新 `test/page.test.mjs` 覆盖四段布局与新命中语义；`npm test` 共 130 项全部通过；已用本机 Magpie 网关实测关联 12/12 条最近请求。
+- **公网扫描噪声折叠（`requests.mjs`）**：新增 `isScannerProbe()`，将未携带有效 `ph-` 密钥（401 / `keyId` 为空）且访问非 `/v1`、`/api` 业务路径的探测请求（如 `/.git/config`、`/.svn/*`、`/.hg/store/requires`、`/.env`、`/wp-*` 及随机路径）归入 `isNoiseCall()` 噪声；页面看板 / 日志与面板「折叠噪声」自动过滤，看板副标题同步显示 `已折叠噪声 N`；真实 `/v1/*` 401 与有效密钥的 401 仍保留可见。
 
 ## 3.5.3 — 2026-12-27
 

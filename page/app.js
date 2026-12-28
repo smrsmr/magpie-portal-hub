@@ -2717,6 +2717,7 @@
     const routeSync = stats.routeSync || s.routeSync || {};
     let boardSub = "最近 " + (boardRows.length || stats.recent || 0) + " 条 · 成功 " + boardSuccess + " · 平均 " + fmtMs(avgMs);
     if (rStats.group || rStats.retries) boardSub += " · 路由组命中 " + rStats.group + " · 重试 " + rStats.retries + " 次";
+    if (stats.noise) boardSub += " · 已折叠噪声 " + stats.noise;
     if (routeSync && routeSync.ok === false) boardSub += " · 网关路由同步暂不可用（仅入口视角）";
     else if (rStats.total > 0 && rStats.enriched === 0 && rStats.pending > 0) boardSub += " · 路由详情待补全";
     append(rHeadLeft, rTitle, el("p", "card-sub", boardSub));

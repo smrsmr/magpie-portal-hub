@@ -115,9 +115,26 @@ export function recentCalls(limit = 30, bytes = 128 * 1024) {
   return rows.slice(0, limit);
 }
 
-// 噪声请求：高频探测 / 无效路径（如 /api/hello）
+// 噪声请求：高频探测 / 无效路径（如 /api/hello） / 公网未鉴权扫描
+// 未携带有效 ph- 密钥（401 / keyId 为空）且访问非 /v1、/api 业务路径的探测（如 /.git/config、/.svn/*、/.hg/store/requires、/.env、/wp-*、随机路径）
+// 统一归为扫描噪声，不进入页面「最近请求」与日志展示，避免公网扫库刷屏。
+export function isScannerProbe(row) {
+  if (!row) return false;
+  const st = Number(row.status) || 0;
+  if (st !== 401) return false;
+  const invalidKey = !row.keyId || row.keyName === "(无效key)";
+  if (!invalidKey) return false;
+  const p = String(row.path || "").trim();
+  if (!p) return false;
+  if (p === "/v1" || p === "/v1/models" || p.startsWith("/v1/")) return false;
+  if (p.startsWith("/api/")) return false; // /api/* 401 由 isNoiseCall 既有规则处理（/api/hello 等）
+  if (p === "/portal-hub/health") return false;
+  return true;
+}
+
 export function isNoiseCall(row) {
   if (!row) return false;
+  if (isScannerProbe(row)) return true;
   const p = String(row.path || "");
   if (p === "/api/hello") return true;
   if ((Number(row.status) || 0) === 401 && p.startsWith("/api/") && p !== "/v1/models") return true;

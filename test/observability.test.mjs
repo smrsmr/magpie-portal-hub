@@ -120,6 +120,24 @@ test("filterCalls supports key/model/status/path and noise folding; toCsv escape
   assert.equal(requests.isNoiseCall(rows[2]), true);
   assert.equal(requests.isNoiseCall(rows[0]), false);
 
+  // 公网未鉴权扫描（无效密钥 + 非 /v1 路径）折叠为噪声，但真实 /v1 401 与有效密钥 401 不折叠
+  const scannerRows = [
+    { keyId: null, keyName: "(无效key)", status: 401, path: "/.hg/store/requires", ms: 0 },
+    { keyId: null, keyName: "(无效key)", status: 401, path: "/.git/config", ms: 1 },
+    { keyId: null, keyName: "(无效key)", status: 401, path: "/.svn/wc.db", ms: 1 },
+    { keyId: null, keyName: "(无效key)", status: 401, path: "/.env", ms: 0 },
+    { keyId: null, keyName: "(无效key)", status: 401, path: "/random/probe", ms: 0 },
+  ];
+  for (const r of scannerRows) {
+    assert.equal(requests.isScannerProbe(r), true, r.path + " should be scanner probe");
+    assert.equal(requests.isNoiseCall(r), true, r.path + " should fold as noise");
+  }
+  // /v1 业务路径的 401（密钥错误）需可见，不折叠；有效密钥但已停用/过期的 401 也不折叠
+  assert.equal(requests.isNoiseCall({ keyId: null, keyName: "(无效key)", status: 401, path: "/v1/responses" }), false);
+  assert.equal(requests.isNoiseCall({ keyId: "k1", keyName: "手机", status: 401, path: "/.git/config" }), false);
+  assert.equal(requests.isNoiseCall({ keyId: null, keyName: "(无效key)", status: 403, path: "/.git/config" }), false);
+  assert.equal(requests.filterCalls([{ ...scannerRows[0], t: "x" }, { t: "y", keyId: "k1", keyName: "手机", model: "p/a", status: 200, path: "/v1/responses" }], { hideNoise: true }).length, 1);
+
   const csv = requests.toCsv([{ t: "x", keyName: 'a,"b"', status: 200 }]);
   assert.match(csv, /"a,""b"""/);
 });
@@ -129,6 +147,8 @@ test("page snapshot folds noise and exposes aggregate stats", () => {
   const rows = [
     { t: now, keyId: "k1", keyName: "手机", model: "p/a", status: 200, ms: 50, in: 3, out: 4, path: "/v1/chat/completions" },
     { t: now, keyId: null, keyName: "(无效key)", model: "", status: 401, ms: 1, in: 0, out: 0, path: "/api/hello" },
+    { t: now, keyId: null, keyName: "(无效key)", model: "", status: 401, ms: 0, in: 0, out: 0, path: "/.hg/store/requires" },
+    { t: now, keyId: null, keyName: "(无效key)", model: "", status: 401, ms: 1, in: 0, out: 0, path: "/.git/config" },
   ];
   writeFileSync(
     join(tempHome, ".cache", "magpie", "portal-hub-requests.jsonl"),
@@ -137,8 +157,8 @@ test("page snapshot folds noise and exposes aggregate stats", () => {
   );
   const snap = page.buildPageSnapshot();
   assert.equal(snap.requests.length, 1);
-  assert.equal(snap.stats.noise, 1);
-  assert.equal(snap.stats.aggregate.total, 2);
+  assert.equal(snap.stats.noise, 3);
+  assert.equal(snap.stats.aggregate.total, 4);
   assert.equal(snap.stats.aggregate.inTokens, 3);
   assert.equal(snap.stats.aggregate.outTokens, 4);
   assert.ok(snap.cfUpdate && typeof snap.cfUpdate === "object");
