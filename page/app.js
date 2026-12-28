@@ -2642,23 +2642,29 @@
     const edgeVal = running
       ? "已连接 " + (svc.connections != null ? svc.connections : "—") + "/4"
       : (edgeStopped ? "已停止 0/4" : serviceStateLabel(svc));
-    const edgeSub = cfg.tunnelMode === "gradio" ? "Gradio 隧道" : "cloudflared";
+    const edgeSub = (cfg.tunnelMode === "gradio" ? "Gradio 隧道" : "cloudflared " + (cfUp.current || svc.connectorVersion || "—")) + " · 协议 " + protocol;
     const edgeTip = "协议 " + protocol + " · cloudflared " + (cfUp.current || svc.connectorVersion || "—");
 
     const proxyState = proxy.retrying ? "warn" : (proxy.running ? "ok" : "bad");
     const proxyVal = proxy.retrying ? "重试中" : (proxy.running ? "运行中" : "已停止");
-    const proxySub = proxy.retrying ? "重试第 " + (proxy.attempt || 0) + " 次" : "并发 " + activeConc + " · 峰值 " + peakConc;
+    const proxySub = proxy.retrying
+      ? "端口占用 · 重试第 " + (proxy.attempt || 0) + " 次 · 监听 :" + (proxy.port || 3486)
+      : "并发 " + activeConc + " · 峰值 " + peakConc + " · 监听 :" + (proxy.port || 3486);
     const proxyTip = "监听 127.0.0.1:" + (proxy.port || 3486) + (proxy.error ? " · " + proxy.error : " · 无重试");
 
     const policyNodeState = (keyExpired || staleModels) ? "warn" : "ok";
     const policyNodeVal = (keyExpired || staleModels) ? "需关注" : "已放行";
     const policyNodeSub = (keyExpired || staleModels)
-      ? (keyExpired ? keyExpired + " 过期" : "") + (keyExpired && staleModels ? " · " : "") + (staleModels ? staleModels + " 失效" : "")
-      : keyEnabled + " 密钥 · " + totalModels + " 模型";
+      ? (keyExpired ? keyExpired + " 个密钥过期" : "") + (keyExpired && staleModels ? " · " : "") + (staleModels ? staleModels + " 个模型失效" : "") + " · ph- 密钥鉴权"
+      : keyEnabled + " 密钥 · " + totalModels + " 模型 · " + (enforced ? "白名单放行 " + allowed : "白名单未启用");
 
     const guardNodeState = awake.active ? "ok" : (awake.enabled ? "warn" : "off");
     const guardNodeVal = awake.active ? "生效中" : (awake.enabled ? "未生效" : "未开启");
-    const guardNodeSub = (cfg.serviceAutoMaintain !== false && awake.active) ? "维护 + 防休眠" : (awake.enabled ? "防休眠" : "手动维护");
+    const guardNodeSub = !awakeOn
+      ? "防休眠未开启 · 自动维护" + (cfg.serviceAutoMaintain !== false ? "开启" : "关闭")
+      : (awake.active
+        ? "防休眠运行中" + (awake.lockScreenGuarded ? " · 锁屏守卫" : "") + " · 自动维护" + (cfg.serviceAutoMaintain !== false ? "开启" : "关闭")
+        : "防休眠已开启未生效" + (awake.error ? "：" + awake.error : ""));
     const guardNodeTip = awake.active
       ? "保活 PID " + (awake.pid || "—") + (awake.lockScreenGuarded ? " · 锁屏守卫已开启" : "")
       : (awake.enabled && awake.error ? "未生效：" + awake.error : "防休眠保活未开启");
@@ -2670,13 +2676,18 @@
       { name: "自动保活", state: guardNodeState, val: guardNodeVal, sub: guardNodeSub, tip: guardNodeTip },
     ];
     const chainRail = el("div", "chain-rail");
-    chainNodes.forEach((n) => {
-      const node = tipEl("chain-node" + (n.state === "bad" ? " bad" : n.state === "warn" ? " warn" : ""), n.tip);
-      const top = el("div", "chain-node-top");
+    chainNodes.forEach((n, idx) => {
+      const step = tipEl("chain-step" + (n.state === "bad" ? " bad" : n.state === "warn" ? " warn" : n.state === "off" ? " off" : ""), n.tip);
+      const dotWrap = el("span", "chain-step-dot");
       const dotCls = n.state === "bad" ? "bad" : n.state === "warn" ? "warn" : n.state === "off" ? "off" : "pulse";
-      append(top, el("span", "chain-node-name", n.name), el("span", "node-dot " + dotCls));
-      append(node, top, el("div", "chain-node-val", n.val), el("div", "chain-node-sub", n.sub));
-      chainRail.append(node);
+      dotWrap.append(el("i", "node-dot " + dotCls));
+      if (idx < chainNodes.length - 1) dotWrap.append(el("i", "chain-step-line"));
+      const body = el("div", "chain-step-body");
+      const top = el("div", "chain-step-top");
+      append(top, el("span", "chain-step-name", n.name), el("span", "chain-step-val", n.val));
+      body.append(top, el("div", "chain-step-sub", n.sub));
+      step.append(dotWrap, body);
+      chainRail.append(step);
     });
     chainCard.append(chainRail);
 
@@ -2703,27 +2714,16 @@
       chainCard.append(fix);
     }
 
-    // 3 格次级状态条
-    const subGrid = el("div", "chain-subgrid");
-    const c1 = tipEl("chain-subcell", "当前并发 " + activeConc + " / 峰值 " + peakConc + " · " + proxyTip);
-    append(c1, el("span", null, "实时并发"), el("b", null, activeConc + " · 峰值 " + peakConc));
-    const probeText = tunnel.lastProbe ? (tunnel.lastProbeOk ? "通过 · " : "失败 · ") + agoText(tunnel.lastProbe) : "尚未探测";
-    const c2 = tipEl("chain-subcell", "每 5 秒自动探测 /portal-hub/health · 反映公网端到端可达性");
-    append(c2, el("span", null, "最近探测"), el("b", null, probeText));
-    const awakeCellVal = awake.active ? "运行中 · " + (awake.lockScreenGuarded ? "锁屏守卫" : "防休眠") : (awake.enabled ? "未生效" : "未开启");
-    const c3 = tipEl("chain-subcell", guardNodeTip);
-    append(c3, el("span", null, "保活进程"), el("b", null, awakeCellVal));
-    subGrid.append(c1, c2, c3);
-    chainCard.append(subGrid);
-
+    // 底部：最近探测 + 边缘摘要
     const chainFoot = el("div", "chain-foot");
     const chainFacts = el("div", "chain-facts");
+    const probeText = tunnel.lastProbe ? (tunnel.lastProbeOk ? "通过 · " : "失败 · ") + agoText(tunnel.lastProbe) : "尚未探测";
     chainFacts.append(
-      el("span", "micro-tag " + (edgeBad ? "red" : "green"), "边缘 " + edgeVal),
-      el("span", "micro-tag", "反代 :" + (proxy.port || 3486))
+      el("span", "micro-tag " + (tunnel.lastProbe ? (tunnel.lastProbeOk ? "green" : "red") : ""), "最近探测 " + probeText),
+      el("span", "micro-tag " + (edgeBad ? "red" : "green"), "边缘 " + edgeVal)
     );
     const chainHint = el("div", "chain-facts");
-    chainHint.append(el("span", "core-muted-note", "悬停节点查看协议 / 版本 / 详情"));
+    chainHint.append(el("span", "core-muted-note", "悬停节点查看详情"));
     chainFoot.append(chainFacts, chainHint);
     chainCard.append(chainFoot);
     bento.append(chainCard);
