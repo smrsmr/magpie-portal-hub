@@ -43,8 +43,6 @@
     "key-policy": "更新密钥策略",
     "self-check": "端到端自检",
     "domain-check": "检查永久域名配置",
-    "ingress-apply": "保存多入口 ingress",
-    diagnose: "网络与安全诊断",
     "client-edge-scan": "客户端优选 IP 扫描",
     "client-edge-preferred": "保存优选 IP",
     "client-edge-check": "巡检优选 IP",
@@ -2607,71 +2605,6 @@
 
   // ---------- 服务 ----------
 
-  function buildIngressCard(s) {
-    const ing = s.ingress || {};
-    const rules = Array.isArray(s.config && s.config.ingressRules) ? s.config.ingressRules : [];
-    const locked = requests.status().locked;
-    const card = el("section", "card");
-    const head = el("div", "card-head");
-    const title = el("h2", "card-title");
-    append(title, icon("server"), " 多入口 Ingress 管理");
-    const secOk = ing.security && ing.security.ok !== false && (!ing.security.warnings || !ing.security.warnings.length);
-    head.append(title, pill(secOk ? "安全" : "注意", secOk ? "ok" : "warn"));
-    card.append(head);
-    card.append(el("p", "card-sub", "管理主域名之外的备用域名、自定义主机名或本地端口分流规则；保存时自动写入 config.yml 的 ingress 段并同步/重启 cloudflared 服务。"));
-
-    const ta = el("textarea", "input");
-    ta.rows = 3;
-    ta.placeholder = "每行一条：hostname=service（例如 api.cf.example.com=http://127.0.0.1:3486）";
-    ta.value = rules.map((r) => (r.hostname || "") + "=" + (r.service || "")).join("\n");
-    card.append(ta);
-
-    const btnRow = el("div", "row");
-    btnRow.style.marginTop = "10px";
-    const applyBtn = btn("保存并同步", "primary sm", async () => {
-      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
-      const parsed = String(ta.value || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
-        const idx = line.indexOf("=");
-        if (idx < 0) return null;
-        return { hostname: line.slice(0, idx).trim(), service: line.slice(idx + 1).trim() };
-      }).filter(Boolean);
-      await confirmAndSubmit("ingress-apply", { rules: parsed }, {
-        title: "保存多入口 ingress？",
-        body: "将更新 config.yml 的 ingress 段并同步/重启 cloudflared 服务；Windows 会弹出管理员 UAC 授权窗口。",
-        okLabel: "继续",
-      });
-    }, "check");
-    applyBtn.disabled = locked;
-    const diagBtn = btn("运行网络与安全诊断", "sm", async () => {
-      if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
-      await submitAction("diagnose", {});
-    }, "probe");
-    diagBtn.disabled = locked;
-    btnRow.append(applyBtn, diagBtn);
-    card.append(btnRow);
-
-    const list = Array.isArray(ing.ingress) ? ing.ingress : [];
-    card.append(el("p", "hint", ing.exists
-      ? "当前 config.yml 共 " + list.length + " 条 ingress（主机 " + ((ing.hostnames || []).length) + " 个）：" + list.map((r) => (r.hostname || "*") + " → " + (r.service || "—")).join("；")
-      : "未找到 config.yml：" + (ing.configPath || "—")));
-
-    const warnings = ing.security && Array.isArray(ing.security.warnings) ? ing.security.warnings : [];
-    if (warnings.length) {
-      card.append(el("p", "hint", "安全提示：" + warnings.map((w) => w.message).join("；")));
-    }
-
-    const diag = s.diagnose || {};
-    const pe = diag.proxyEnv || {};
-    const diagLines = [];
-    if (diag.summary) diagLines.push("诊断：" + diag.summary);
-    if (pe.enabled) diagLines.push("系统代理：" + pe.activeProxy + (pe.uncovered && pe.uncovered.length ? "（未排除：" + pe.uncovered.map((x) => x.host).join(", ") + "）" : "（NO_PROXY 已覆盖）"));
-    if (Array.isArray(diag.errorAttribution) && diag.errorAttribution.length) {
-      diagLines.push("错误归因：" + diag.errorAttribution.map((e) => e.summary + "×" + e.count).join("；"));
-    }
-    if (diagLines.length) card.append(el("p", "hint", diagLines.join(" · ")));
-    return card;
-  }
-
   function buildClientEdgeCard(s) {
     const scan = s.clientEdge || {};
     const pref = s.preferredIps || {};
@@ -2927,7 +2860,6 @@
     if (svc.needsElevation) detailCard.append(el("p", "hint", "服务未运行或需要提权重启，请点击上方按钮并确认 UAC。"));
     if (!svc.supported) detailCard.append(el("p", "hint", "当前平台不支持 Windows 服务管理。"));
     panel.append(detailCard);
-    panel.append(buildIngressCard(s));
     panel.append(buildClientEdgeCard(s));
     panel.append(buildRobustnessCard(s));
   }

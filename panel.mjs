@@ -27,7 +27,7 @@ import { listKeys, createKey, regenerateKey, renameKey, deleteKey, setKeyIcon, r
 import { recentCalls, clearRequests, installIcon, setAgentIcon, renameAgent, filterCalls, summarizeCalls, toCsv } from "./requests.mjs";
 import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret, detectLanIp } from "./lan.mjs";
 import { serviceStatus, refreshServiceStatus, controlService, repairService, replaceCfBinaryWithService, checkAutostart, getAutostartStatus, getNamedTunnelGuide } from "./cfservice.mjs";
-import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck, checkDomainConfig, applyEdgeConfig, applyIngressRules, runNetworkDiagnoseNow, runClientEdgeScanNow, savePreferredIpsNow, checkPreferredIpsNow, benchmarkEntriesNow } from "./control.mjs";
+import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck, checkDomainConfig, applyEdgeConfig, runNetworkDiagnoseNow, runClientEdgeScanNow, savePreferredIpsNow, checkPreferredIpsNow, benchmarkEntriesNow } from "./control.mjs";
 import { runEdgeSpeedTest, getEdgeOverview } from "./edge.mjs";
 import { getIngressOverview } from "./ingress.mjs";
 import { getClientEdgeState, getPreferredIpsConfig, getLastBenchmark } from "./client-edge.mjs";
@@ -813,22 +813,6 @@ async function handleApi(req, res, url) {
       region1Ip: body && body.region1Ip,
       region2Ip: body && body.region2Ip,
     });
-    return json(res, r);
-  }
-
-  // 多入口 ingress 管理（v2.2.0）
-  if (method === "GET" && p === "/api/ingress") {
-    const cfg = loadConfig();
-    return json(res, {
-      ok: true,
-      ...getIngressOverview({ permanentDomain: cfg.permanentDomain || tunnelState.permanent || "", proxyPort: PROXY_PORT, keys: listKeys() }),
-      extraRules: cfg.ingressRules || [],
-    });
-  }
-  if (method === "POST" && p === "/api/ingress/apply") {
-    const body = await readJsonBody(req);
-    const rules = Array.isArray(body.rules) ? body.rules : (Array.isArray(body.extraRules) ? body.extraRules : []);
-    const r = await applyIngressRules(rules);
     return json(res, r);
   }
 
@@ -1853,11 +1837,6 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
           <button class="btn outline sm" type="button" data-goto="advanced">查看全部<svg class="icon"><use href="#i-chevron"/></svg></button>
         </div>
         <div class="shortcut-grid">
-          <button class="shortcut" type="button" data-goto="advanced" data-scroll="ingress-block">
-            <span class="orb sm orange"><svg class="icon"><use href="#i-globe"/></svg></span>
-            <span class="shortcut-main"><b>多入口 Ingress</b><span id="short-ingress-status">读取中…</span></span>
-            <svg class="icon sm"><use href="#i-chevron"/></svg>
-          </button>
           <button class="shortcut" type="button" data-goto="advanced" data-scroll="diagnose-block">
             <span class="orb sm blue"><svg class="icon"><use href="#i-shield"/></svg></span>
             <span class="shortcut-main"><b>网络与安全诊断</b><span id="short-diag-status">点击运行诊断</span></span>
@@ -2148,29 +2127,11 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
       <div class="adv-intro">
         <div>
           <div class="card-title" style="font-size:20px;margin-bottom:4px">高级隧道工具</div>
-          <p>多入口、诊断、客户端优选、开机自启与实验性通道；按需配置，不影响主隧道运行。</p>
+          <p>网络诊断、客户端优选、开机自启与实验性通道；按需配置，不影响主隧道运行。</p>
         </div>
         <span class="pill">按需开启</span>
       </div>
       <div class="adv-stack">
-        <section class="card" id="ingress-block">
-          <div class="card-head">
-            <div class="card-title-wrap">
-              <span class="card-icon"><svg class="icon lg"><use href="#i-globe"/></svg></span>
-              <div>
-                <h3 class="card-title">多入口 Ingress 管理</h3>
-                <div class="card-sub" id="ingress-status">读取中…</div>
-              </div>
-            </div>
-            <div class="card-actions">
-              <button class="btn primary sm" type="button" id="ing-apply"><svg class="icon sm"><use href="#i-check"/></svg>保存并同步</button>
-            </div>
-          </div>
-          <p class="field-label" style="display:block;margin-bottom:8px">主域名之外的备用域名 / 自定义主机名 / 本地端口分流；保存时自动 patch config.yml 并同步。</p>
-          <textarea class="input mono" id="ing-rules" rows="4" placeholder="每行一条：hostname=service 或 hostname|service（例如 api.cf.example.com=http://127.0.0.1:3486）" aria-label="Ingress 规则"></textarea>
-          <p class="hint" id="ing-security" style="margin-top:10px"></p>
-        </section>
-
         <section class="card" id="diagnose-block">
           <div class="card-head">
             <div class="card-title-wrap">
@@ -2757,29 +2718,6 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
     }
   }
 
-  function renderIngress(ing, extraRules) {
-    ing = ing || {};
-    const st = $("ingress-status");
-    const ta = $("ing-rules");
-    const sec = $("ing-security");
-    const rules = Array.isArray(extraRules) ? extraRules : [];
-    if (ta && document.activeElement !== ta) {
-      ta.value = rules.map(function (r) { return (r.hostname || "") + "=" + (r.service || "http://127.0.0.1:" + (ing.proxyPort || 3486)); }).join("\\n");
-    }
-    const list = Array.isArray(ing.ingress) ? ing.ingress : [];
-    if (st) {
-      st.textContent = ing.exists
-        ? ("config.yml 共 " + list.length + " 条 ingress · 主机 " + (ing.hostnames || []).length + " 个")
-        : ("未找到 config.yml：" + (ing.configPath || "—"));
-    }
-    if (sec) {
-      const w = (ing.security && Array.isArray(ing.security.warnings)) ? ing.security.warnings : [];
-      sec.textContent = w.length ? w.map(function (x) { return "⚠ " + x.message; }).join(" ") : (list.length ? "安全校验通过：无直接暴露网关或缺失兜底规则。" : "尚未配置 ingress 规则。");
-    }
-    const shortIng = $("short-ingress-status");
-    if (shortIng) shortIng.textContent = ing.exists ? (list.length + " 条 ingress · " + (ing.hostnames || []).length + " 个主机") : "未找到 config.yml";
-  }
-
   function renderDiagnose(diag) {
     diag = diag || {};
     const sum = $("diag-summary");
@@ -3134,7 +3072,6 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
     if (detailHost) detailHost.textContent = (s.service && s.service.hostname) || s.config.permanentDomain || (activeUrl ? String(activeUrl).split("://").pop().split("/")[0] : "—");
     renderService(s.service);
     renderAwake(s.awake);
-    renderIngress(s.ingress, s.config && s.config.ingressRules);
     renderDiagnose(s.diagnose);
     renderClientEdge(s.clientEdge);
     renderRobustness(s.autostart, s.tunnelCli, s.pinggy);
@@ -3468,33 +3405,6 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
     await refresh();
   };
 
-  const ingApplyBtn = $("ing-apply");
-  if (ingApplyBtn) {
-    ingApplyBtn.onclick = async function () {
-      const raw = ($("ing-rules") && $("ing-rules").value) || "";
-      const rules = raw.split(/\\r?\\n/).map(function (line) {
-        line = line.trim();
-        if (!line) return null;
-        const idx = line.indexOf("=");
-        if (idx < 0) return null;
-        const hostname = line.slice(0, idx).trim();
-        const service = line.slice(idx + 1).trim();
-        if (!hostname || !service) return null;
-        return { hostname: hostname, service: service };
-      }).filter(Boolean);
-      if (!confirm("保存多入口 ingress 会更新 config.yml 并同步/重启 cloudflared 服务（Windows 会弹出 UAC），继续？")) return;
-      try {
-        toast("正在应用多入口 ingress…");
-        const r = await post("/api/ingress/apply", { rules: rules });
-        if (r && r.canceled) toast("已取消管理员授权");
-        else if (r && r.ok) toast(r.note || "多入口 ingress 已应用");
-        else toast((r && (r.error || r.note)) || "应用失败");
-        await refresh();
-      } catch (e) {
-        toast("应用失败：" + String((e && e.message) || e));
-      }
-    };
-  }
   const diagRunBtn = $("diag-run");
   if (diagRunBtn) {
     diagRunBtn.onclick = async function () {

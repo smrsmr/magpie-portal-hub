@@ -249,6 +249,8 @@ test("panel inline scripts compile without syntax errors", async () => {
   assert.match(html, /client-edge-block/);
   assert.match(html, /id="ce-scan"/);
   assert.match(html, /id="ce-bench"/);
+  assert.doesNotMatch(html, /id="ingress-block"/);
+  assert.doesNotMatch(html, /id="ing-apply"/);
   // 小米 HyperOS 本地面板重设计：胶囊页签分区与设计令牌
   assert.match(html, /id="panel-tabs"/);
   for (const panel of ["overview", "keys", "models", "lan", "monitor", "advanced"]) {
