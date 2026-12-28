@@ -153,13 +153,13 @@ export function classifyError(input = {}) {
   } catch {}
   const hay = `${lower} ${parsedType.toLowerCase()} ${parsedMsg.toLowerCase()}`;
 
-  if (parsedType === "invalid_api_key" && (hay.includes("portal hub") || hay.includes("ph-") || hay.includes("固定密钥"))) {
+  if (parsedType === "invalid_api_key" && (hay.includes("portal gateway") || hay.includes("portal hub") || hay.includes("ph-") || hay.includes("固定密钥"))) {
     return {
       source: "portal-hub",
       layer: "auth",
       code: "portal_hub_invalid_key",
-      summary: "Portal Hub 鉴权失败（401）",
-      advice: "请使用 Portal Hub 面板签发的 ph- 固定密钥，而不是 Magpie Gateway key。",
+      summary: "Portal Gateway 鉴权失败（401）",
+      advice: "请使用 Portal Gateway 面板签发的 ph- 固定密钥，而不是 Magpie Gateway key。",
     };
   }
   if (hay.includes("no api key was sent") || hay.includes("send a magpie gateway key") || (status === 401 && hay.includes("gateway key"))) {
@@ -168,7 +168,7 @@ export function classifyError(input = {}) {
       layer: "gateway-auth",
       code: "gateway_missing_key",
       summary: "Magpie 网关鉴权失败（401）",
-      advice: "请求被网关判为外部请求：检查 Portal Hub 反代是否剥离了 cf-ray / cdn-loop / x-forwarded-host / via 等请求头，或直连网关时带上 Gateway key。",
+      advice: "请求被网关判为外部请求：检查 Portal Gateway 反代是否剥离了 cf-ray / cdn-loop / x-forwarded-host / via 等请求头，或直连网关时带上 Gateway key。",
     };
   }
   if (hay.includes("invalid_api_key") || status === 401) {
@@ -181,10 +181,10 @@ export function classifyError(input = {}) {
     };
   }
   if (parsedType === "model_not_allowed" || hay.includes("model_not_allowed")) {
-    return { source: "portal-hub", layer: "policy", code: "model_not_allowed", summary: "模型未在白名单中（403）", advice: "在 Portal Hub 面板勾选该模型，或调整单密钥模型策略。" };
+    return { source: "portal-hub", layer: "policy", code: "model_not_allowed", summary: "模型未在白名单中（403）", advice: "在 Portal Gateway 面板勾选该模型，或调整单密钥模型策略。" };
   }
   if (parsedType === "ip_not_allowed" || hay.includes("ip_not_allowed") || hay.includes("来源 ip 不在")) {
-    return { source: "portal-hub", layer: "policy", code: "ip_not_allowed", summary: "来源 IP 被访问控制拒绝（403）", advice: "将客户端出口 IP/CIDR 加入 Portal Hub 访问控制白名单。" };
+    return { source: "portal-hub", layer: "policy", code: "ip_not_allowed", summary: "来源 IP 被访问控制拒绝（403）", advice: "将客户端出口 IP/CIDR 加入 Portal Gateway 访问控制白名单。" };
   }
   if (parsedType === "host_not_allowed" || hay.includes("host_not_allowed")) {
     return { source: "portal-hub", layer: "policy", code: "host_not_allowed", summary: "入口域名不在密钥允许列表中（403）", advice: "在密钥策略中补充允许的 Host 域名，或更换对应入口的密钥。" };
@@ -193,7 +193,7 @@ export function classifyError(input = {}) {
     return { source: "portal-hub", layer: "policy", code: "path_not_allowed", summary: "请求路径不在密钥允许列表中（403）", advice: "检查密钥策略的允许路径配置（如仅 /v1/*）。" };
   }
   if (parsedType === "key_disabled" || parsedType === "key_expired" || parsedType === "rate_limit_exceeded") {
-    return { source: "portal-hub", layer: "policy", code: parsedType, summary: `Portal Hub 密钥受限（${status}：${parsedType}）`, advice: "在密钥策略中重新启用、延期或提高限流上限。" };
+    return { source: "portal-hub", layer: "policy", code: parsedType, summary: `Portal Gateway 密钥受限（${status}：${parsedType}）`, advice: "在密钥策略中重新启用、延期或提高限流上限。" };
   }
   if (status === 530 || hay.includes("1033") || hay.includes("tunnel not connected")) {
     return {
@@ -251,7 +251,7 @@ export function classifyError(input = {}) {
     layer: "unknown",
     code: "unknown",
     summary: status ? `HTTP ${status}` : (parsedMsg || body.slice(0, 120) || "未知错误"),
-    advice: "请结合 Portal Hub 日志与端到端自检进一步定位。",
+    advice: "请结合 Portal Gateway 日志与端到端自检进一步定位。",
   };
 }
 
@@ -301,7 +301,7 @@ export function runNetworkDiagnose({
     warnings.push({
       level: "danger",
       code: "ingress_points_to_gateway",
-      message: `ingress 有入口直接指向网关端口 ${gatewayPort}（${gatewayExposed.join("、")}），会绕过 Portal Hub 鉴权。`,
+      message: `ingress 有入口直接指向网关端口 ${gatewayPort}（${gatewayExposed.join("、")}），会绕过 Portal Gateway 鉴权。`,
     });
   }
   if (nonLocal.length) {

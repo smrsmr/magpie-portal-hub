@@ -1,4 +1,4 @@
-// Portal Hub · 鹊枢 — Magpie 页面脚本（小米 HyperOS 风格）
+// Portal Gateway — Magpie 页面脚本（小米 HyperOS 风格）
 // 沙箱页面：读取 page/data.js 快照，操作通过 magpie.options 请求桥接提交。
 (function () {
   "use strict";
@@ -8,7 +8,7 @@
   if (!bridge || !globalThis.PHRequests) {
     const app = $("ph-app");
     if (app) {
-      app.textContent = "Magpie 桥接不可用，无法加载 Portal Hub 页面。";
+      app.textContent = "Magpie 桥接不可用，无法加载 Portal Gateway 页面。";
     }
     return;
   }
@@ -895,7 +895,7 @@
     if (age > 60_000) {
       n.hidden = false;
       n.className = "banner warn";
-      n.textContent = "后台快照已 " + Math.round(age / 1000) + " 秒未更新，请确认 Magpie 中的 Portal Hub 插件仍在运行。";
+      n.textContent = "后台快照已 " + Math.round(age / 1000) + " 秒未更新，请确认 Magpie 中的 Portal Gateway 插件仍在运行。";
       return;
     }
     const alerts = [];
@@ -2500,7 +2500,7 @@
     pActions.append(copyPrimaryBtn, probeBtn);
     pUrlRow.append(pUrlEl, pActions);
     const pSub = el("div", "primary-sub" + (tunnel.alive ? "" : " danger"), tunnel.alive
-      ? "经 Portal Hub 反代鉴权 · ph- 密钥 / 模型白名单 / 请求日志生效"
+      ? "经 Portal Gateway 反代鉴权 · ph- 密钥 / 模型白名单 / 请求日志生效"
       : "当前公网隧道离线，该地址暂不可达（局域网仍可用）");
     primaryBox.append(pMeta, pUrlRow, pSub);
     entryCard.append(primaryBox);
@@ -2535,7 +2535,7 @@
         lMain.append(el("span", "micro-tag warn", "LAN 反代已启用未监听 · 当前直连网关"));
       } else {
         const lanWarn = el("span", "micro-tag warn", "直连网关 :" + (lan.port || 3425) + " · 未经反代");
-        lanWarn.title = "局域网直连 Magpie 网关 3425，不经过 Portal Hub 反代白名单与日志";
+        lanWarn.title = "局域网直连 Magpie 网关 3425，不经过 Portal Gateway 反代白名单与日志";
         lMain.append(lanWarn);
       }
       const lActions = el("div", "entry-actions");
@@ -2543,7 +2543,7 @@
         const lanProxyBtn = btn("启用反代", "tonal sm", async () => {
           await confirmAndSubmit("lan-proxy", { on: true }, {
             title: "启用 LAN 反代（:3487）？",
-            body: "启用后局域网流量将经 Portal Hub 反代，复用 ph- 密钥、模型白名单与请求日志。",
+            body: "启用后局域网流量将经 Portal Gateway 反代，复用 ph- 密钥、模型白名单与请求日志。",
             okLabel: "启用反代",
           });
         });
@@ -3570,7 +3570,7 @@
     const clearBtn = btn("清空日志", "sm danger", async () => {
       await confirmAndSubmit("logs-clear", {}, {
         title: "清空调用日志？",
-        body: "仅清空 Portal Hub 的请求记录（最近 100 条历史），不影响 Magpie 自身的用量日志。",
+        body: "仅清空 Portal Gateway 的请求记录（最近 100 条历史），不影响 Magpie 自身的用量日志。",
         okLabel: "清空",
         danger: true,
       });
@@ -3828,7 +3828,7 @@
   init().catch((e) => {
     const app = $("ph-app");
     if (app) {
-      const note = el("div", "banner error", "Portal Hub 页面初始化失败：" + String((e && e.message) || e));
+      const note = el("div", "banner error", "Portal Gateway 页面初始化失败：" + String((e && e.message) || e));
       app.prepend(note);
     }
   });

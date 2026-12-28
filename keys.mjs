@@ -372,13 +372,13 @@ const rateDaily = new Map(); // keyId -> { day, count }
 // 校验密钥并返回详细结果（invalid / disabled / expired / rate_limited / ok）
 export function validateKeyDetailed(provided) {
   if (!provided || typeof provided !== "string") {
-    return { ok: false, code: "invalid", status: 401, message: "无效或缺失的 Portal Hub 密钥。请在插件面板获取固定密钥。" };
+    return { ok: false, code: "invalid", status: 401, message: "无效或缺失的 Portal Gateway 密钥。请在插件面板获取固定密钥。" };
   }
   const token = provided.replace(/^Bearer\s+/i, "").trim();
   const keys = loadKeys();
   const k = keys.find((x) => x.secret === token || (x.hash && x.hash === secretHash(token)));
   if (!k) {
-    return { ok: false, code: "invalid", status: 401, message: "无效或缺失的 Portal Hub 密钥。请在插件面板获取固定密钥。" };
+    return { ok: false, code: "invalid", status: 401, message: "无效或缺失的 Portal Gateway 密钥。请在插件面板获取固定密钥。" };
   }
   const key = {
     id: k.id,

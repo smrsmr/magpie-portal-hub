@@ -265,7 +265,7 @@ function spawnCf(client) {
   const bin = cfBin();
   if (!bin) {
     log("未找到 cloudflared（候选路径都不存在）");
-    client?.tui?.showToast?.({ title: "Portal Hub", message: "未找到 cloudflared，临时隧道无法启动" });
+    client?.tui?.showToast?.({ title: "Portal Gateway", message: "未找到 cloudflared，临时隧道无法启动" });
     return;
   }
   const baseline = tunnelState.url;
@@ -358,7 +358,7 @@ function setTunnelUrl(url, client) {
   backoffIdx = 0;           // 成功注册，重置退避
   saveStateSync();
   log(`隧道地址: ${url}`);
-  if (!first) client?.tui?.showToast?.({ title: "Portal Hub", message: `隧道地址已更新：${url}` });
+  if (!first) client?.tui?.showToast?.({ title: "Portal Gateway", message: `隧道地址已更新：${url}` });
   if (probeOnce) {
     Promise.resolve(probeOnce()).catch(() => {});
     setTimer(() => { Promise.resolve(probeOnce()).catch(() => {}); }, 6000);

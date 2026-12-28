@@ -317,7 +317,7 @@ export function checkIngressSecurity({ ingress = [], proxyPort = 3486, gatewayPo
     warnings.push({
       level: "danger",
       code: "ingress_points_to_gateway",
-      message: `ingress 有入口直接指向本机网关端口 ${gatewayPort}（${gatewayExposed.join("、")}），会绕过 Portal Hub 鉴权/白名单/日志，请改为反代端口 ${proxyPort}。`,
+      message: `ingress 有入口直接指向本机网关端口 ${gatewayPort}（${gatewayExposed.join("、")}），会绕过 Portal Gateway 鉴权/白名单/日志，请改为反代端口 ${proxyPort}。`,
     });
   }
   if (nonLocal.length) {
@@ -343,7 +343,7 @@ export function checkIngressSecurity({ ingress = [], proxyPort = 3486, gatewayPo
     warnings.push({
       level: "warn",
       code: "permanent_domain_without_key",
-      message: "已配置永久域名，但当前没有启用中的 Portal Hub 固定密钥（ph-），所有外部请求将被 401 拒绝。",
+      message: "已配置永久域名，但当前没有启用中的 Portal Gateway 固定密钥（ph-），所有外部请求将被 401 拒绝。",
     });
   }
 

@@ -903,14 +903,14 @@ function pageHtml() {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" type="image/png" href="/icon.png">
-<title>鹊枢</title>
+<title>PG · Portal Gateway</title>
 <script>
 (function(){try{var s=localStorage.getItem("ph-theme");var d=s?s==="dark":window.matchMedia("(prefers-color-scheme: dark)").matches;document.documentElement.setAttribute("data-theme",d?"dark":"light");}catch(e){}})();
 </script>
 <style>
 
 /* ==========================================================================
-   鹊枢 · Portal Hub 本地控制面板 — 小米 HyperOS 设计语言
+   Portal Gateway 本地控制面板 — 小米 HyperOS 设计语言
    Xiaomi Orange / MiSans / 连续圆角 / 4px 栅格 / 浅色与深色双主题
    ========================================================================== */
 [hidden] { display: none !important; }
@@ -1057,7 +1057,7 @@ html[data-theme="dark"] .theme-icon-moon { display: none; }
 .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px 36px; }
 .brand-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 22px 0 18px; }
 .brand { display: flex; align-items: center; gap: 13px; min-width: 0; }
-.logo { width: 48px; height: 48px; border-radius: 16px; flex: none; object-fit: contain; background: var(--card); border: 1px solid var(--line); padding: 5px; box-shadow: var(--shadow-soft); }
+.logo { width: 48px; height: 48px; border-radius: 16px; flex: none; object-fit: contain; background: transparent; border: 0; padding: 0; box-shadow: 0 8px 20px rgba(255, 105, 0, .18); }
 .brand h1 { margin: 0; font-size: 24px; line-height: 1.15; font-weight: 760; letter-spacing: -0.025em; }
 .brand .sub { margin-top: 3px; font-size: 12.5px; color: var(--muted); }
 .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -1622,10 +1622,10 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
   <!-- 顶栏 -->
   <header class="brand-row">
     <div class="brand">
-      <img class="logo" src="/icon.png" alt="Portal Hub 图标">
+      <img class="logo" src="/icon.png" alt="Portal Gateway 图标">
       <div>
-        <h1>鹊枢</h1>
-        <div class="sub">magpie-portal-hub · 本地服务隧道枢纽</div>
+        <h1>Portal Gateway</h1>
+        <div class="sub">PG · magpie-portal-hub · 本地网关安全隧道与观测枢纽</div>
       </div>
     </div>
     <div class="top-actions">
@@ -1954,7 +1954,7 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
             <span class="card-icon blue"><svg class="icon lg"><use href="#i-wifi"/></svg></span>
             <div>
               <h2 class="card-title" id="h-lan">局域网共享</h2>
-              <div class="card-sub">同一 Wi-Fi / 局域网内的设备可直接访问 Magpie 网关，或经 Portal Hub 反代统一鉴权。</div>
+              <div class="card-sub">同一 Wi-Fi / 局域网内的设备可直接访问 Magpie 网关，或经 Portal Gateway 反代统一鉴权。</div>
             </div>
           </div>
           <div class="card-actions">
@@ -2007,7 +2007,7 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
             <span class="card-icon purple"><svg class="icon lg"><use href="#i-lock"/></svg></span>
             <div>
               <h3 class="card-title">代理与访问控制</h3>
-              <div class="card-sub">让局域网设备统一走 Portal Hub 反代，并控制允许的来源与跨域请求。</div>
+              <div class="card-sub">让局域网设备统一走 Portal Gateway 反代，并控制允许的来源与跨域请求。</div>
             </div>
           </div>
         </div>
@@ -2015,7 +2015,7 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
           <div class="sw-row">
             <div class="sw-row-info">
               <b>经反代共享（可选）</b>
-              <span class="desc">让局域网设备走 Portal Hub 反代（复用 ph- 密钥 / 白名单 / 日志，端口 3487）。</span>
+              <span class="desc">让局域网设备走 Portal Gateway 反代（复用 ph- 密钥 / 白名单 / 日志，端口 3487）。</span>
               <div class="inline-status"><span id="lan-proxy-url"></span></div>
             </div>
             <label class="switch" title="经反代共享"><input type="checkbox" id="lan-proxy" aria-label="经反代共享"><span class="track"><span class="thumb"></span></span></label>
@@ -2048,7 +2048,7 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
             <span class="card-icon green"><svg class="icon lg"><use href="#i-activity"/></svg></span>
             <div>
               <h2 class="card-title" id="h-concurrency"><i class="dot" id="conc-dot"></i>并发情况</h2>
-              <div class="card-sub">实时统计经过 Portal Hub 的在途请求（已通过鉴权、尚未完成响应），保留历史峰值与最近 30 分钟采样。</div>
+              <div class="card-sub">实时统计经过 Portal Gateway 的在途请求（已通过鉴权、尚未完成响应），保留历史峰值与最近 30 分钟采样。</div>
             </div>
           </div>
           <div class="card-actions"><span class="badge" id="conc-badge">空闲</span></div>
@@ -3742,7 +3742,7 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
 
   /* ---------- 日志 ---------- */
   $("log-clear").onclick = async function () {
-    if (!confirm("清空 Portal Hub 请求日志？此操作不可撤销。")) return;
+    if (!confirm("清空 Portal Gateway 请求日志？此操作不可撤销。")) return;
     const r = await post("/api/requests/clear", {});
     if (r.ok) {
       toast("日志已清空");
@@ -3914,7 +3914,7 @@ export function startPanel(client, attempt = 0) {
         panelState.port = port;
         panelState.error = null;
         log(`面板已启动: http://127.0.0.1:${port}`);
-        client?.tui?.showToast?.({ title: "Portal Hub", message: `面板: http://127.0.0.1:${port}` });
+        client?.tui?.showToast?.({ title: "PG · Portal Gateway", message: `面板: http://127.0.0.1:${port}` });
         // 不自动打开浏览器（用户要求移除全部自动拉起）；打开面板走卡片按钮 openPanelNow()
         return;
       }

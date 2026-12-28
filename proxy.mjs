@@ -611,7 +611,7 @@ async function handleRequest(req, res) {
     // 来源 IP / CIDR 白名单（空 = 不限制；回环地址始终放行）
     if (!isIpAllowed(ip, cfg.ipAllowlist)) {
       recordCall({ keyId: null, keyName: "(IP拒绝)", model: "", status: 403, ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname, forwarded: false, error: "ip_not_allowed" });
-      sendJson(res, 403, { error: { message: "来源 IP 不在 Portal Hub 允许列表中", type: "ip_not_allowed" } });
+      sendJson(res, 403, { error: { message: "来源 IP 不在 Portal Gateway 允许列表中", type: "ip_not_allowed" } });
       return;
     }
 
@@ -735,7 +735,7 @@ async function handleRequest(req, res) {
     const needsModelCheck = MODEL_ENFORCING_PATH.test(url.pathname);
     if (needsModelCheck && model && !isModelAllowedForKey(model, keyInfo)) {
       recordCall({ keyId: keyInfo.id, keyName: keyInfo.name, model, ...aliasMeta, status: 403, ms: Date.now() - startedAt, userAgent: ua, ip, path: url.pathname, forwarded: false, error: "model_not_allowed" });
-      sendJson(res, 403, { error: { message: `模型 ${model}${aliasApplied ? `（别名 ${requestedModel}）` : ""} 未在 Portal Hub 白名单中。请在插件面板勾选允许的模型。`, type: "model_not_allowed" } });
+      sendJson(res, 403, { error: { message: `模型 ${model}${aliasApplied ? `（别名 ${requestedModel}）` : ""} 未在 Portal Gateway 白名单中。请在插件面板勾选允许的模型。`, type: "model_not_allowed" } });
       releaseActive();
       return;
     }
@@ -751,8 +751,8 @@ async function handleRequest(req, res) {
     delete fwdHeaders["x-goog-api-key"];
     delete fwdHeaders["authorization"];
     // Cloudflare/反代会注入真实客户端 IP 与代理链路头；Magpie 看到这些头会把
-    // 请求当成外部请求并额外要求网关 Key。Portal Hub 已完成鉴权，这里统一剥掉，
-    // 让上游按本机回环处理（Portal Hub 自己的请求日志仍保留真实 ip）。
+    // 请求当成外部请求并额外要求网关 Key。Portal Gateway 已完成鉴权，这里统一剥掉，
+    // 让上游按本机回环处理（Portal Gateway 自己的请求日志仍保留真实 ip）。
     // 注意：除 IP 类头外，Cloudflare 还会注入 cf-ray / cdn-loop / x-forwarded-host / via，
     // 任意其一都会触发 Magpie 的外部请求判定（实测均返回 401），必须一并剥离。
     for (const h of ["x-forwarded-for", "x-real-ip", "cf-connecting-ip",

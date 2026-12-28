@@ -1292,7 +1292,7 @@ export async function checkAutostart(opts = {}) {
     warnings.push({
       level: "info",
       code: "magpie_login_only",
-      message: "Magpie 是登录自启（托盘），不是系统服务；若重启后停留在锁屏未登录 Windows，cloudflared 隧道虽连着但 Portal Hub 3486 会返回 502。",
+      message: "Magpie 是登录自启（托盘），不是系统服务；若重启后停留在锁屏未登录 Windows，cloudflared 隧道虽连着但 Portal Gateway 3486 会返回 502。",
     });
   }
 
@@ -1375,7 +1375,7 @@ export function getNamedTunnelGuide(opts = {}) {
       id: "config",
       title: "4. 写入 ~/.cloudflared/config.yml",
       command: `# 写入 ${cfg.path || join(cfDir, "config.yml")}\n${configTemplate}`,
-      note: `入口 service 必须指向 Portal Hub 反代端口 ${PROXY_PORT}，不要填网关端口 3425`,
+      note: `入口 service 必须指向 Portal Gateway 反代端口 ${PROXY_PORT}，不要填网关端口 3425`,
       done: !!(cfg.exists && cfg.service && String(cfg.service).includes(`:${PROXY_PORT}`)),
     },
     {

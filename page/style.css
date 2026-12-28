@@ -106,12 +106,16 @@
   .brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
   .logo {
     width: 48px; height: 48px; border-radius: 16px; flex: none;
-    background: linear-gradient(150deg, #ff8a1f, #ff5b00 72%);
-    color: #fff; display: grid; place-items: center;
-    box-shadow: 0 10px 22px rgba(255, 105, 0, .28);
+    background: transparent; color: #fff; display: grid; place-items: center;
+    box-shadow: 0 10px 22px rgba(255, 105, 0, .20);
   }
-  .logo svg { width: 26px; height: 26px; }
-  .brand h1 { margin: 0; font-size: 23px; letter-spacing: -0.025em; line-height: 1.15; font-weight: 760; }
+  .logo svg { width: 48px; height: 48px; display: block; }
+  .brand h1 { margin: 0; font-size: 23px; letter-spacing: -0.025em; line-height: 1.15; font-weight: 760; display: flex; align-items: center; gap: 8px; }
+  .brand-abbr {
+    font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+    background: var(--orange-soft); color: var(--orange); letter-spacing: 0.03em;
+    line-height: 1.35;
+  }
   .brand p { margin: 3px 0 0; color: var(--muted); font-size: 12.5px; }
   .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 

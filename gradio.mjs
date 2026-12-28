@@ -210,7 +210,7 @@ function setUrl(url, client) {
   gradioState.restarts = 0;
   backoffIdx = 0;
   log("隧道地址: " + url);
-  if (!first) client?.tui?.showToast?.({ title: "Portal Hub", message: "Gradio 隧道地址已更新：" + url });
+  if (!first) client?.tui?.showToast?.({ title: "Portal Gateway", message: "Gradio 隧道地址已更新：" + url });
 }
 
 export function startGradioTunnel(client) {

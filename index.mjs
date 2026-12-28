@@ -1,4 +1,4 @@
-// magpie-portal-hub — 插件实例（鹊枢）
+// magpie-portal-hub — 插件实例（Portal Gateway）
 //
 // 单一导出 PortalHubPlugin（magpie 插件契约：每个导出函数 = 一个插件实例）。
 // 启动序列：
@@ -97,8 +97,8 @@ function buildUsage() {
     },
   ];
   return {
-    plan: "Portal Hub",
-    user: "Portal Hub",
+    plan: "Portal Gateway (PG)",
+    user: "Portal Gateway (PG)",
     windows,
     // 卡片动作（契约：最多 4 个；id 匹配 [a-z0-9_-]，label ≤ 40 字）
     // 「打开控制面板」——用量页账号卡上的显式入口（card action）。
@@ -195,7 +195,7 @@ export async function PortalHubPlugin(input = {}, options = {}) {
           if (!cfg) return;
           cfg.provider ??= {};
           cfg.provider[PROVIDER_ID] ??= {};
-          cfg.provider[PROVIDER_ID].name = "鹊枢";
+          cfg.provider[PROVIDER_ID].name = "PG";
         } catch {}
       },
       dispose() {
@@ -233,7 +233,7 @@ export async function PortalHubPlugin(input = {}, options = {}) {
           {
             // oauth 形态 + opened:true = 一键启用，不弹浏览器、不输任何东西
             type: "oauth",
-            label: "启用 Portal Hub（一键）",
+            label: "启用 PG（一键）",
             prompts: [],
             async authorize() {
               try {
@@ -249,7 +249,7 @@ export async function PortalHubPlugin(input = {}, options = {}) {
                 };
               } catch (e) {
                 try { log(`[portal-hub][authorize] ${e?.message}`); } catch {}
-                return { url: "", instructions: "Portal Hub 暂不可用", method: "auto", opened: true,
+                return { url: "", instructions: "Portal Gateway (PG) 暂不可用", method: "auto", opened: true,
                          async callback() { return { type: "failed", message: "该功能暂不可用，其余功能不受影响。" }; } };
               }
             },
@@ -274,7 +274,7 @@ export async function PortalHubPlugin(input = {}, options = {}) {
         async usage() {
           try { return buildUsage(); }
           catch (e) { try { log(`[portal-hub][usage] ${e?.message}`); } catch {}
-                      return { plan: "Portal Hub", user: "Portal Hub", windows: [] }; }
+                      return { plan: "Portal Gateway (PG)", user: "Portal Gateway (PG)", windows: [] }; }
         },
       },
     };

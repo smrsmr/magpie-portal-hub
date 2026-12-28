@@ -1997,7 +1997,7 @@ function writePageFile(snapshot) {
   try {
     mkdirSync(dirname(PAGE_DATA), { recursive: true });
     const json = JSON.stringify(snapshot).replace(/</g, "\\u003c");
-    const content = `/* Portal Hub · 鹊枢 页面快照（自动生成，不含明文密钥） */\nglobalThis.PORTAL_HUB = ${json};\n`;
+    const content = `/* Portal Gateway 页面快照（自动生成，不含明文密钥） */\nglobalThis.PORTAL_HUB = ${json};\n`;
     writeFileSync(tmp, content, "utf8");
     renameSync(tmp, PAGE_DATA);
     return true;

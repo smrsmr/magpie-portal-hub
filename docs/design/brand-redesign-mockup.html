@@ -1,0 +1,584 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>鹊关 · 贴合业务语义的新名称与 Logo 设计稿</title>
+<style>
+  [hidden] { display: none !important; }
+  *, *::before, *::after { box-sizing: border-box; }
+  :root {
+    --font: "MiSans", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", "SFMono-Regular", Consolas, ui-monospace, monospace;
+    --bg: #f3f4f7;
+    --plate: #e9ecf2;
+    --card: rgba(255, 255, 255, 0.90);
+    --card-solid: #ffffff;
+    --fg: #14161b;
+    --fg-2: rgba(20, 22, 27, 0.74);
+    --muted: #7f8696;
+    --line: rgba(18, 23, 38, 0.08);
+    --line-strong: rgba(18, 23, 38, 0.16);
+    --orange: #ff6900;
+    --orange-soft: rgba(255, 105, 0, 0.12);
+    --orange-glow: rgba(255, 105, 0, 0.24);
+    --green: #00a870;
+    --green-soft: rgba(0, 168, 112, 0.13);
+    --blue: #0d84ff;
+    --blue-soft: rgba(13, 132, 255, 0.12);
+    --shadow-card: 0 12px 34px rgba(26, 32, 54, 0.06), 0 1px 2px rgba(26, 32, 54, 0.04);
+    --ease: cubic-bezier(.22, .8, .28, 1);
+  }
+  html[data-theme="dark"] {
+    --bg: #101216;
+    --plate: #1c1f26;
+    --card: rgba(28, 31, 39, 0.90);
+    --card-solid: #1d2028;
+    --fg: #f4f5f7;
+    --fg-2: rgba(244, 245, 247, 0.76);
+    --muted: #8c92a3;
+    --line: rgba(255, 255, 255, 0.08);
+    --line-strong: rgba(255, 255, 255, 0.15);
+    --orange: #ff7a1a;
+    --orange-soft: rgba(255, 122, 26, 0.16);
+    --orange-glow: rgba(255, 105, 0, 0.24);
+    --green: #2ad19c;
+    --green-soft: rgba(42, 209, 156, 0.14);
+    --blue: #4aa3ff;
+    --blue-soft: rgba(74, 163, 255, 0.15);
+    --shadow-card: 0 18px 46px rgba(0, 0, 0, 0.34);
+  }
+  html, body { min-height: 100%; }
+  body {
+    margin: 0; font-family: var(--font); font-size: 14px; line-height: 1.5;
+    color: var(--fg); background: var(--bg); -webkit-font-smoothing: antialiased;
+    transition: background 220ms ease, color 220ms ease;
+  }
+  body::before, body::after {
+    content: ""; position: fixed; z-index: -1; border-radius: 50%;
+    filter: blur(96px); pointer-events: none; opacity: .68;
+  }
+  body::before { width: 460px; height: 460px; top: -200px; left: -120px; background: radial-gradient(circle, rgba(255, 122, 26, .20), transparent 66%); }
+  body::after { width: 480px; height: 480px; right: -160px; top: 100px; background: radial-gradient(circle, rgba(13, 132, 255, .12), transparent 68%); }
+
+  .mock-bar {
+    position: sticky; top: 0; z-index: 50;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 12px 24px;
+    background: color-mix(in srgb, var(--card-solid) 88%, transparent);
+    border-bottom: 1px dashed var(--line-strong);
+    backdrop-filter: blur(16px);
+  }
+  .mock-title { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--fg-2); flex-wrap: wrap; }
+  .mock-title b { color: var(--fg); font-size: 14px; }
+  .mock-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--orange); box-shadow: 0 0 0 4px var(--orange-soft); }
+  .tag-pill { font-size: 11px; padding: 2px 9px; border-radius: 999px; background: var(--orange-soft); color: var(--orange); font-weight: 700; }
+  .tool-btn {
+    appearance: none; border: 1px solid var(--line-strong); background: var(--card-solid); color: var(--fg-2);
+    font: inherit; font-size: 12px; font-weight: 620; padding: 6px 13px; border-radius: 999px;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .tool-btn:hover { color: var(--fg); border-color: var(--orange); }
+
+  .page { max-width: 1120px; margin: 0 auto; padding: 22px 24px 72px; }
+  .section-title { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 26px 0 12px; }
+  .section-title:first-child { margin-top: 0; }
+  .section-title h2 { margin: 0; font-size: 16px; font-weight: 740; letter-spacing: -0.015em; }
+  .section-title span { font-size: 12px; color: var(--muted); }
+
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 24px;
+    padding: 20px 22px; box-shadow: var(--shadow-card); backdrop-filter: blur(16px);
+  }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); }
+
+  /* 业务语义条 */
+  .pillar-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .pillar {
+    padding: 11px 13px; border-radius: 16px; background: var(--card); border: 1px solid var(--line);
+    box-shadow: var(--shadow-card);
+  }
+  .pillar b { display: block; font-size: 12.5px; font-weight: 720; }
+  .pillar span { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; line-height: 1.45; }
+
+  /* 主推荐横幅 */
+  .hero-brand {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 22px; align-items: center;
+    background:
+      radial-gradient(420px 180px at 0% 0%, var(--orange-soft), transparent 70%),
+      var(--card);
+  }
+  .brand-icon-lg { width: 112px; height: 112px; flex: none; filter: drop-shadow(0 16px 28px rgba(255, 105, 0, .28)); }
+  .brand-icon-lg svg { width: 100%; height: 100%; display: block; }
+  .brand-kicker { font-size: 11.5px; font-weight: 700; color: var(--orange); letter-spacing: 0.05em; text-transform: uppercase; }
+  .hero-brand h1 { margin: 4px 0 6px; font-size: 30px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.15; }
+  .hero-brand h1 small { font-size: 16px; font-weight: 620; color: var(--muted); margin-left: 8px; letter-spacing: 0; }
+  .hero-brand p { margin: 0; color: var(--fg-2); font-size: 13px; line-height: 1.65; }
+  .hero-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .tag { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 11px; font-weight: 650; background: var(--plate); color: var(--fg-2); }
+  .tag.orange { background: var(--orange-soft); color: var(--orange); }
+  .tag.green { background: var(--green-soft); color: var(--green); }
+  .tag.blue { background: var(--blue-soft); color: var(--blue); }
+  .compare-mini {
+    display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 18px;
+    background: var(--plate); border: 1px solid var(--line); flex: none;
+  }
+  .compare-mini .old { text-align: center; opacity: .72; }
+  .compare-mini .old img { width: 52px; height: 52px; border-radius: 12px; display: block; object-fit: cover; border: 1px solid var(--line); }
+  .compare-mini .old span { display: block; font-size: 10.5px; color: var(--muted); margin-top: 4px; }
+  .compare-mini .arrow { color: var(--orange); font-size: 16px; font-weight: 800; }
+
+  /* Logo 三列 */
+  .logo-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .logo-card {
+    position: relative; display: flex; flex-direction: column; gap: 12px;
+    padding: 20px; border-radius: 24px; background: var(--card);
+    border: 1px solid var(--line); box-shadow: var(--shadow-card);
+  }
+  .logo-card.recommended { border-color: color-mix(in srgb, var(--orange) 46%, var(--line)); }
+  .rec-badge {
+    position: absolute; top: 14px; right: 14px;
+    font-size: 10.5px; font-weight: 750; padding: 3px 9px; border-radius: 999px;
+    background: var(--orange); color: #fff; box-shadow: 0 4px 12px var(--orange-glow);
+  }
+  .logo-stage {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    padding: 16px; border-radius: 18px; background: var(--plate); border: 1px solid var(--line);
+  }
+  .logo-main { width: 96px; height: 96px; flex: none; }
+  .logo-main svg { width: 100%; height: 100%; display: block; }
+  .logo-scales { display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+  .scale-row { display: flex; align-items: center; gap: 8px; }
+  .scale-row i { font-style: normal; font-size: 10px; color: var(--muted); width: 26px; text-align: right; font-family: var(--mono); }
+  .s-48 svg { width: 48px; height: 48px; display: block; }
+  .s-32 svg { width: 32px; height: 32px; display: block; }
+  .s-24 svg { width: 24px; height: 24px; display: block; }
+  .logo-card h3 { margin: 0; font-size: 16px; font-weight: 760; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .logo-card h3 small { font-size: 12px; font-weight: 600; color: var(--muted); }
+  .logo-card p { margin: 0; font-size: 12.5px; color: var(--fg-2); line-height: 1.65; }
+  .semantic-map { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .semantic-row { display: flex; gap: 8px; align-items: baseline; font-size: 11.5px; line-height: 1.5; }
+  .semantic-row .k { flex: none; padding: 1px 7px; border-radius: 6px; font-weight: 700; font-size: 10.5px; background: var(--orange-soft); color: var(--orange); }
+  .semantic-row .k.blue { background: var(--blue-soft); color: var(--blue); }
+  .semantic-row .k.green { background: var(--green-soft); color: var(--green); }
+  .semantic-row .v { color: var(--fg-2); }
+
+  /* 名称候选 */
+  .names-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .name-card {
+    padding: 18px 20px; border-radius: 22px; background: var(--card);
+    border: 1px solid var(--line); box-shadow: var(--shadow-card);
+    display: flex; flex-direction: column; gap: 9px;
+  }
+  .name-card.recommended { border-color: color-mix(in srgb, var(--orange) 46%, var(--line)); background: linear-gradient(160deg, var(--orange-soft), var(--card) 45%); }
+  .name-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .name-cn { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
+  .name-en { font-size: 12px; font-weight: 650; color: var(--muted); font-family: var(--mono); }
+  .name-desc { font-size: 12.5px; color: var(--fg-2); line-height: 1.65; margin: 0; }
+  .name-map { font-size: 11.5px; color: var(--muted); line-height: 1.6; margin: 0; padding-left: 14px; }
+  .name-map li { margin-bottom: 3px; }
+  .name-map b { color: var(--fg-2); }
+
+  /* 真实界面预览 */
+  .ui-grid { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 14px; }
+  .sidebar-card { padding: 16px; border-radius: 22px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow-card); }
+  .sidebar-label { font-size: 11px; font-weight: 700; color: var(--muted); padding: 4px 8px 8px; letter-spacing: 0.04em; }
+  .plugin-item {
+    display: flex; align-items: center; gap: 11px; padding: 10px; border-radius: 14px;
+    border: 1px solid transparent; margin-bottom: 6px;
+  }
+  .plugin-item.active { background: var(--orange-soft); border-color: color-mix(in srgb, var(--orange) 32%, var(--line)); }
+  .plugin-item .ico { width: 38px; height: 38px; border-radius: 10px; overflow: hidden; flex: none; }
+  .plugin-item .ico svg { width: 100%; height: 100%; display: block; }
+  .plugin-item b { display: block; font-size: 13px; font-weight: 680; }
+  .plugin-item span { display: block; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gptfree-ico {
+    width: 38px; height: 38px; border-radius: 10px; flex: none;
+    background: linear-gradient(145deg, #14B88A, #096B57); color: #fff;
+    display: grid; place-items: center; font-weight: 800; font-size: 16px;
+  }
+  .page-preview { padding: 18px 20px; border-radius: 22px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow-card); }
+  .topbar-sim { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+  .brand-sim { display: flex; align-items: center; gap: 12px; }
+  .brand-logo-sim { width: 44px; height: 44px; border-radius: 14px; overflow: hidden; flex: none; box-shadow: 0 8px 18px var(--orange-glow); }
+  .brand-logo-sim svg { width: 100%; height: 100%; display: block; }
+  .brand-sim h4 { margin: 0; font-size: 18px; font-weight: 780; letter-spacing: -0.02em; }
+  .brand-sim p { margin: 1px 0 0; font-size: 11.5px; color: var(--muted); }
+  .usage-sim { margin-top: 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border-radius: 16px; background: var(--plate); border: 1px solid var(--line); }
+  .usage-sim > div b { display: block; font-size: 13px; }
+  .usage-sim > div span { font-size: 11.5px; color: var(--muted); }
+  .btn-sim { padding: 6px 13px; border-radius: 999px; background: linear-gradient(180deg, #ff831f, #ff6200); color: #fff; font-size: 12px; font-weight: 650; }
+
+  /* 落地清单 */
+  .apply-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+  .apply-item { padding: 11px 13px; border-radius: 14px; background: var(--plate); border: 1px solid var(--line); font-size: 12px; }
+  .apply-item code { font-family: var(--mono); font-size: 11px; color: var(--orange); background: var(--orange-soft); padding: 1px 5px; border-radius: 5px; }
+  .apply-item b { display: block; margin-bottom: 3px; }
+  .apply-item span { color: var(--muted); font-size: 11.5px; }
+
+  @media (max-width: 900px) {
+    .pillar-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .hero-brand { grid-template-columns: 1fr; }
+    .logo-grid, .names-grid, .ui-grid { grid-template-columns: 1fr; }
+    .apply-list { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="mock-bar">
+  <div class="mock-title">
+    <span class="mock-dot"></span>
+    <b>鹊枢 → 鹊关 · 贴合业务语义的新名称与 Logo 设计稿</b>
+    <span class="tag-pill">v0.2 业务语义版</span>
+  </div>
+  <button class="tool-btn" id="btn-theme" type="button">切换浅色</button>
+</div>
+
+<div class="page">
+  <!-- 当前插件四项核心业务 -->
+  <div class="section-title">
+    <h2>先对齐现在插件的真实业务语义</h2>
+    <span>名称与图形不是装饰，而要一眼说清「它替 Magpie 做了什么」</span>
+  </div>
+  <div class="pillar-grid">
+    <div class="pillar"><b>① 安全隧道与多入口</b><span>Cloudflare 命名/临时隧道、优选域名、局域网与 LAN 反代</span></div>
+    <div class="pillar"><b>② 本地反代与门禁</b><span>3486 反代、ph- 固定密钥、模型白名单、404 兜底</span></div>
+    <div class="pillar"><b>③ 请求观测与路由</b><span>真实耗时/TTFT、AI 测评、RouteFlow 四段路由流</span></div>
+    <div class="pillar"><b>④ 自动运行保障</b><span>cloudflared 自动维护、防休眠保活、开机自启体检</span></div>
+  </div>
+
+  <!-- 主推荐 -->
+  <div class="section-title">
+    <h2>推荐组合：鹊关 · Magpie Gateway</h2>
+    <span>「关」= 网关（Gateway）+ 关卡门禁（Guard）+ 关哨观测（Watch），一网打尽四项业务</span>
+  </div>
+  <section class="card hero-brand">
+    <div class="brand-icon-lg" aria-hidden="true">
+      <svg viewBox="0 0 64 64" fill="none">
+        <defs>
+          <linearGradient id="hbg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#FF9536"/><stop offset="50%" stop-color="#FF6800"/><stop offset="100%" stop-color="#E64A00"/>
+          </linearGradient>
+          <linearGradient id="hgloss" x1="32" y1="4" x2="32" y2="60" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28"/><stop offset="45%" stop-color="#FFFFFF" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
+        <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#hbg)"/>
+        <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#hgloss)"/>
+        <rect x="3" y="3" width="58" height="58" rx="15" stroke="#FFFFFF" stroke-opacity="0.2" stroke-width="1.5"/>
+        <path d="M13 47V25C13 14.8 21.4 8 32 8C42.6 8 51 14.8 51 25V47" stroke="#FFFFFF" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M21 45V27C21 20.5 25.9 16 32 16C38.1 16 43 20.5 43 27V45" stroke="#FFFFFF" stroke-opacity="0.72" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M32 24.5L39.5 32L32 39.5L24.5 32L32 24.5Z" fill="#FFFFFF"/>
+        <circle cx="32" cy="32" r="2.7" fill="#FF6200"/>
+        <path d="M17 52H47" stroke="#FFFFFF" stroke-opacity="0.82" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <div>
+      <div class="brand-kicker">Business-Semantic Identity</div>
+      <h1>鹊关<small>Magpie Gateway</small></h1>
+      <p>本机 Magpie 网关的安全出站关口与中继网关：外部客户端经隧道 / 优选域名 / 局域网来到「鹊关」，由固定 <span class="mono">ph-</span> 密钥与模型白名单统一放行，全程留痕并呈现真实耗时与路由链路，同时守住自动维护与防休眠保活。</p>
+      <div class="hero-tags">
+        <span class="tag orange">关 = 网关 Gateway</span>
+        <span class="tag green">关 = 门禁 Guard</span>
+        <span class="tag blue">关 = 观测关哨 Watch</span>
+        <span class="tag">npm 包名保持 magpie-portal-hub</span>
+      </div>
+    </div>
+    <div class="compare-mini">
+      <div class="old">
+        <img src="../../assets/portal-hub.png" alt="原 Logo">
+        <span>原：鹊枢</span>
+      </div>
+      <span class="arrow">→</span>
+      <div style="text-align:center">
+        <div style="width:52px;height:52px;margin:0 auto">
+          <svg viewBox="0 0 64 64" fill="none">
+            <rect x="2" y="2" width="60" height="60" rx="16" fill="#FF6800"/>
+            <path d="M13 47V25C13 14.8 21.4 8 32 8C42.6 8 51 14.8 51 25V47" stroke="#fff" stroke-width="4.6" stroke-linecap="round"/>
+            <path d="M21 45V27C21 20.5 25.9 16 32 16C38.1 16 43 20.5 43 27V45" stroke="#fff" stroke-opacity=".72" stroke-width="3" stroke-linecap="round"/>
+            <path d="M32 24.5L39.5 32L32 39.5L24.5 32L32 24.5Z" fill="#fff"/>
+            <circle cx="32" cy="32" r="2.7" fill="#FF6800"/>
+            <path d="M17 52H47" stroke="#fff" stroke-opacity=".82" stroke-width="3" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <span style="display:block;font-size:10.5px;color:var(--orange);font-weight:700;margin-top:4px">新：鹊关</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 三套业务语义 Logo -->
+  <div class="section-title">
+    <h2>三套 Logo 方案（每套图形元素对应真实功能）</h2>
+    <span>64×64 圆角方图标；已检验 48px / 32px / 24px 可辨识度</span>
+  </div>
+  <div class="logo-grid">
+    <!-- 方案 A -->
+    <article class="logo-card recommended">
+      <span class="rec-badge">推荐 · 全业务覆盖</span>
+      <div class="logo-stage">
+        <div class="logo-main" aria-label="方案 A 安全隧道闸门图标">
+          <svg viewBox="0 0 64 64" fill="none">
+            <defs>
+              <linearGradient id="abg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FF9536"/><stop offset="50%" stop-color="#FF6800"/><stop offset="100%" stop-color="#E64A00"/>
+              </linearGradient>
+              <linearGradient id="agloss" x1="32" y1="4" x2="32" y2="60" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28"/><stop offset="45%" stop-color="#FFFFFF" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+            <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#abg)"/>
+            <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#agloss)"/>
+            <rect x="3" y="3" width="58" height="58" rx="15" stroke="#FFFFFF" stroke-opacity="0.2" stroke-width="1.5"/>
+            <path d="M13 47V25C13 14.8 21.4 8 32 8C42.6 8 51 14.8 51 25V47" stroke="#FFFFFF" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M21 45V27C21 20.5 25.9 16 32 16C38.1 16 43 20.5 43 27V45" stroke="#FFFFFF" stroke-opacity="0.72" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M32 24.5L39.5 32L32 39.5L24.5 32L32 24.5Z" fill="#FFFFFF"/>
+            <circle cx="32" cy="32" r="2.7" fill="#FF6200"/>
+            <path d="M17 52H47" stroke="#FFFFFF" stroke-opacity="0.82" stroke-width="3" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="logo-scales">
+          <div class="scale-row"><i>48px</i><div class="s-48"><svg viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="16" fill="#FF6800"/><path d="M13 47V25C13 14.8 21.4 8 32 8C42.6 8 51 14.8 51 25V47" stroke="#fff" stroke-width="4.6" stroke-linecap="round"/><path d="M21 45V27C21 20.5 25.9 16 32 16C38.1 16 43 20.5 43 27V45" stroke="#fff" stroke-opacity=".72" stroke-width="3" stroke-linecap="round"/><path d="M32 24.5L39.5 32L32 39.5L24.5 32L32 24.5Z" fill="#fff"/><circle cx="32" cy="32" r="2.7" fill="#FF6800"/><path d="M17 52H47" stroke="#fff" stroke-opacity=".82" stroke-width="3" stroke-linecap="round"/></svg></div></div>
+          <div class="scale-row"><i>32px</i><div class="s-32"><svg viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="16" fill="#FF6800"/><path d="M13 47V25C13 14.8 21.4 8 32 8C42.6 8 51 14.8 51 25V47" stroke="#fff" stroke-width="4.6" stroke-linecap="round"/><path d="M21 45V27C21 20.5 25.9 16 32 16C38.1 16 43 20.5 43 27V45" stroke="#fff" stroke-opacity=".72" stroke-width="3" stroke-linecap="round"/><path d="M32 24.5L39.5 32L32 39.5L24.5 32L32 24.5Z" fill="#fff"/><circle cx="32" cy="32" r="2.7" fill="#FF6800"/><path d="M17 52H47" stroke="#fff" stroke-opacity=".82" stroke-width="3" stroke-linecap="round"/></svg></div></div>
+          <div class="scale-row"><i>24px</i><div class="s-24"><svg viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="16" fill="#FF6800"/><path d="M13 47V25C13 14.8 21.4 8 32 8C42.6 8 51 14.8 51 25V47" stroke="#fff" stroke-width="4.6" stroke-linecap="round"/><path d="M21 45V27C21 20.5 25.9 16 32 16C38.1 16 43 20.5 43 27V45" stroke="#fff" stroke-opacity=".72" stroke-width="3" stroke-linecap="round"/><path d="M32 24.5L39.5 32L32 39.5L24.5 32L32 24.5Z" fill="#fff"/><circle cx="32" cy="32" r="2.7" fill="#FF6800"/><path d="M17 52H47" stroke="#fff" stroke-opacity=".82" stroke-width="3" stroke-linecap="round"/></svg></div></div>
+        </div>
+      </div>
+      <h3>方案 A · 双层隧道闸门 <small>Tunnel Gateway</small></h3>
+      <p>暖橙底配双层拱门 + 中央菱形闸门节点，正面表达「公网隧道进入 → 反代放行 → 直达本机网关」的核心链路。</p>
+      <div class="semantic-map">
+        <div class="semantic-row"><span class="k">外/内拱</span><span class="v">Cloudflare 隧道与本地 3486 反代纵深通道</span></div>
+        <div class="semantic-row"><span class="k green">菱形核心</span><span class="v">固定 ph- 密钥 / 白名单准入节点</span></div>
+        <div class="semantic-row"><span class="k blue">底部基线</span><span class="v">404 兜底与运行稳态</span></div>
+      </div>
+    </article>
+
+    <!-- 方案 B -->
+    <article class="logo-card">
+      <div class="logo-stage">
+        <div class="logo-main" aria-label="方案 B 护盾脉冲网关图标">
+          <svg viewBox="0 0 64 64" fill="none">
+            <defs>
+              <linearGradient id="bbg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#252D40"/><stop offset="100%" stop-color="#0E121C"/>
+              </linearGradient>
+              <linearGradient id="bgate" x1="32" y1="10" x2="32" y2="52" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FF9B3D"/><stop offset="100%" stop-color="#FF5A00"/>
+              </linearGradient>
+            </defs>
+            <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bbg)"/>
+            <rect x="3" y="3" width="58" height="58" rx="15" stroke="#FF8A1F" stroke-opacity="0.30" stroke-width="1.5"/>
+            <path d="M14 49V25.5C14 15.4 21.7 9 32 9C42.3 9 50 15.4 50 25.5V49" stroke="url(#bgate)" stroke-width="4.6" stroke-linecap="round"/>
+            <path d="M32 20L43 24V34.5C43 42 38.2 47 32 50C25.8 47 21 42 21 34.5V24L32 20Z" fill="#FFFFFF"/>
+            <path d="M24.5 34.5H28.8L31.2 28.8L34 40.2L36.2 34.5H39.5" stroke="#151B28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="logo-scales">
+          <div class="scale-row"><i>48px</i><div class="s-48"><svg viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="16" fill="#161C29"/><path d="M14 49V25.5C14 15.4 21.7 9 32 9C42.3 9 50 15.4 50 25.5V49" stroke="#FF7A1A" stroke-width="4.6" stroke-linecap="round"/><path d="M32 20L43 24V34.5C43 42 38.2 47 32 50C25.8 47 21 42 21 34.5V24L32 20Z" fill="#fff"/><path d="M24.5 34.5H28.8L31.2 28.8L34 40.2L36.2 34.5H39.5" stroke="#151B28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div>
+          <div class="scale-row"><i>32px</i><div class="s-32"><svg viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="16" fill="#161C29"/><path d="M14 49V25.5C14 15.4 21.7 9 32 9C42.3 9 50 15.4 50 25.5V49" stroke="#FF7A1A" stroke-width="4.6" stroke-linecap="round"/><path d="M32 20L43 24V34.5C43 42 38.2 47 32 50C25.8 47 21 42 21 34.5V24L32 20Z" fill="#fff"/><path d="M24.5 34.5H28.8L31.2 28.8L34 40.2L36.2 34.5H39.5" stroke="#151B28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div>
+          <div class="scale-row"><i>24px</i><div class="s-24"><svg viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="16" fill="#161C29"/><path d="M14 49V25.5C14 15.4 21.7 9 32 9C42.3 9 50 15.4 50 25.5V49" stroke="#FF7A1A" stroke-width="4.6" stroke-linecap="round"/><path d="M32 20L43 24V34.5C43 42 38.2 47 32 50C25.8 47 21 42 21 34.5V24L32 20Z" fill="#fff"/><path d="M24.5 34.5H28.8L31.2 28.8L34 40.2L36.2 34.5H39.5" stroke="#151B28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div>
+        </div>
+      </div>
+      <h3>方案 B · 护盾脉冲门 <small>Guarded Pulse</small></h3>
+      <p>深炭底 + 橙色网关拱 + 白色护盾内嵌心跳脉冲，直接组合「安全门禁 + 真实请求耗时/延迟观测」两大差异化能力。</p>
+      <div class="semantic-map">
+        <div class="semantic-row"><span class="k">橙色拱</span><span class="v">隧道入口与 3486 反代网关</span></div>
+        <div class="semantic-row"><span class="k green">白护盾</span><span class="v">ph- 密钥、白名单、限流与 404 兜底</span></div>
+        <div class="semantic-row"><span class="k blue">盾内脉冲</span><span class="v">真实请求耗时 / TTFT / AI 测评 / 路由观测</span></div>
+      </div>
+    </article>
+
+    <!-- 方案 C -->
+    <article class="logo-card">
+      <div class="logo-stage">
+        <div class="logo-main" aria-label="方案 C 路由流门户图标">
+          <svg viewBox="0 0 64 64" fill="none">
+            <defs>
+              <linearGradient id="cbg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#1C2C4A"/><stop offset="100%" stop-color="#0B1424"/>
+              </linearGradient>
+              <linearGradient id="carc" x1="12" y1="12" x2="48" y2="52" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FFA142"/><stop offset="55%" stop-color="#FF7200"/><stop offset="100%" stop-color="#E64A00"/>
+              </linearGradient>
+              <linearGradient id="cflow" x1="36" y1="32" x2="56" y2="32" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#56B7FF"/><stop offset="100%" stop-color="#7E9BFF"/>
+              </linearGradient>
+            </defs>
+            <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#cbg)"/>
+            <rect x="3" y="3" width="58" height="58" rx="15" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.5"/>
+            <path d="M45 13.5A22 22 0 1 0 45 50.5" stroke="url(#carc)" stroke-width="5" stroke-linecap="round"/>
+            <path d="M17 24.5H21.5" stroke="#FFFFFF" stroke-opacity="0.75" stroke-width="3.2" stroke-linecap="round"/>
+            <path d="M17 39.5H21.5" stroke="#FFFFFF" stroke-opacity="0.75" stroke-width="3.2" stroke-linecap="round"/>
+            <path d="M21.5 24.5L27.5 32H32M21.5 39.5L27.5 32" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="32" cy="32" r="4.6" fill="#FFFFFF"/>
+            <circle cx="32" cy="32" r="2" fill="#FF6A00"/>
+            <path d="M36.6 32H51" stroke="url(#cflow)" stroke-width="3.8" stroke-linecap="round"/>
+            <path d="M46 26.8L51.5 32L46 37.2" stroke="url(#cflow)" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="logo-scales">
+          <div class="scale-row"><i>48px</i><div class="s-48"><svg viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="16" fill="#142036"/><path d="M45 13.5A22 22 0 1 0 45 50.5" stroke="#FF7200" stroke-width="5" stroke-linecap="round"/><path d="M17 24.5H21.5" stroke="#fff" stroke-opacity=".75" stroke-width="3.2" stroke-linecap="round"/><path d="M17 39.5H21.5" stroke="#fff" stroke-opacity=".75" stroke-width="3.2" stroke-linecap="round"/><path d="M21.5 24.5L27.5 32H32M21.5 39.5L27.5 32" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/><circle cx="32" cy="32" r="4.6" fill="#fff"/><circle cx="32" cy="32" r="2" fill="#FF6A00"/><path d="M36.6 32H51" stroke="#56B7FF" stroke-width="3.8" stroke-linecap="round"/><path d="M46 26.8L51.5 32L46 37.2" stroke="#56B7FF" stroke-width="3.8" stroke-linecap="round"/></svg></div></div>
+          <div class="scale-row"><i>32px</i><div class="s-32"><svg viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="16" fill="#142036"/><path d="M45 13.5A22 22 0 1 0 45 50.5" stroke="#FF7200" stroke-width="5" stroke-linecap="round"/><path d="M17 24.5H21.5" stroke="#fff" stroke-opacity=".75" stroke-width="3.2" stroke-linecap="round"/><path d="M17 39.5H21.5" stroke="#fff" stroke-opacity=".75" stroke-width="3.2" stroke-linecap="round"/><path d="M21.5 24.5L27.5 32H32M21.5 39.5L27.5 32" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/><circle cx="32" cy="32" r="4.6" fill="#fff"/><circle cx="32" cy="32" r="2" fill="#FF6A00"/><path d="M36.6 32H51" stroke="#56B7FF" stroke-width="3.8" stroke-linecap="round"/><path d="M46 26.8L51.5 32L46 37.2" stroke="#56B7FF" stroke-width="3.8" stroke-linecap="round"/></svg></div></div>
+          <div class="scale-row"><i>24px</i><div class="s-24"><svg viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="16" fill="#142036"/><path d="M45 13.5A22 22 0 1 0 45 50.5" stroke="#FF7200" stroke-width="5" stroke-linecap="round"/><path d="M17 24.5H21.5" stroke="#fff" stroke-opacity=".75" stroke-width="3.2" stroke-linecap="round"/><path d="M17 39.5H21.5" stroke="#fff" stroke-opacity=".75" stroke-width="3.2" stroke-linecap="round"/><path d="M21.5 24.5L27.5 32H32M21.5 39.5L27.5 32" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/><circle cx="32" cy="32" r="4.6" fill="#fff"/><circle cx="32" cy="32" r="2" fill="#FF6A00"/><path d="M36.6 32H51" stroke="#56B7FF" stroke-width="3.8" stroke-linecap="round"/><path d="M46 26.8L51.5 32L46 37.2" stroke="#56B7FF" stroke-width="3.8" stroke-linecap="round"/></svg></div></div>
+        </div>
+      </div>
+      <h3>方案 C · 路由流门户 <small>RouteFlow Portal</small></h3>
+      <p>直接抽象自 v3.6 的 RouteFlow 四段路由流：左侧多路请求汇入中心准入节点，经 C 形门户向右出站，橙蓝双色呼应旧版蓝尾与 HyperOS 橙。</p>
+      <div class="semantic-map">
+        <div class="semantic-row"><span class="k">C 形门户</span><span class="v">Portal Hub 环门与隧道出站口</span></div>
+        <div class="semantic-row"><span class="k green">中心节点</span><span class="v">入口请求经反代鉴权与白名单放行</span></div>
+        <div class="semantic-row"><span class="k blue">双路 → 出站</span><span class="v">RouteFlow 路由组/直连分流与外部转发</span></div>
+      </div>
+    </article>
+  </div>
+
+  <!-- 名称候选 -->
+  <div class="section-title">
+    <h2>三个贴合业务语义的名称候选</h2>
+    <span>放弃偏文学/泛化的「鹊桥」，改为直接对应网关、隧道、中继三大业务角色</span>
+  </div>
+  <div class="names-grid">
+    <article class="name-card recommended">
+      <div class="name-head">
+        <span class="name-cn">鹊关</span>
+        <span class="tag orange">首选推荐</span>
+      </div>
+      <div class="name-en">Magpie Gateway</div>
+      <p class="name-desc">「关」一字三重业务语义：<b>网关（Gateway）</b>、<b>关卡门禁（Guard）</b>、<b>关哨观测（Watch）</b>，覆盖隧道入口、ph- 密钥白名单、耗时路由观测与运行保障。</p>
+      <ul class="name-map">
+        <li><b>对业务</b>：所有外部请求必经「关」鉴权留痕，再转给本机 3425 网关</li>
+        <li><b>对生态</b>：与「GPT号池」并列，两字干净、工程感强、无歧义</li>
+        <li><b>英文</b>：Magpie Gateway 精准对应网关角色</li>
+      </ul>
+    </article>
+    <article class="name-card">
+      <div class="name-head">
+        <span class="name-cn">鹊隧</span>
+        <span class="tag blue">备选 · 隧道接入向</span>
+      </div>
+      <div class="name-en">Magpie Tunnel</div>
+      <p class="name-desc">最直白强调 Cloudflare 命名/临时隧道、客户端优选域名与局域网打通；对「把本机模型安全送出去」的隧道能力零理解成本。</p>
+      <ul class="name-map">
+        <li><b>对业务</b>：直接对应隧道、多入口、优选 IP、局域网穿透</li>
+        <li><b>短板</b>：对反代鉴权与请求观测的表达弱于「鹊关 / 鹊驿」</li>
+        <li><b>英文</b>：Magpie Tunnel 语义直白</li>
+      </ul>
+    </article>
+    <article class="name-card">
+      <div class="name-head">
+        <span class="name-cn">鹊驿</span>
+        <span class="tag green">备选 · 中继观测向</span>
+      </div>
+      <div class="name-en">Magpie Relay</div>
+      <p class="name-desc">「驿」= 中转驿站：外部请求在此经 3486 反代中转、登记请求日志与 RouteFlow 台账、由保活值守持续站岗。</p>
+      <ul class="name-map">
+        <li><b>对业务</b>：直接对应反代中继 + 请求台账观测 + 自动保活值守</li>
+        <li><b>对旧名</b>：保留「鹊」字头与「鹊枢」气质一脉相承</li>
+        <li><b>英文</b>：Magpie Relay 对应反代/中继</li>
+      </ul>
+    </article>
+  </div>
+
+  <!-- 真实界面预览 -->
+  <div class="section-title">
+    <h2>真实界面场景预览</h2>
+    <span>在 Magpie 侧栏插件列表（与 GPT号池 并排）与组件页面顶栏中的效果</span>
+  </div>
+  <div class="ui-grid">
+    <div class="sidebar-card">
+      <div class="sidebar-label">MAGPIE · 插件列表</div>
+      <div class="plugin-item active">
+        <div class="ico">
+          <svg viewBox="0 0 64 64" fill="none">
+            <defs><linearGradient id="sbg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FF9536"/><stop offset="50%" stop-color="#FF6800"/><stop offset="100%" stop-color="#E64A00"/></linearGradient></defs>
+            <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#sbg)"/>
+            <path d="M13 47V25C13 14.8 21.4 8 32 8C42.6 8 51 14.8 51 25V47" stroke="#fff" stroke-width="4.6" stroke-linecap="round"/>
+            <path d="M21 45V27C21 20.5 25.9 16 32 16C38.1 16 43 20.5 43 27V45" stroke="#fff" stroke-opacity=".72" stroke-width="3" stroke-linecap="round"/>
+            <path d="M32 24.5L39.5 32L32 39.5L24.5 32L32 24.5Z" fill="#fff"/>
+            <circle cx="32" cy="32" r="2.7" fill="#FF6800"/>
+            <path d="M17 52H47" stroke="#fff" stroke-opacity=".82" stroke-width="3" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div style="min-width:0">
+          <b>鹊关</b>
+          <span>本机 Magpie 安全出站网关：隧道 / 密钥 / 观测</span>
+        </div>
+      </div>
+      <div class="plugin-item">
+        <div class="gptfree-ico">G</div>
+        <div style="min-width:0">
+          <b>GPT号池</b>
+          <span>多账号批量导入与号池管理</span>
+        </div>
+      </div>
+      <div class="plugin-item" style="opacity:.55">
+        <div class="ico" style="background:#5b6b82;display:grid;place-items:center;color:#fff;font-weight:700">M</div>
+        <div style="min-width:0">
+          <b>其他供应商</b>
+          <span>Magpie 模型提供方</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="page-preview">
+      <div class="topbar-sim">
+        <div class="brand-sim">
+          <div class="brand-logo-sim">
+            <svg viewBox="0 0 64 64" fill="none">
+              <defs><linearGradient id="pbg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FF9536"/><stop offset="50%" stop-color="#FF6800"/><stop offset="100%" stop-color="#E64A00"/></linearGradient></defs>
+              <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#pbg)"/>
+              <path d="M13 47V25C13 14.8 21.4 8 32 8C42.6 8 51 14.8 51 25V47" stroke="#fff" stroke-width="4.6" stroke-linecap="round"/>
+              <path d="M21 45V27C21 20.5 25.9 16 32 16C38.1 16 43 20.5 43 27V45" stroke="#fff" stroke-opacity=".72" stroke-width="3" stroke-linecap="round"/>
+              <path d="M32 24.5L39.5 32L32 39.5L24.5 32L32 24.5Z" fill="#fff"/>
+              <circle cx="32" cy="32" r="2.7" fill="#FF6800"/>
+              <path d="M17 52H47" stroke="#fff" stroke-opacity=".82" stroke-width="3" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div>
+            <h4>鹊关</h4>
+            <p>Magpie Gateway · 本地网关安全隧道与观测枢纽</p>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center">
+          <span class="tag green">● 隧道在线</span>
+          <span class="btn-sim">打开独立面板</span>
+        </div>
+      </div>
+      <div class="usage-sim">
+        <div>
+          <b>鹊关 · Magpie Gateway</b>
+          <span>隧道暴露 / ph- 密钥门禁 / 模型白名单 / 真实请求耗时与 RouteFlow 观测</span>
+        </div>
+        <span class="btn-sim">打开控制面板</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 落地变更清单 -->
+  <div class="section-title">
+    <h2>确认后落地范围</h2>
+    <span>仅改展示名与图标；保留 npm 包名 magpie-portal-hub 与 provider/action ID 以兼容升级</span>
+  </div>
+  <section class="card">
+    <div class="apply-list">
+      <div class="apply-item"><b><code>package.json</code> · magpie 显示名与图标</b><span>name / titles / page.title 改为「鹊关 / Magpie Gateway」；magpie.icon 指向新图标</span></div>
+      <div class="apply-item"><b><code>assets/portal-hub.png</code> & <code>page/icon.svg</code></b><span>替换为 128×128 新图标 PNG 与 32×32 页面图标 SVG</span></div>
+      <div class="apply-item"><b><code>page/index.html</code> & <code>page/style.css</code></b><span>顶栏标题、副标、Hero 文案与 <code>#i-logo</code> 图标同步替换</span></div>
+      <div class="apply-item"><b><code>panel.mjs</code> & <code>index.mjs</code> & <code>README.md</code></b><span>独立面板标题/Logo、供应商显示名与 README 品牌区同步更新</span></div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  const btn = document.getElementById("btn-theme");
+  btn.addEventListener("click", () => {
+    const root = document.documentElement;
+    const dark = root.dataset.theme === "dark";
+    root.dataset.theme = dark ? "light" : "dark";
+    btn.textContent = dark ? "切换深色" : "切换浅色";
+  });
+})();
+</script>
+</body>
+</html>

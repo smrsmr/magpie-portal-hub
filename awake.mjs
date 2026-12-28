@@ -81,7 +81,7 @@ export function buildKeepAwakeCommand(platform = process.platform, parentPid = p
   if (platform === "linux") {
     return {
       command: "systemd-inhibit",
-      args: ["--what=idle:sleep", "--who=Portal Hub", "--why=Keep tunnel online", "sleep", "infinity"],
+      args: ["--what=idle:sleep", "--who=Portal Gateway", "--why=Keep tunnel online", "sleep", "infinity"],
     };
   }
   return null;
