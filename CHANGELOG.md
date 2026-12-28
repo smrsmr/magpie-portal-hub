@@ -1,5 +1,14 @@
 # 更新记录
 
+## 3.8.2 — 2026-12-28
+
+**修复独立面板更新 cloudflared 报 `EPERM: operation not permitted, rename` 的问题**
+
+- **根因**：Windows 上正在运行的 `cloudflared.exe` 会被锁住（本机为 `Cloudflared` Windows 服务运行 `~/.cache/magpie/cloudflared.exe`）。旧实现先 `rmSync` 再 `renameSync`，`rmSync` 的失败被 `try/catch` 静默吞掉，随后 `renameSync(tmp, CF_INSTALL_PATH)` 抛出 `EPERM`，更新失败且只显示原始错误。
+- **原子替换与占用处理（`panel.mjs` / `cfservice.mjs` / `tunnel.mjs`）**：改为直接 `renameSync` 原子覆盖（不再预先删除旧二进制）；Windows 上遇到 `EPERM/EBUSY/EACCES` 时，先停止本插件拉起的临时隧道并重试；仍被占用则检查 `cloudflared` 服务是否引用目标路径，必要时停止服务 → 替换 → 重启服务。非管理员环境通过一次 UAC 提权脚本（新增 `upgrade` 动作）完成三步，避免两次弹窗；取消授权或仍被其它进程占用时保留原文件、清理 `.download` 并返回明确中文错误。
+- **更新状态与文案（`panel.mjs` / `cfservice.mjs`）**：安装/更新完成后立即刷新版本状态，消除「有新版本」横幅；更新弹窗区分「更新 cloudflared / 安装 cloudflared」及对应完成提示；同时修复提权助手脚本外层异常分支中无效的 PowerShell `String(...)` 写法。
+- **测试与文档**：新增 `test/cf-upgrade.test.mjs`（服务 ImagePath 匹配、直接替换、`upgrade` 助手脚本、被占用时保留原文件与明确报错）；版本升至 `3.8.2`，`README.md` 与 `CHANGELOG.md` 同步更新。
+
 ## 3.8.1 — 2026-12-28
 
 **修复 AI 测评在 Magpie 重载插件时误报「提交失败：未能确认写入结果」与「上次请求中断」**

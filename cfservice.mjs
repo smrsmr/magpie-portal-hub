@@ -435,6 +435,28 @@ async function doRefresh({ deep }) {
 
 // ---------- 服务控制 ----------
 
+function normalizePathForCompare(p) {
+  return String(p || "").trim().replace(/\//g, "\\").toLowerCase();
+}
+
+// 判断 Windows 服务 ImagePath 是否引用了目标 cloudflared.exe（路径大小写不敏感，允许引号/参数）。
+export function serviceImagePathReferences(imagePath, targetPath) {
+  const target = normalizePathForCompare(targetPath);
+  const img = normalizePathForCompare(imagePath);
+  if (!target || !img) return false;
+  const isBoundary = (ch) => ch === "" || ch === '"' || /\s/.test(ch);
+  let from = 0;
+  while (from <= img.length) {
+    const idx = img.indexOf(target, from);
+    if (idx < 0) return false;
+    const before = idx === 0 ? "" : img[idx - 1];
+    const after = img[idx + target.length] || "";
+    if (isBoundary(before) && isBoundary(after)) return true;
+    from = idx + 1;
+  }
+  return false;
+}
+
 function isAccessDenied(r) {
   const txt = `${r?.stderr || ""}\n${r?.stdout || ""}\n${r?.error || ""}`;
   return r?.code === 5
@@ -594,6 +616,102 @@ export async function controlService(action, opts = {}) {
   }
 }
 
+async function replaceFileAtomic(tmpPath, targetPath) {
+  let lastErr = null;
+  for (let i = 0; i < 10; i++) {
+    try {
+      renameSync(tmpPath, targetPath);
+      return { ok: true };
+    } catch (e) {
+      lastErr = e;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  }
+  return { ok: false, error: lastErr };
+}
+
+// Windows 更新 cloudflared 时，正在运行的服务会锁住 exe 导致 rename 报 EPERM。
+// 这里按需暂停 cloudflared 服务 → 替换二进制 → 重启服务；非管理员时用一次 UAC 完成三步。
+export async function replaceCfBinaryWithService(tmpPath, targetPath, onPhase) {
+  const notify = (msg) => { try { if (typeof onPhase === "function") onPhase(msg); } catch {} };
+  if (process.platform !== "win32") {
+    const r = await replaceFileAtomic(tmpPath, targetPath);
+    if (r.ok) return { ok: true, replaced: true, restarted: false };
+    return { ok: false, error: String(r.error?.message || r.error || "替换 cloudflared 失败").slice(0, 300) };
+  }
+  if (serviceState.busy) return { ok: false, error: "服务操作进行中，请稍候" };
+  serviceState.busy = true;
+  try {
+    await refreshServiceStatus({ force: true });
+    const running = serviceState.installed && serviceState.state === "running";
+    const usesTarget = running && serviceImagePathReferences(serviceState.imagePath, targetPath);
+    if (!usesTarget) {
+      const r = await replaceFileAtomic(tmpPath, targetPath);
+      if (r.ok) return { ok: true, replaced: true, restarted: false };
+      const code = r.error && r.error.code ? `（${r.error.code}）` : "";
+      const msg = `cloudflared.exe 正被其它进程占用，无法覆盖${code}；请先结束占用 cloudflared 的进程后重试`;
+      setLastAction("upgrade", { ok: false, error: msg });
+      return { ok: false, error: msg };
+    }
+
+    notify("停止 cloudflared 服务");
+    const directStop = await directAction("stop");
+    if (directStop.ok) {
+      const r = await replaceFileAtomic(tmpPath, targetPath);
+      if (!r.ok) {
+        try { await directAction("start"); } catch {}
+        await refreshServiceStatus({ force: true });
+        const msg = `停止服务后仍无法覆盖 cloudflared.exe：${String(r.error?.message || r.error || "未知错误")}`.slice(0, 300);
+        setLastAction("upgrade", { ok: false, error: msg });
+        return { ok: false, error: msg };
+      }
+      notify("重启 cloudflared 服务");
+      const start = await directAction("start");
+      await refreshServiceStatus({ force: true, deep: true });
+      if (!start.ok) {
+        const detail = [start.stderr, start.stdout, start.error].filter(Boolean).join(" ").trim();
+        const msg = `cloudflared 已更新，但重启服务失败：${detail || "请手动启动服务"}`.slice(0, 300);
+        setLastAction("upgrade", { ok: false, error: msg });
+        return { ok: false, replaced: true, error: msg };
+      }
+      const ok = { ok: true, message: "cloudflared 已更新并重启服务" };
+      setLastAction("upgrade", ok);
+      return { ok: true, replaced: true, restarted: true, message: ok.message };
+    }
+
+    if (!isAccessDenied(directStop)) {
+      const detail = [directStop.stderr, directStop.stdout, directStop.error].filter(Boolean).join(" ").trim();
+      const msg = `停止 cloudflared 服务失败：${detail || "未知错误"}`.slice(0, 300);
+      setLastAction("upgrade", { ok: false, error: msg });
+      return { ok: false, error: msg };
+    }
+
+    notify("等待管理员授权（将弹出 UAC）");
+    const er = await runElevatedHelper("upgrade", { tmpPath, targetPath });
+    await refreshServiceStatus({ force: true, deep: true });
+    if (er.ok) {
+      const ok = { ok: true, message: er.message || "cloudflared 已更新并重启服务", elevated: true };
+      setLastAction("upgrade", ok);
+      return { ok: true, replaced: true, restarted: true, elevated: true, message: ok.message };
+    }
+    if (er.canceled) {
+      const msg = "已取消管理员授权，cloudflared 未更新";
+      setLastAction("upgrade", { ok: false, canceled: true, error: msg });
+      return { ok: false, canceled: true, error: msg };
+    }
+    const msg = String(er.error || "更新 cloudflared 失败").slice(0, 300);
+    const replaced = /已更新/.test(msg);
+    setLastAction("upgrade", { ok: false, error: msg });
+    return { ok: false, replaced, error: msg };
+  } catch (e) {
+    const msg = String(e?.message || e).slice(0, 300);
+    setLastAction("upgrade", { ok: false, error: msg });
+    return { ok: false, error: msg };
+  } finally {
+    serviceState.busy = false;
+  }
+}
+
 export async function tryStartServiceNoElevate() {
   await refreshServiceStatus({ force: true });
   if (!serviceState.supported) return { ok: false, error: "当前平台不支持服务管理" };
@@ -613,11 +731,13 @@ export async function tryStopServiceNoElevate() {
 // ---------- 提权助手脚本 ----------
 
 const HELPER_SCRIPT_CONTENT = String.raw`param(
-  [Parameter(Mandatory=$true)][ValidateSet('start','stop','restart','repair')][string]$Action,
+  [Parameter(Mandatory=$true)][ValidateSet('start','stop','restart','repair','upgrade')][string]$Action,
   [string]$ServiceName = 'cloudflared',
   [string]$UserConfig = '',
   [string]$CredFile = '',
   [string]$CfExe = '',
+  [string]$TmpExe = '',
+  [string]$TargetExe = '',
   [string]$SystemDir = 'C:\Windows\System32\config\systemprofile\.cloudflared',
   [string]$TunnelName = 'portal-hub',
   [string]$EdgeRegion1Ip = '',
@@ -792,15 +912,57 @@ try {
     exit 1
   }
 
+  if ($Action -eq 'upgrade') {
+    if (-not $TmpExe -or -not (Test-Path -LiteralPath $TmpExe)) { Write-Result $false '未找到待部署的 cloudflared 文件'; exit 1 }
+    if (-not $TargetExe) { Write-Result $false '未指定 cloudflared 目标路径'; exit 1 }
+    $cur = Get-SvcState
+    $wasRunning = ($cur -eq 'Running' -or $cur -eq 'StopPending')
+    if ($cur -ne 'Stopped' -and $cur -ne 'NotInstalled') { Stop-SvcForce }
+    if ($wasRunning -and (Get-SvcState) -ne 'Stopped') { Write-Result $false '停止 cloudflared 服务超时'; exit 1 }
+
+    $copied = $false
+    for ($i = 0; $i -lt 20; $i++) {
+      try {
+        [IO.File]::Copy($TmpExe, $TargetExe, $true)
+        $copied = $true
+        break
+      } catch {
+        Start-Sleep -Milliseconds 300
+      }
+    }
+    if (-not $copied) {
+      if ($wasRunning) { try { Start-Service -Name $ServiceName -ErrorAction SilentlyContinue } catch {} }
+      Write-Result $false 'cloudflared.exe 仍被占用，覆盖失败'
+      exit 1
+    }
+    try { Remove-Item -LiteralPath $TmpExe -Force -ErrorAction SilentlyContinue } catch {}
+
+    if ($wasRunning) {
+      Start-Sleep -Milliseconds 500
+      try { Start-Service -Name $ServiceName } catch {
+        Write-Result $false ('cloudflared 已更新，但重启服务失败：' + $_.Exception.Message)
+        exit 1
+      }
+      if (-not (Wait-SvcState -Want 'Running' -TimeoutSec 15)) {
+        Write-Result $false 'cloudflared 已更新，但服务启动超时'
+        exit 1
+      }
+      Write-Result $true 'cloudflared 已更新并重启服务'
+      exit 0
+    }
+    Write-Result $true 'cloudflared 已更新'
+    exit 0
+  }
+
   Write-Result $false "未知操作: $Action"
   exit 1
 } catch {
-  Write-Result $false (String($_.Exception.Message))
+  Write-Result $false $_.Exception.Message
   exit 1
 }
 `;
 
-function writeHelperScript() {
+export function writeHelperScript() {
   try {
     mkdirSync(MAGPIE_CACHE, { recursive: true });
     const tmp = HELPER_SCRIPT + ".tmp";
@@ -849,6 +1011,8 @@ async function runElevatedHelper(action, ctx = {}) {
     "-UserConfig", USER_CF_CONFIG,
     "-CredFile", (cfg && cfg.credentialsFile) || "",
     "-CfExe", bin,
+    "-TmpExe", String(ctx.tmpPath || ""),
+    "-TargetExe", String(ctx.targetPath || ""),
     "-SystemDir", SYSTEM_CF_DIR,
     "-TunnelName", tunnelName,
     "-EdgeRegion1Ip", String(edgeCfg.region1Ip || ""),

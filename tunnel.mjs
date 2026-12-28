@@ -209,6 +209,7 @@ let adoptedPid = null;
 let failStreak = 0;
 let backoffIdx = 0;
 let throttleIdx = 0; // 429 限流退避档位
+let suppressExitRestart = false; // 升级替换二进制期间主动停止临时隧道，不触发自动重启
 
 // 双模启动：
 //   永久域名（tunnelState.permanent 非空）→ 完全激活，不拉临时隧道，地址=永久域名
@@ -300,6 +301,10 @@ function spawnCf(client) {
       tunnelState.cfPid = null;
       tunnelState.alive = false;
       saveStateSync();
+      if (suppressExitRestart) {
+        log(`cloudflared 已为升级停止（code=${code}），不自动重启`);
+        return;
+      }
       const throttled = (code !== 0) || logHas429();
       log(`cloudflared 退出（code=${code}）${throttled ? " · 失败/限流" : ""}，稍后自动重启`);
       scheduleRestart(client, throttled);
@@ -464,4 +469,33 @@ export async function stopTunnel() {
   if (!tunnelState.permanent) tunnelState.url = null;
   saveStateSync();
   log("临时隧道已停止");
+}
+
+// 升级 cloudflared 二进制前停止本插件拉起的临时隧道（不碰 Windows 服务托管的命名隧道），
+// 避免 Windows 上运行中的 exe 锁住目标文件导致替换失败。
+export async function stopTempTunnelForUpgrade() {
+  const pids = await findStaleTunnels();
+  const procPid = cfProc && cfProc.pid ? cfProc.pid : null;
+  if (!pids.length && !procPid) return false;
+  suppressExitRestart = true;
+  try {
+    await killStaleTunnels();
+    if (procPid) {
+      try { await execCmd("taskkill", ["/PID", String(procPid), "/F"]); } catch {}
+    }
+    const deadline = Date.now() + 2000;
+    while (cfProc && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    cfProc = null;
+    if (!tunnelState.permanent) {
+      tunnelState.alive = false;
+      tunnelState.cfPid = null;
+    }
+    saveStateSync();
+    log("临时隧道已为升级停止");
+    return true;
+  } finally {
+    suppressExitRestart = false;
+  }
 }

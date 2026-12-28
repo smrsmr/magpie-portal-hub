@@ -19,14 +19,14 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import os from "node:os";
 
-import { tunnelState, PROXY_PORT, cfStatus, cfBin, CF_INSTALL_PATH, CF_PROXY } from "./tunnel.mjs";
+import { tunnelState, PROXY_PORT, cfStatus, cfBin, CF_INSTALL_PATH, CF_PROXY, startTunnel, stopTempTunnelForUpgrade } from "./tunnel.mjs";
 import { gradioStatus } from "./gradio.mjs";
 import { getProxyStatus, startLanProxy, stopLanProxy, getConcurrencyStatus } from "./proxy.mjs";
 import { loadConfig, saveConfig, scanModels, ctxLabel, findStaleModels, pruneAllowedModels } from "./models.mjs";
 import { listKeys, createKey, regenerateKey, renameKey, deleteKey, setKeyIcon, revealKey, setKeyPolicy } from "./keys.mjs";
 import { recentCalls, clearRequests, installIcon, setAgentIcon, renameAgent, filterCalls, summarizeCalls, toCsv } from "./requests.mjs";
 import { getLanStatus, setLanEnabled, setLanKey, getLanKeySecret, detectLanIp } from "./lan.mjs";
-import { serviceStatus, refreshServiceStatus, controlService, repairService, checkAutostart, getAutostartStatus, getNamedTunnelGuide } from "./cfservice.mjs";
+import { serviceStatus, refreshServiceStatus, controlService, repairService, replaceCfBinaryWithService, checkAutostart, getAutostartStatus, getNamedTunnelGuide } from "./cfservice.mjs";
 import { probeTunnelNow, applyPermanentDomain, enableGradioMode, enableAutoMode, runSelfCheck, checkDomainConfig, applyEdgeConfig, applyIngressRules, runNetworkDiagnoseNow, runClientEdgeScanNow, savePreferredIpsNow, checkPreferredIpsNow, benchmarkEntriesNow } from "./control.mjs";
 import {
   getAccountsOverviewNow,
@@ -132,6 +132,7 @@ const cfInstall = {
   version: "",
   error: "",
   at: 0,
+  isUpdate: false,
 };
 
 function cfSnapshot() {
@@ -150,6 +151,7 @@ function cfSnapshot() {
     version: cfInstall.version,
     error: cfInstall.error,
     at: cfInstall.at,
+    isUpdate: !!cfInstall.isUpdate,
   };
 }
 
@@ -292,6 +294,81 @@ async function downloadAsset(url, tmp) {
   }
 }
 
+function markCfVersionInstalled(tag) {
+  const v = parseCfVersion(tag || "");
+  if (v) {
+    cfVersionState.current = v;
+    cfVersionState.latest = v;
+  }
+  cfVersionState.hasUpdate = false;
+  cfVersionState.checkedAt = Date.now();
+  cfVersionState.error = "";
+}
+
+function isWinFileLockError(err) {
+  if (process.platform !== "win32") return false;
+  const code = err && err.code;
+  return code === "EPERM" || code === "EBUSY" || code === "EACCES";
+}
+
+function sleepMs(ms) {
+  return new Promise(function (resolve) { setTimeout(resolve, ms); });
+}
+
+async function renameWithRetry(from, to, attempts = 12, delayMs = 300) {
+  let lastErr = null;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      renameSync(from, to);
+      return { ok: true };
+    } catch (e) {
+      lastErr = e;
+      if (!isWinFileLockError(e)) break;
+      await sleepMs(delayMs);
+    }
+  }
+  return { ok: false, error: lastErr };
+}
+
+// 部署下载好的 cloudflared：
+// 1. 直接原子替换（不预先删除旧文件，替换失败时仍保留原二进制）；
+// 2. Windows 上运行中的 exe 会锁住目标文件（rename 报 EPERM），先停本插件临时隧道重试；
+// 3. 仍被占用则交给 cfservice 检查并暂停 cloudflared 服务后替换并重启（必要时一次 UAC）。
+async function deployCfDownload(tmp) {
+  const direct = await renameWithRetry(tmp, CF_INSTALL_PATH, 1, 0);
+  if (direct.ok) return { stoppedTemp: false };
+
+  if (!isWinFileLockError(direct.error)) throw direct.error;
+
+  cfInstall.phase = "停止正在运行的 cloudflared";
+  let stoppedTemp = false;
+  try {
+    stoppedTemp = await stopTempTunnelForUpgrade();
+  } catch (e) {
+    try { log(`[portal-hub][cf-install] 停止临时隧道失败: ${e?.message || e}`); } catch {}
+  }
+  try {
+    if (stoppedTemp) {
+      const retry = await renameWithRetry(tmp, CF_INSTALL_PATH, 12, 300);
+      if (retry.ok) return { stoppedTemp: true };
+    }
+    cfInstall.phase = "检查 cloudflared 服务";
+    const r = await replaceCfBinaryWithService(tmp, CF_INSTALL_PATH, function (phase) {
+      if (phase) cfInstall.phase = phase;
+    });
+    if (r.ok) return { stoppedTemp };
+    const err = new Error(r.error || "cloudflared 正在运行，无法覆盖");
+    if (r.replaced) err.replaced = true;
+    throw err;
+  } finally {
+    if (stoppedTemp && !tunnelState.permanent) {
+      try { startTunnel(null); } catch (e) {
+        try { log(`[portal-hub][cf-install] 重启临时隧道失败: ${e?.message || e}`); } catch {}
+      }
+    }
+  }
+}
+
 async function runCfInstall() {
   const assetName = cfAssetName();
   if (!assetName) throw new Error("当前平台暂不支持一键安装，请手动安装 cloudflared");
@@ -337,8 +414,13 @@ async function runCfInstall() {
   }
 
   cfInstall.phase = "部署";
-  try { rmSync(CF_INSTALL_PATH, { force: true }); } catch (e) {}
-  renameSync(tmp, CF_INSTALL_PATH);
+  try {
+    await deployCfDownload(tmp);
+    markCfVersionInstalled(cfInstall.version);
+  } catch (e) {
+    if (e && e.replaced) markCfVersionInstalled(cfInstall.version);
+    throw e;
+  }
   try { if (process.platform !== "win32") chmodSync(CF_INSTALL_PATH, 0o755); } catch (e) {}
 
   cfInstall.state = "done";
@@ -346,7 +428,7 @@ async function runCfInstall() {
   cfInstall.at = Date.now();
 }
 
-function startCfInstall() {
+function startCfInstall(isUpdate = false) {
   if (cfInstall.state === "running") return { ok: false, error: "正在安装" };
   cfInstall.state = "running";
   cfInstall.phase = "准备中";
@@ -355,6 +437,7 @@ function startCfInstall() {
   cfInstall.version = "";
   cfInstall.error = "";
   cfInstall.at = Date.now();
+  cfInstall.isUpdate = !!isUpdate;
 
   runCfInstall().catch(function (e) {
     cfInstall.state = "error";
@@ -413,7 +496,8 @@ async function handleApi(req, res, url) {
     return json(res, Object.assign({}, cfStatus(), { install: cfSnapshot() }));
   }
   if (method === "POST" && p === "/api/cloudflared/install") {
-    return json(res, startCfInstall());
+    const body = await readJsonBody(req);
+    return json(res, startCfInstall(body && body.isUpdate === true));
   }
   if (method === "GET" && p === "/api/cloudflared/install/status") {
     return json(res, cfSnapshot());
@@ -2643,7 +2727,7 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
     <p class="hint" id="cfPhase">准备中…</p>
     <div class="cf-progress" aria-hidden="true"><span id="cfBar"></span></div>
     <div class="cf-meta" id="cfMeta"></div>
-    <p class="hint" id="cfHint" hidden style="margin-top:10px">安装完成，请重启 Magpie 生效。</p>
+    <p class="hint" id="cfHint" hidden style="margin-top:10px">安装完成。</p>
     <div class="modal-actions" id="cfActions" hidden>
       <button class="btn ghost" type="button" id="cfClose">关闭</button>
       <button class="btn primary" type="button" id="cfRetry" hidden>重试</button>
@@ -2824,17 +2908,20 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
   /* ---------- cloudflared 一键安装 ---------- */
   const cfModal = $("cfModal");
   let cfPollTimer = null;
+  let cfLastUpdate = false;
 
   function cfRender(s) {
     if (!cfModal) return;
     const done = s.state === "done";
     const failed = s.state === "error";
-    $("cfPhase").textContent = done ? "安装完成" : failed ? "安装失败" : (s.phase || "安装中…");
+    const isUpdate = !!s.isUpdate;
+    if ($("cfTitle")) $("cfTitle").textContent = isUpdate ? "更新 cloudflared" : "安装 cloudflared";
+    $("cfPhase").textContent = done ? (isUpdate ? "更新完成" : "安装完成") : failed ? "安装失败" : (s.phase || "安装中…");
     $("cfBar").style.width = (done ? 100 : (s.percent || 0)) + "%";
 
     let meta = "";
     if (done) {
-      meta = "cloudflared " + (s.version || "") + " 已部署";
+      meta = "cloudflared " + (s.version || "") + (isUpdate ? " 已更新" : " 已部署");
     } else if (failed) {
       meta = s.error || "未知错误";
     } else {
@@ -2847,6 +2934,7 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
     $("cfMeta").textContent = meta;
     $("cfActions").hidden = !(done || failed);
     $("cfRetry").hidden = !failed;
+    if ($("cfHint")) $("cfHint").textContent = isUpdate ? "更新完成，新版本已生效。" : "安装完成。";
     $("cfHint").hidden = !done;
   }
 
@@ -2867,26 +2955,27 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
     }, 500);
   }
 
-  async function cfStart() {
+  async function cfStart(isUpdate) {
     if (!cfModal) return;
+    cfLastUpdate = isUpdate === true;
     cfModal.hidden = false;
-    cfRender({ state: "running", phase: "准备中", percent: 0 });
+    cfRender({ state: "running", phase: "准备中", percent: 0, isUpdate: cfLastUpdate });
     try {
-      const r = await post("/api/cloudflared/install", {});
+      const r = await post("/api/cloudflared/install", { isUpdate: cfLastUpdate });
       if (!r.ok) {
-        cfRender({ state: "error", error: r.error || "启动失败" });
+        cfRender({ state: "error", error: r.error || "启动失败", isUpdate: cfLastUpdate });
         return;
       }
       cfPoll();
     } catch (e) {
-      cfRender({ state: "error", error: String((e && e.message) || e) });
+      cfRender({ state: "error", error: String((e && e.message) || e), isUpdate: cfLastUpdate });
     }
   }
 
   const cfInstallBtn = $("cfInstall");
-  if (cfInstallBtn) cfInstallBtn.onclick = cfStart;
+  if (cfInstallBtn) cfInstallBtn.onclick = function () { cfStart(false); };
   const cfUpdateBtn = $("cfUpdateBtn");
-  if (cfUpdateBtn) cfUpdateBtn.onclick = cfStart;
+  if (cfUpdateBtn) cfUpdateBtn.onclick = function () { cfStart(true); };
 
   const cfUseDomain = $("cfUseDomain");
   if (cfUseDomain) {
@@ -2902,7 +2991,7 @@ html[data-theme="dark"] .toast { background: rgba(58, 58, 66, 0.94); border-colo
   const cfCloseBtn = $("cfClose");
   if (cfCloseBtn) cfCloseBtn.onclick = cfClose;
   const cfRetryBtn = $("cfRetry");
-  if (cfRetryBtn) cfRetryBtn.onclick = cfStart;
+  if (cfRetryBtn) cfRetryBtn.onclick = function () { cfStart(cfLastUpdate); };
   if (cfModal) {
     cfModal.onclick = function (e) {
       if (e.target === cfModal && !$("cfActions").hidden) cfClose();

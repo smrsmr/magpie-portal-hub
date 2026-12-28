@@ -19,7 +19,7 @@
 
 > 徽章说明：本项目尚无 CI workflow，因此**不提供构建状态徽章**；npm 徽章取自 registry，License 徽章指向仓库根目录的 `LICENSE`（MIT）。
 
-> **当前版本 3.8.1**：看板延迟卡片默认展示「真实请求耗时」（基于非噪声请求日志的端到端均值 / P50 / P95、TTFT 与成功率，空闲时如实显示无请求），原健康探测改名为「隧道链路探测」并可一键切换；真实请求耗时卡片新增 **AI 测评** 按钮，自动使用本机 Magpie 网关默认路由模型（`auto/` 路由组，页面无需选择模型）分析延迟构成、慢请求归因与优化建议，仅发送脱敏统计摘要；分析在后台执行，插件重载后自动续跑，写入确认超时不会误报失败；同时包含 v3.6.0 的「最近请求」RouteFlow 四段路由流与 `route-ledger.mjs` 旁路路由台账补全。详见 [CHANGELOG.md](CHANGELOG.md) 与设计稿 [docs/design/request-routing-architecture.md](docs/design/request-routing-architecture.md)。
+> **当前版本 3.8.2**：看板延迟卡片默认展示「真实请求耗时」（基于非噪声请求日志的端到端均值 / P50 / P95、TTFT 与成功率，空闲时如实显示无请求），原健康探测改名为「隧道链路探测」并可一键切换；真实请求耗时卡片新增 **AI 测评** 按钮，自动使用本机 Magpie 网关默认路由模型（`auto/` 路由组，页面无需选择模型）分析延迟构成、慢请求归因与优化建议，仅发送脱敏统计摘要；分析在后台执行，插件重载后自动续跑，写入确认超时不会误报失败；修复 Windows 上运行中的 `cloudflared.exe` 被服务/临时隧道锁定时更新报 `EPERM` 的问题（自动停止临时隧道或经一次 UAC 暂停并重启服务后替换二进制）；同时包含 v3.6.0 的「最近请求」RouteFlow 四段路由流与 `route-ledger.mjs` 旁路路由台账补全。详见 [CHANGELOG.md](CHANGELOG.md) 与设计稿 [docs/design/request-routing-architecture.md](docs/design/request-routing-architecture.md)。
 
 ## 插件页面截图
 
@@ -170,7 +170,7 @@ magpie plugin update
 ### ① 隧道
 
 - 状态点 + 当前隧道地址 + 「复制地址」「立即探测」按钮；模式铭牌（临时隧道 / 永久隧道）。
-- 未检测到 `cloudflared` 时，面板顶部会显示提示：可「一键安装 cloudflared」（自动下载并部署，默认经 gh-proxy 加速，SHA256 校验），或改用永久域名；安装完成需重启 Magpie。
+- 未检测到 `cloudflared` 时，面板顶部会显示提示：可「一键安装 cloudflared」（自动下载并部署，默认经 gh-proxy 加速，SHA256 校验），或改用永久域名；更新时若旧版本正在运行，会自动停止临时隧道，或经一次 UAC 暂停 `cloudflared` 服务、替换二进制并重启服务（取消授权或仍被其它进程占用时保留原文件并给出明确提示）。
 - 元信息行：在线状态 · 重启次数 · 上次探测结果 · 反代端口与运行状态。
 - **调用地址（OpenAI 兼容）**：`<隧道地址>/v1`，可「复制地址」或「刷新地址」；右侧二维码即扫即用。
 - **永久域名**：填入已在 Cloudflare 配好的域名 →「启用永久隧道」即停掉临时隧道、直接激活，铭牌同步变为「永久隧道」；「改用临时隧道」清空后隧道自动重拉。
