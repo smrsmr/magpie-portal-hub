@@ -1359,15 +1359,27 @@
       const ai = (state.snapshot && state.snapshot.aiReview) || {};
       if (state.aiModal && state.aiModal.open && state.aiModal.view === "running") {
         const rid = state.aiModal.requestId || receipt.id || null;
+        if (rid) state.aiModal.requestId = rid;
+        state.aiModal.submitUncertain = false;
         const last = ai.last;
+        const err = ai.error;
         if (receipt.ok) {
           if (last && (!rid || last.requestId === rid)) {
             state.aiModal.view = "report";
             state.aiModal.report = last;
             state.aiModal.error = null;
             state.aiModal.runningInfo = null;
+            state.aiModal.waitingResult = false;
+            state.aiModal.waitingSnapshot = false;
+          } else if (err && rid && err.requestId === rid) {
+            state.aiModal.view = "error";
+            state.aiModal.error = err.error || "AI 测评失败";
+            state.aiModal.runningInfo = null;
+            state.aiModal.waitingResult = false;
             state.aiModal.waitingSnapshot = false;
           } else {
+            // 回执仅表示后台分析已启动；结果由后续快照的 aiReview.last / error 更新
+            state.aiModal.waitingResult = true;
             state.aiModal.waitingSnapshot = true;
             loadSnapshot().then(() => renderAiModal()).catch(() => {});
           }
@@ -1375,6 +1387,8 @@
           state.aiModal.view = "error";
           state.aiModal.error = receipt.message || (ai.error && ai.error.error) || "AI 测评失败";
           state.aiModal.runningInfo = null;
+          state.aiModal.waitingResult = false;
+          state.aiModal.waitingSnapshot = false;
         }
         state.aiModal._sig = null;
         renderAiModal();
@@ -2339,12 +2353,15 @@
   function openAiReviewFromCard() {
     const st = requests.status();
     if (st.pending && st.pending.action === "ai-review") {
+      const ai = (state.snapshot && state.snapshot.aiReview) || {};
       state.aiModal = {
         open: true,
         view: "running",
         windowSec: 900,
         requestId: st.pending.id || null,
         startedAt: st.pending.at || Date.now(),
+        runningInfo: ai.running || null,
+        submitUncertain: !ai.running,
       };
       renderAiModal();
       return;
@@ -2367,6 +2384,7 @@
         requestId: r.requestId || (st.pending && st.pending.id) || null,
         startedAt: Number(r.startedAt || r.at) || (st.pending && st.pending.at) || Date.now(),
         runningInfo: ai.running || null,
+        submitUncertain: !ai.running && !!(st.pending && st.pending.action === "ai-review"),
       };
     } else if (ai.last) {
       state.aiModal = {
@@ -2398,6 +2416,7 @@
           windowSec: Number(windowSec) || 900,
           requestId: st.pending.id || null,
           startedAt: st.pending.at || Date.now(),
+          submitUncertain: true,
         };
         renderAiModal();
         return;
@@ -2413,17 +2432,36 @@
       startedAt: Date.now(),
       requestId: null,
       runningInfo: null,
+      submitUncertain: false,
+      waitingResult: false,
       _sig: null,
     };
     renderAiModal();
     try {
-      const req = await requests.send("ai-review", { windowSec: sec });
+      const req = await requests.send("ai-review", { windowSec: sec }, { timeoutMs: 30000 });
       if (state.aiModal && state.aiModal.open) {
         state.aiModal.requestId = req && req.id ? req.id : null;
+        state.aiModal.submitUncertain = false;
         state.aiModal._sig = null;
         renderAiModal();
       }
     } catch (e) {
+      const m = state.aiModal;
+      // 写入超时/迟到错误：若回执已到达或已有结果，忽略，不覆盖正在展示的报告/进度
+      if (m && m.open && (m.view !== "running" || m.waitingResult || m.requestId)) return;
+      const pend = requests.status().pending;
+      if (pend && pend.action === "ai-review") {
+        // 写入可能已生效但 Magpie 重载较慢：保留 pending，继续等待快照回执/分析结果，不直接判失败
+        if (m && m.open) {
+          m.requestId = m.requestId || pend.id || null;
+          m.submitUncertain = true;
+          m.submitError = String((e && e.message) || e);
+          m._sig = null;
+          renderAiModal();
+        }
+        loadSnapshot();
+        return;
+      }
       state.aiModal = {
         open: true,
         view: "error",
@@ -2453,9 +2491,13 @@
     const running = ai.running;
     if (running && (!m.requestId || running.requestId === m.requestId)) {
       m.runningInfo = running;
+      m.submitUncertain = false;
       if (running.windowSec) m.windowSec = Number(running.windowSec);
+      if (!m.requestId && running.requestId) m.requestId = running.requestId;
     }
-    const rid = m.requestId || (st.pending && st.pending.action === "ai-review" ? st.pending.id : null);
+    const rid = m.requestId
+      || (running && running.requestId)
+      || (st.pending && st.pending.action === "ai-review" ? st.pending.id : null);
     const startedAt = Number(m.startedAt) || 0;
     const last = ai.last;
     const err = ai.error;
@@ -2464,6 +2506,8 @@
       m.report = last;
       m.error = null;
       m.runningInfo = null;
+      m.submitUncertain = false;
+      m.waitingResult = false;
       m.waitingSnapshot = false;
       m._sig = null;
       return;
@@ -2472,6 +2516,8 @@
       m.view = "error";
       m.error = err.error || "AI 测评失败";
       m.runningInfo = null;
+      m.submitUncertain = false;
+      m.waitingResult = false;
       m.waitingSnapshot = false;
       m._sig = null;
       return;
@@ -2481,6 +2527,8 @@
       m.report = last;
       m.error = null;
       m.runningInfo = null;
+      m.submitUncertain = false;
+      m.waitingResult = false;
       m._sig = null;
       return;
     }
@@ -2488,11 +2536,25 @@
       m.view = "error";
       m.error = err.error || "AI 测评失败";
       m.runningInfo = null;
+      m.submitUncertain = false;
+      m.waitingResult = false;
       m._sig = null;
       return;
     }
-    if (m.waitingSnapshot) return;
-    if (!st.pending && !st.locked && !running && Date.now() - startedAt > 8000) {
+    const elapsed = Date.now() - startedAt;
+    if (m.submitUncertain && !running && elapsed > 45000) {
+      m.view = "error";
+      m.error = "写入状态长时间未确认，请检查状态或解除锁定后重试";
+      m._sig = null;
+      return;
+    }
+    if (m.waitingResult && !running && elapsed > 90000) {
+      m.view = "error";
+      m.error = "分析超时未返回结果，请重试";
+      m._sig = null;
+      return;
+    }
+    if (!st.pending && !st.locked && !running && !m.waitingResult && !m.submitUncertain && elapsed > 8000) {
       m.view = "error";
       m.error = "分析请求已结束，但未收到结果，请重试";
       m._sig = null;
@@ -2546,6 +2608,11 @@
       append(lastLine, "… 自动使用网关默认模型（", el("span", "mono", "auto"), " 路由，无需选择）分析延迟构成与慢请求归因");
     }
     log.append(lastLine);
+    if (m.submitUncertain) {
+      log.append(el("div", null, "… 写入结果待确认，正在等待 Magpie 回执（不会重复提交）…"));
+    } else if (m.waitingResult && progress.total == null) {
+      log.append(el("div", null, "… 分析已启动，等待结果…"));
+    }
     body.append(log);
 
     const privacy = el("div", "ai-privacy");
@@ -2691,13 +2758,29 @@
     err.append(icon("alert"), box);
     body.append(err);
     const foot = el("div", "ai-modal-foot");
+    const st = requests.status();
     const closeBtn = btn("关闭", "ghost", () => closeAiModal());
+    foot.append(closeBtn);
+    if (st.locked) {
+      const checkBtn = btn("检查状态", "", async () => {
+        await loadSnapshot();
+        toast("已重新读取快照");
+      }, "probe");
+      const unlockBtn = btn("解除锁定", "", () => {
+        requests.clearPending();
+        state.aiModal._sig = null;
+        render();
+        renderAiModal();
+        toast("已解除本地请求锁定");
+      }, "shield");
+      foot.append(checkBtn, unlockBtn);
+    }
     const retryBtn = btn("重试", "primary", () => {
       if (requests.status().locked) { toast("请先确认上一次请求的状态"); return; }
       submitAiReview(Number(m.windowSec) || 900);
     }, "restart");
-    retryBtn.disabled = requests.status().locked;
-    foot.append(closeBtn, retryBtn, el("span", "meta", "连续失败自动退避，不阻塞快照与代理转发"));
+    retryBtn.disabled = st.locked;
+    foot.append(retryBtn, el("span", "meta", "连续失败自动退避，不阻塞快照与代理转发"));
     body.append(foot);
   }
 
@@ -2723,6 +2806,8 @@
       reportRequestId: report ? report.requestId : null,
       error: m.error || null,
       running: m.runningInfo || null,
+      submitUncertain: !!m.submitUncertain,
+      waitingResult: !!m.waitingResult,
       locked: st.locked,
       pendingAction: st.pending ? st.pending.action : null,
     });

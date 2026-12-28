@@ -99,9 +99,10 @@
       }
     }
 
-    async function send(action, payload) {
+    async function send(action, payload, sendOpts) {
       if (sending) throw new Error("正在提交，请稍候");
       if (pending && Date.now() < pending.at + maxAge) throw new Error("请先确认上一次请求的状态");
+      const callTimeout = Math.min(60_000, Math.max(1000, Number(sendOpts && sendOpts.timeoutMs) || timeout));
       const id = randomId();
       const extra = payload && typeof payload === "object" ? Object.assign({}, payload) : {};
       // 保留字段不能被业务载荷覆盖：例如密钥操作的 keyId 不能覆盖请求 id，
@@ -116,14 +117,14 @@
       try {
         let saved;
         try {
-          saved = await within(options.get(), timeout, "读取 Magpie 设置超时");
+          saved = await within(options.get(), callTimeout, "读取 Magpie 设置超时");
         } catch (e) {
           pending = null;
           throw new Error("没有读到 Magpie 设置，本次未写入请求");
         }
         const next = Object.assign({}, saved && typeof saved === "object" ? saved : {}, { request });
         try {
-          await within(options.set(next), timeout, "写入 Magpie 设置超时");
+          await within(options.set(next), callTimeout, "写入 Magpie 设置超时");
         } catch (e) {
           // 写入结果不确定：保留 pending，避免重复提交；10 分钟后可解除锁定
           throw new Error("未能确认写入结果，请在状态确认后刷新");
@@ -133,6 +134,13 @@
         sending = false;
         emit();
       }
+    }
+
+    function clearPending() {
+      if (!pending) return false;
+      pending = null;
+      emit();
+      return true;
     }
 
     function dismissExpired() {
@@ -151,6 +159,6 @@
 
     function hasReceipt(id) { return receipts.has(String(id)); }
 
-    return { send, restore, observeSnapshot, status, subscribe, dismissExpired, hasReceipt };
+    return { send, restore, observeSnapshot, status, subscribe, dismissExpired, clearPending, hasReceipt };
   };
 })();

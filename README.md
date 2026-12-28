@@ -19,7 +19,7 @@
 
 > 徽章说明：本项目尚无 CI workflow，因此**不提供构建状态徽章**；npm 徽章取自 registry，License 徽章指向仓库根目录的 `LICENSE`（MIT）。
 
-> **当前版本 3.8.0**：看板延迟卡片默认展示「真实请求耗时」（基于非噪声请求日志的端到端均值 / P50 / P95、TTFT 与成功率，空闲时如实显示无请求），原健康探测改名为「隧道链路探测」并可一键切换；真实请求耗时卡片新增 **AI 测评** 按钮，自动使用本机 Magpie 网关默认路由模型（`auto/` 路由组，页面无需选择模型）分析延迟构成、慢请求归因与优化建议，仅发送脱敏统计摘要；同时包含 v3.6.0 的「最近请求」RouteFlow 四段路由流与 `route-ledger.mjs` 旁路路由台账补全。详见 [CHANGELOG.md](CHANGELOG.md) 与设计稿 [docs/design/request-routing-architecture.md](docs/design/request-routing-architecture.md)。
+> **当前版本 3.8.1**：看板延迟卡片默认展示「真实请求耗时」（基于非噪声请求日志的端到端均值 / P50 / P95、TTFT 与成功率，空闲时如实显示无请求），原健康探测改名为「隧道链路探测」并可一键切换；真实请求耗时卡片新增 **AI 测评** 按钮，自动使用本机 Magpie 网关默认路由模型（`auto/` 路由组，页面无需选择模型）分析延迟构成、慢请求归因与优化建议，仅发送脱敏统计摘要；分析在后台执行，插件重载后自动续跑，写入确认超时不会误报失败；同时包含 v3.6.0 的「最近请求」RouteFlow 四段路由流与 `route-ledger.mjs` 旁路路由台账补全。详见 [CHANGELOG.md](CHANGELOG.md) 与设计稿 [docs/design/request-routing-architecture.md](docs/design/request-routing-architecture.md)。
 
 ## 插件页面截图
 

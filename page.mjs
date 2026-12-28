@@ -890,92 +890,243 @@ export async function callGatewayAiReview({ summary, fetcher = httpJsonRequest, 
   };
 }
 
-export async function runAiReviewNow(opts = {}) {
+let activeAiJob = null; // { requestId, promise }
+let aiRecoveryTimer = null;
+
+function writeAiReviewRunning(running) {
+  const cur = loadAiReviewState();
+  saveAiReviewState({ last: cur.last, error: null, running });
+  try { scheduleSnapshot(true).catch(() => {}); } catch {}
+  return running;
+}
+
+function writeAiReviewError(err) {
+  const cur = loadAiReviewState();
+  saveAiReviewState({ last: cur.last, error: err, running: null });
+  try { scheduleSnapshot(true).catch(() => {}); } catch {}
+  return err;
+}
+
+function writeAiReviewSuccess(report) {
+  saveAiReviewState({ last: report, error: null, running: null });
+  try { scheduleSnapshot(true).catch(() => {}); } catch {}
+  return report;
+}
+
+function prepareAiReview({ now = Date.now(), windowSec = AI_REVIEW_DEFAULT_WINDOW } = {}) {
+  const nowMs = Number(now) || Date.now();
+  const sec = normalizeAiReviewWindow(windowSec);
+  const windowMs = sec * 1000;
+  const rawRows = recentCalls(AI_REVIEW_MAX_ROWS, 4 * 1024 * 1024);
+  const cutoff = nowMs - (windowMs * 2 + 60_000);
+  const filtered = rawRows
+    .filter((r) => {
+      const t = Date.parse(r?.t || "");
+      return Number.isFinite(t) && t >= cutoff && t <= nowMs + 5000 && !isNoiseCall(r);
+    })
+    .sort((a, b) => Date.parse(a.t || "") - Date.parse(b.t || ""));
+  const routedRows = overlayRoutes(filtered, nowMs);
+  const curRows = routedRows.filter((r) => {
+    const t = Date.parse(r?.t || "");
+    return t >= nowMs - windowMs && t <= nowMs + 5000;
+  });
+  if (!curRows.length) {
+    return { ok: false, windowSec: sec, error: `当前 ${aiWindowLabel(sec)}窗口内无请求（空闲），无法测评` };
+  }
+  let tunnelStats = null;
+  try { tunnelStats = summarizeNet(netSamples); } catch {}
+  const summary = buildAiReviewSummary({ rows: routedRows, now: nowMs, windowSec: sec, tunnelStats });
+  return { ok: true, windowSec: sec, summary };
+}
+
+async function completeAiReviewJob({ summary, windowSec, requestId, fetcher, base, timeoutMs, startedAt, attempts, guard = null }) {
+  const sec = normalizeAiReviewWindow(windowSec);
+  const progress = {
+    total: summary.stats.total,
+    ok: summary.stats.ok,
+    errors: summary.stats.errors,
+    routed: summary.routed,
+    ttftCount: summary.stats.ttftCount,
+  };
+  const alive = () => !guard || activeAiJob === guard;
+  let ai;
+  try {
+    ai = await callGatewayAiReview({ summary, fetcher, base, timeoutMs });
+  } catch (e) {
+    if (!alive()) return { ok: false, message: "已被新的测评任务替换" };
+    const detail = String(e?.message || e).replace(/\s+/g, " ").slice(0, 180);
+    const err = {
+      at: Date.now(),
+      requestId,
+      windowSec: sec,
+      error: `本地网关（${String(base).replace(/^https?:\/\//, "")}）暂不可用或网关默认路由无可用模型：${detail}`.slice(0, 260),
+    };
+    writeAiReviewError(err);
+    return { ok: false, message: err.error };
+  }
+  if (!alive()) return { ok: false, message: "已被新的测评任务替换" };
+  writeAiReviewRunning({
+    at: Date.now(),
+    startedAt,
+    windowSec: sec,
+    requestId,
+    stage: "report",
+    attempts: Math.max(0, Number(attempts) || 0),
+    progress: { ...progress, model: ai.model },
+  });
+  try {
+    const report = buildAiReviewReport({ summary, ai, model: ai.model, usage: ai.usage, requestId, now: Date.now() });
+    writeAiReviewSuccess(report);
+    return { ok: true, message: `AI 测评完成：评级 ${report.rating}` };
+  } catch (e) {
+    const err = { at: Date.now(), requestId, windowSec: sec, error: String(e?.message || e).slice(0, 260) };
+    writeAiReviewError(err);
+    return { ok: false, message: err.error };
+  }
+}
+
+// 立即返回、后台调用模型的入口：避免长耗时占用页面请求 pending（插件重载时不会误报「上次请求中断」）
+export function startAiReviewJob(opts = {}) {
   const now = Number(opts.now) || Date.now();
   const windowSec = normalizeAiReviewWindow(opts.windowSec);
-  const windowMs = windowSec * 1000;
   const requestId = opts.requestId ? String(opts.requestId) : null;
   const fetcher = typeof opts.fetcher === "function" ? opts.fetcher : httpJsonRequest;
   const base = opts.base || gatewayBaseUrl();
   const timeoutMs = Number(opts.timeoutMs) || AI_REVIEW_TIMEOUT_MS;
+  const attempts = Math.max(0, Number(opts.attempts) || 0);
+  const startedAt = Number(opts.startedAt) || Date.now();
+  if (activeAiJob && activeAiJob.promise && (!requestId || activeAiJob.requestId === requestId)) {
+    return { ok: true, message: "AI 测评正在分析中…", started: false, promise: activeAiJob.promise };
+  }
+  writeAiReviewRunning({
+    at: Date.now(), startedAt, windowSec, requestId, stage: "collect", attempts, progress: {},
+  });
+  let prepared;
+  try {
+    prepared = prepareAiReview({ now, windowSec });
+  } catch (e) {
+    const err = { at: Date.now(), requestId, windowSec, error: String(e?.message || e).slice(0, 200) };
+    writeAiReviewError(err);
+    return { ok: false, message: err.error, started: false };
+  }
+  if (!prepared.ok) {
+    const err = { at: Date.now(), requestId, windowSec, error: prepared.error };
+    writeAiReviewError(err);
+    return { ok: false, message: err.error, started: false };
+  }
+  const progress = {
+    total: prepared.summary.stats.total,
+    ok: prepared.summary.stats.ok,
+    errors: prepared.summary.stats.errors,
+    routed: prepared.summary.routed,
+    ttftCount: prepared.summary.stats.ttftCount,
+  };
+  writeAiReviewRunning({
+    at: Date.now(), startedAt, windowSec, requestId, stage: "analyze", attempts, progress,
+  });
+  const job = { requestId, promise: null };
+  activeAiJob = job;
+  job.promise = completeAiReviewJob({
+    summary: prepared.summary,
+    windowSec,
+    requestId,
+    fetcher,
+    base,
+    timeoutMs,
+    startedAt,
+    attempts,
+    guard: job,
+  }).catch((e) => {
+    if (activeAiJob !== job) return { ok: false, message: "已被新的测评任务替换" };
+    const err = { at: Date.now(), requestId, windowSec, error: String(e?.message || e).slice(0, 200) };
+    writeAiReviewError(err);
+    return { ok: false, message: err.error };
+  }).finally(() => {
+    if (activeAiJob === job) activeAiJob = null;
+  });
+  return { ok: true, message: "AI 测评已开始，正在分析…", started: true, promise: job.promise };
+}
+
+// 插件重载后恢复被中断的后台分析（同一请求 id / 窗口，最多恢复 2 次）
+export function recoverAiReviewJob(opts = {}) {
+  if (activeAiJob && activeAiJob.promise) return { ok: true, skipped: true, reason: "running" };
   const state = loadAiReviewState();
+  const running = state.running && typeof state.running === "object" ? state.running : null;
+  if (!running) return { ok: true, skipped: true, reason: "idle" };
+  const startedAt = Number(running.startedAt || running.at) || 0;
+  const now = Date.now();
+  const windowSec = normalizeAiReviewWindow(running.windowSec);
+  if (!startedAt || now - startedAt > AI_REVIEW_STALE_MS) {
+    const err = { at: now, requestId: running.requestId || null, windowSec, error: "上次 AI 测评已超时中断，请重试" };
+    writeAiReviewError(err);
+    return { ok: false, message: err.error, recovered: false };
+  }
+  const attempts = Math.max(0, Number(running.attempts) || 0);
+  if (attempts >= 2) {
+    const err = { at: now, requestId: running.requestId || null, windowSec, error: "AI 测评多次被中断，请重试" };
+    writeAiReviewError(err);
+    return { ok: false, message: err.error, recovered: false };
+  }
+  const res = startAiReviewJob({
+    windowSec,
+    requestId: running.requestId || null,
+    startedAt,
+    attempts: attempts + 1,
+    now: opts.now || now,
+    fetcher: opts.fetcher,
+    base: opts.base,
+    timeoutMs: opts.timeoutMs,
+  });
+  return { ...res, recovered: true };
+}
+
+export async function runAiReviewNow(opts = {}) {
+  const now = Number(opts.now) || Date.now();
+  const windowSec = normalizeAiReviewWindow(opts.windowSec);
+  const requestId = opts.requestId ? String(opts.requestId) : null;
+  const fetcher = typeof opts.fetcher === "function" ? opts.fetcher : httpJsonRequest;
+  const base = opts.base || gatewayBaseUrl();
+  const timeoutMs = Number(opts.timeoutMs) || AI_REVIEW_TIMEOUT_MS;
   const startedAt = Date.now();
-  const running = (stage, progress = {}) => {
-    const next = {
+  writeAiReviewRunning({
+    at: Date.now(), startedAt, windowSec, requestId, stage: "collect", attempts: 0, progress: {},
+  });
+  try {
+    const prepared = prepareAiReview({ now, windowSec });
+    if (!prepared.ok) {
+      const err = { at: Date.now(), requestId, windowSec, error: prepared.error };
+      writeAiReviewError(err);
+      return { ok: false, message: err.error };
+    }
+    writeAiReviewRunning({
       at: Date.now(),
       startedAt,
       windowSec,
       requestId,
-      stage,
-      progress: progress && typeof progress === "object" ? progress : {},
-    };
-    saveAiReviewState({ last: state.last, error: state.error, running: next });
-    try { scheduleSnapshot(true).catch(() => {}); } catch {}
-    return next;
-  };
-  const fail = (message) => {
-    const err = { at: Date.now(), requestId, windowSec, error: String(message || "AI 测评失败").slice(0, 260) };
-    saveAiReviewState({ last: state.last, error: err, running: null });
-    try { scheduleSnapshot(true).catch(() => {}); } catch {}
-    return { ok: false, message: err.error };
-  };
-
-  running("collect", {});
-  try {
-    const rawRows = recentCalls(AI_REVIEW_MAX_ROWS, 4 * 1024 * 1024);
-    const cutoff = now - (windowMs * 2 + 60_000);
-    const filtered = rawRows
-      .filter((r) => {
-        const t = Date.parse(r?.t || "");
-        return Number.isFinite(t) && t >= cutoff && t <= now + 5000 && !isNoiseCall(r);
-      })
-      .sort((a, b) => Date.parse(a.t || "") - Date.parse(b.t || ""));
-    const routedRows = overlayRoutes(filtered, now);
-    const curRows = routedRows.filter((r) => {
-      const t = Date.parse(r?.t || "");
-      return t >= now - windowMs && t <= now + 5000;
+      stage: "analyze",
+      attempts: 0,
+      progress: {
+        total: prepared.summary.stats.total,
+        ok: prepared.summary.stats.ok,
+        errors: prepared.summary.stats.errors,
+        routed: prepared.summary.routed,
+        ttftCount: prepared.summary.stats.ttftCount,
+      },
     });
-    if (!curRows.length) {
-      return fail(`当前 ${aiWindowLabel(windowSec)}窗口内无请求（空闲），无法测评`);
-    }
-    let tunnelStats = null;
-    try { tunnelStats = summarizeNet(netSamples); } catch {}
-    const summary = buildAiReviewSummary({ rows: routedRows, now, windowSec, tunnelStats });
-    running("analyze", {
-      total: summary.stats.total,
-      ok: summary.stats.ok,
-      errors: summary.stats.errors,
-      routed: summary.routed,
-      ttftCount: summary.stats.ttftCount,
-    });
-    let ai;
-    try {
-      ai = await callGatewayAiReview({ summary, fetcher, base, timeoutMs });
-    } catch (e) {
-      const detail = String(e?.message || e).replace(/\s+/g, " ").slice(0, 180);
-      return fail(`本地网关（${base.replace(/^https?:\/\//, "")}）暂不可用或网关默认路由无可用模型：${detail}`);
-    }
-    running("report", {
-      total: summary.stats.total,
-      ok: summary.stats.ok,
-      errors: summary.stats.errors,
-      routed: summary.routed,
-      ttftCount: summary.stats.ttftCount,
-      model: ai.model,
-    });
-    const report = buildAiReviewReport({
-      summary,
-      ai,
-      model: ai.model,
-      usage: ai.usage,
+    return await completeAiReviewJob({
+      summary: prepared.summary,
+      windowSec,
       requestId,
-      now: Date.now(),
+      fetcher,
+      base,
+      timeoutMs,
+      startedAt,
+      attempts: 0,
     });
-    saveAiReviewState({ last: report, error: null, running: null });
-    try { scheduleSnapshot(true).catch(() => {}); } catch {}
-    return { ok: true, message: `AI 测评完成：评级 ${report.rating}` };
   } catch (e) {
-    return fail(String(e?.message || e).slice(0, 200));
+    const err = { at: Date.now(), requestId, windowSec, error: String(e?.message || e).slice(0, 200) };
+    writeAiReviewError(err);
+    return { ok: false, message: err.error };
   }
 }
 
@@ -1779,8 +1930,8 @@ async function dispatchPageAction({ action, payload, id }) {
         return { ok: false, message: r.reason === "disabled" ? "自动打开浏览器已被禁用" : (r.reason || "打开独立面板失败") };
       }
       case "ai-review": {
-        const r = await runAiReviewNow({ windowSec: payload.windowSec, requestId: id });
-        return { ok: !!r.ok, message: r.message || (r.ok ? "AI 测评完成" : "AI 测评失败") };
+        const r = startAiReviewJob({ windowSec: payload.windowSec, requestId: id });
+        return { ok: !!r.ok, message: r.message || (r.ok ? "AI 测评已开始" : "AI 测评失败") };
       }
       case "sync-connect": {
         const { provider } = payload;
@@ -1931,6 +2082,37 @@ async function handlePageRequestNow(request) {
 
     const now = Date.now();
     if (state.pending && state.pending.id === id && Number(state.pending.requestAt) === check.at) {
+      // AI 测评是后台任务：插件在分析期间被重载时，不把同 id 请求判为「中断失败」，
+      // 而是复用已有 running / 结果，必要时自动续跑。
+      if (check.action === "ai-review") {
+        const ai = loadAiReviewState();
+        let ok = true;
+        let message = "";
+        const running = ai.running && ai.running.requestId === id
+          && Number(ai.running.at) > 0
+          && now - Number(ai.running.startedAt || ai.running.at) <= AI_REVIEW_STALE_MS;
+        if (ai.last && ai.last.requestId === id) {
+          ok = true;
+          message = `AI 测评完成：评级 ${ai.last.rating || "—"}`;
+        } else if (ai.error && ai.error.requestId === id) {
+          ok = false;
+          message = ai.error.error || "AI 测评失败";
+        } else if (running) {
+          ok = true;
+          message = "AI 测评已开始，正在分析…";
+          try { recoverAiReviewJob(); } catch {}
+        } else {
+          const res = startAiReviewJob({ windowSec: check.payload && check.payload.windowSec, requestId: id });
+          ok = !!res.ok;
+          message = res.message || (ok ? "AI 测评已开始，正在分析…" : "AI 测评失败");
+        }
+        const receipt = makeReceipt(request, ok, message, false, now);
+        rememberReceipt(state, receipt);
+        state.pending = null;
+        savePageState(state);
+        scheduleSnapshot(true);
+        return receipt;
+      }
       const receipt = makeReceipt(request, false, "上次请求中断，结果未确认，请检查当前状态后再操作", false, now);
       rememberReceipt(state, receipt);
       state.pending = null;
@@ -2212,6 +2394,17 @@ export function startPageBridge(opts = {}) {
   }, WRITE_INTERVAL);
   try { if (writeTimer.unref) writeTimer.unref(); } catch {}
 
+  // 插件重载后自动续跑被中断的 AI 测评后台任务（延迟给 options.request 处理让路）
+  if (aiRecoveryTimer) {
+    try { clearTimeout(aiRecoveryTimer); } catch {}
+    aiRecoveryTimer = null;
+  }
+  aiRecoveryTimer = setTimeout(() => {
+    aiRecoveryTimer = null;
+    try { recoverAiReviewJob(); } catch {}
+  }, 800);
+  try { if (aiRecoveryTimer.unref) aiRecoveryTimer.unref(); } catch {}
+
   if (request) {
     const t = setTimeout(() => {
       handlePageRequest(request).catch(() => {});
@@ -2225,6 +2418,10 @@ export function disposePageBridge() {
   if (writeTimer) {
     try { clearInterval(writeTimer); } catch {}
     writeTimer = null;
+  }
+  if (aiRecoveryTimer) {
+    try { clearTimeout(aiRecoveryTimer); } catch {}
+    aiRecoveryTimer = null;
   }
   activeRequest = null;
   ephemeralSecrets.clear();

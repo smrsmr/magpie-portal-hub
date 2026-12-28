@@ -1,5 +1,15 @@
 # 更新记录
 
+## 3.8.1 — 2026-12-28
+
+**修复 AI 测评在 Magpie 重载插件时误报「提交失败：未能确认写入结果」与「上次请求中断」**
+
+- **根因**：页面通过 `magpie.options.set({ request })` 提交 `ai-review` 会触发 Magpie 重载插件，本机重载耗时可能超过原 10 秒写入确认超时；同时旧实现把模型调用放在页面请求处理流程内，分析期间一旦再次重载，新实例看到同 id pending 就写入「上次请求中断」回执并锁定页面，重试按钮被禁用。
+- **异步后台分析（`page.mjs`）**：`ai-review` 动作改为立即完成统计收集并返回「AI 测评已开始，正在分析…」回执，模型调用在后台执行，不再长时间占用页面请求 pending；快照 `aiReview.running / last / error` 持续更新进度与结果。
+- **插件重载自动续跑（`page.mjs`）**：`startPageBridge` 启动后检查残留的 `running` 状态（120 秒内）并用同一请求 id 自动续跑（最多恢复 2 次，超过后诚实写入错误）；`handlePageRequestNow` 对同 id 的 `ai-review` pending 不再写「中断」失败回执，而是复用已有 running / 结果或自动续跑。
+- **提交超时与锁定处理（`page/requests.js` / `page/app.js`）**：`PHRequests.send()` 支持单次 `timeoutMs`（AI 测评用 30 秒）并新增 `clearPending()`；写入未确认时弹窗保持分析中并提示「写入结果待确认」而不是直接判失败；迟到的写入超时不会覆盖已到达的回执或报告；长时间未确认/分析超时后展示错误并额外提供「检查状态」「解除锁定」按钮。
+- **测试与文档**：`test/page.test.mjs` 新增 `startAiReviewJob` 后台完成、`recoverAiReviewJob` 续跑 / 多次中断停止、同 id pending 不判中断、`requests.js clearPending` 用例；版本升至 `3.8.1`，`README.md` 与 `CHANGELOG.md` 同步更新。
+
 ## 3.8.0 — 2026-12-28
 
 **「真实请求耗时」卡片新增 AI 测评：自动使用网关默认路由模型分析延迟并生成报告**

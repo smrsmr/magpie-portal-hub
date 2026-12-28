@@ -1169,3 +1169,131 @@ test("AI review UI and action are wired into page assets", () => {
   assert.match(css, /\.modal\.ai-modal/);
   assert.match(css, /\.net-eval-hint/);
 });
+
+test("startAiReviewJob returns immediately, completes in background and recoverAiReviewJob resumes interrupted runs", async () => {
+  const now = Date.parse("2026-12-28T07:00:00.000Z");
+  const reqFile = join(tempHome, ".cache", "magpie", "portal-hub-requests.jsonl");
+  writeFileSync(reqFile, [
+    JSON.stringify({ t: new Date(now - 20_000).toISOString(), keyName: "敏感", model: "auto/a", status: 200, ms: 3000, in: 500, out: 200, ip: "203.0.113.7", ua: "UA/1" }),
+    JSON.stringify({ t: new Date(now - 40_000).toISOString(), keyName: "敏感", model: "auto/a", status: 200, ms: 5000, in: 500, out: 300, ip: "203.0.113.7", ua: "UA/1" }),
+  ].join("\n") + "\n", "utf8");
+  const fetcher = async (req) => {
+    if (req.method === "GET" && req.url.endsWith("/v1/models")) {
+      return { status: 200, json: { data: [{ id: "auto/default-group" }] } };
+    }
+    return {
+      status: 200,
+      json: {
+        model: "group/auto-default-group",
+        choices: [{ message: { content: '{"rating":"良好","verdict":"后台完成","factorNotes":{},"slowTags":["正常"],"suggestions":["建议一","建议二"]}' } }],
+        usage: { prompt_tokens: 400, completion_tokens: 90, total_tokens: 490 },
+      },
+    };
+  };
+  const started = page.startAiReviewJob({ windowSec: 900, now, requestId: "req_ai_async_0001", fetcher });
+  assert.equal(started.ok, true);
+  assert.equal(started.started, true);
+  assert.match(started.message, /已开始/);
+  const running = JSON.parse(readFileSync(aiReviewStateFile, "utf8")).running;
+  assert.equal(running.requestId, "req_ai_async_0001");
+  assert.equal(running.stage, "analyze");
+  assert.equal(running.progress.total, 2);
+  await started.promise;
+  let state = JSON.parse(readFileSync(aiReviewStateFile, "utf8"));
+  assert.equal(state.running, null);
+  assert.equal(state.error, null);
+  assert.equal(state.last.requestId, "req_ai_async_0001");
+  assert.equal(state.last.verdict, "后台完成");
+
+  // 模拟插件重载留下的 running 状态：恢复任务用同一 requestId 续跑
+  writeFileSync(aiReviewStateFile, JSON.stringify({
+    last: state.last,
+    error: null,
+    running: {
+      at: Date.now(), startedAt: Date.now(), windowSec: 900, requestId: "req_ai_recover_0001",
+      stage: "analyze", attempts: 0, progress: { total: 2, ok: 2, errors: 0, routed: 0, ttftCount: 0 },
+    },
+  }), "utf8");
+  const rec = page.recoverAiReviewJob({ now, fetcher });
+  assert.equal(rec.ok, true);
+  assert.equal(rec.recovered, true);
+  assert.equal(rec.started, true);
+  assert.ok(rec.promise);
+  await rec.promise;
+  state = JSON.parse(readFileSync(aiReviewStateFile, "utf8"));
+  assert.equal(state.running, null);
+  assert.equal(state.error, null);
+  assert.equal(state.last.requestId, "req_ai_recover_0001");
+
+  // 多次中断后不再无限恢复，诚实写错误
+  writeFileSync(aiReviewStateFile, JSON.stringify({
+    last: state.last,
+    error: null,
+    running: {
+      at: Date.now(), startedAt: Date.now(), windowSec: 900, requestId: "req_ai_recover_0002",
+      stage: "analyze", attempts: 2, progress: {},
+    },
+  }), "utf8");
+  const exhausted = page.recoverAiReviewJob({ now, fetcher });
+  assert.equal(exhausted.ok, false);
+  assert.equal(exhausted.recovered, false);
+  assert.match(exhausted.message, /多次被中断/);
+  state = JSON.parse(readFileSync(aiReviewStateFile, "utf8"));
+  assert.equal(state.running, null);
+  assert.equal(state.error.requestId, "req_ai_recover_0002");
+});
+
+test("ai-review pending request after plugin reload resumes instead of marking interrupted", async () => {
+  const now = Date.now();
+  const id = "req_ai_pending_0001";
+  const at = now - 1000;
+  const reqFile = join(tempHome, ".cache", "magpie", "portal-hub-requests.jsonl");
+  writeFileSync(reqFile, JSON.stringify({ t: new Date(now - 10_000).toISOString(), model: "auto/a", status: 200, ms: 1000 }) + "\n", "utf8");
+  writeFileSync(aiReviewStateFile, JSON.stringify({
+    last: null,
+    error: null,
+    running: { at: now, startedAt: now, windowSec: 900, requestId: id, stage: "analyze", attempts: 0, progress: { total: 1, ok: 1, errors: 0, routed: 0, ttftCount: 0 } },
+  }), "utf8");
+  writeFileSync(pageStateFile, JSON.stringify({
+    receipts: [],
+    pending: { id, action: "ai-review", requestAt: at, startedAt: at },
+  }), "utf8");
+  const receipt = await page.handlePageRequest({ id, action: "ai-review", at, windowSec: 900 });
+  assert.equal(receipt.ok, true);
+  assert.match(receipt.message, /已开始|正在分析/);
+  assert.ok(!receipt.message.includes("中断"), "ai-review must not be marked interrupted");
+  // 恢复任务会尝试连接测试网关（端口 1）并失败，等待其结束避免影响后续测试
+  await new Promise((r) => setTimeout(r, 500));
+  const state = JSON.parse(readFileSync(aiReviewStateFile, "utf8"));
+  assert.equal(state.running, null);
+  assert.equal(state.error.requestId, id);
+});
+
+test("requests.js clearPending unlocks pending request", async () => {
+  const { readFileSync: read } = await import("node:fs");
+  const vm = await import("node:vm");
+  const source = read(new URL("../page/requests.js", import.meta.url), "utf8");
+  const context = vm.createContext({
+    globalThis: {}, crypto: globalThis.crypto, Date, Object, Map, Set, Array, Uint8Array, Promise, Error, Math, String, Number, setTimeout, clearTimeout,
+  });
+  context.globalThis = context;
+  vm.runInContext(source, context);
+  let resolveSet;
+  const req = context.PHRequests({
+    options: {
+      get: async () => ({}),
+      set: () => new Promise((resolve) => { resolveSet = resolve; }),
+    },
+  });
+  const p = req.send("ai-review", { windowSec: 900 });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(req.status().locked);
+  assert.equal(req.status().pending.action, "ai-review");
+  assert.equal(req.clearPending(), true);
+  assert.equal(req.status().locked, false);
+  assert.equal(req.status().pending, null);
+  assert.equal(req.clearPending(), false);
+  resolveSet({});
+  const sent = await p;
+  assert.equal(sent.action, "ai-review");
+});
